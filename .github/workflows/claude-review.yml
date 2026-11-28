@@ -22,9 +22,11 @@ name: Claude review
 #     (auto-merge) is done by a fixed command with the App's token, which
 #     Claude never sees; what the rules are is the main ruleset's business.
 #   - no AWS: the job asks for no OIDC token, so it can assume no role.
+# When CI ends, and when the iPhone app's checks (ios.yml) end: the last
+# of them to end gives the verdict (the step "Are the other checks done").
 on:
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, iOS]
     types: [completed]
 
 permissions:
@@ -36,11 +38,12 @@ concurrency:
 
 jobs:
   review:
-    # CI of a pull request, passed. A red CI needs no second opinion, and
-    # CI on main is not a pull request.
+    # CI of a pull request, passed, or the iPhone app's checks of one,
+    # however they ended: a red Mac check goes back to its author. A red CI
+    # needs no second opinion, and a run on main is not a pull request.
     if: >-
       github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'
+      (github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.name == 'iOS')
     runs-on: ubuntu-latest
     # The review itself takes a few minutes; the rest is for a check that
     # is still running beside it (the step before the verdict).
@@ -60,6 +63,7 @@ jobs:
       SHA: ${{ github.event.workflow_run.head_sha }}
       BRANCH: ${{ github.event.workflow_run.head_branch }}
       CI_RUN: ${{ github.event.workflow_run.id }}
+      WORKFLOW: ${{ github.event.workflow_run.name }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - name: Which pull request, and is it still at this commit
@@ -82,9 +86,38 @@ jobs:
           gh api "repos/$REPO/statuses/$SHA" -f state=failure -f context=review \
             -f description="Agents are off (the AGENTS variable): the owner reviews" -f target_url="$RUN_URL"
 
+      # No verdict while a check on the commit is still running: the last
+      # of them to end starts this workflow again and is reviewed then. The
+      # Mac's check takes up to an hour. A review that gave up waiting for
+      # it said "the owner looks", the check then failed, and nothing took
+      # that back: #162 stood six hours with nobody on it (2026-11-28).
+      - name: Are the other checks done
+        id: done
+        if: steps.pr.outputs.number && vars.AGENTS != 'off'
+        run: |
+          # Started by the iPhone app's checks: CI must have passed first.
+          if [ "$WORKFLOW" != CI ]; then
+            ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "none"')
+            if [ "$ci" != success ]; then
+              echo "CI at $SHA: $ci. Its end starts the review if it passes; a red CI is not reviewed."
+              exit 0
+            fi
+          fi
+          running=$(gh api "repos/$REPO/commits/$SHA/check-runs?per_page=100" --paginate \
+            --jq '.check_runs[] | select(.status != "completed") | [.name, (.html_url // "")] | @tsv' |
+            grep -v "/runs/$GITHUB_RUN_ID/" | cut -f1 | sort -u | paste -sd, - || true)
+          if [ -n "$running" ]; then
+            gh api "repos/$REPO/statuses/$SHA" -f state=pending -f context=review \
+              -f description="Waits for ${running:0:80} to end, then is reviewed" -f target_url="$RUN_URL"
+            echo "Still running: $running. The review comes when the last of them ends."
+            exit 0
+          fi
+          echo "yes=1" >>"$GITHUB_OUTPUT"
+
       - name: Reviewing
         id: go
-        if: steps.pr.outputs.number && vars.AGENTS != 'off'
+        if: steps.done.outputs.yes
         run: |
           gh api "repos/$REPO/statuses/$SHA" -f state=pending -f context=review \
             -f description="Being reviewed" -f target_url="$RUN_URL"
@@ -198,11 +231,11 @@ jobs:
       # From here on nothing is Claude's: a script reads its last message,
       # and fixed commands act on the three words it may hold.
       # CI is two of this commit's checks. The iPhone app's (ios.yml) run
-      # beside it, and this workflow starts when CI ends, whatever they
-      # say: #126 merged with its Mac check failed, and main could not be
-      # built for TestFlight (2026-11-24). So: every check run on the head,
-      # waited for while any is still running, and handed to the verdict.
-      # This run's own job is not one of them.
+      # beside it: #126 merged with its Mac check failed, and main could not
+      # be built for TestFlight (2026-11-24). So: every check run on the
+      # head is handed to the verdict. They were all done when the review
+      # began ("Are the other checks done"); one run again since is waited
+      # for here. This run's own job is not one of them.
       - name: The commit's other checks
         if: steps.go.outputs.yes && !cancelled()
         run: |
