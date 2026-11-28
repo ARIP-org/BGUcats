@@ -10,7 +10,7 @@ a post's menu: Delete on one's own, Report on anyone else's), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll), Profile (the photo, the
-name, the username, my posts, friends and a person's page, signing out
+name, the username, my posts, friends, the invite and a person's page, signing out
 and deleting the account), and "App info".
 
 | File | |
@@ -25,6 +25,7 @@ and deleting the account), and "App info".
 | `RootView.swift` | the first screen by state, and the tabs |
 | `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, My posts, App info, Friends, Sign out, Delete account; and the member's own posts |
 | `FriendsView.swift`, `PersonView.swift` | Friends: the podium and the list, a friend's menu (remove, block, report); and a person's page |
+| `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
@@ -450,6 +451,37 @@ defined, one iOS version, nothing that signs.
   remove cancelled", "block: sent", "report: sent (user)", "person:
   opened", "person: gone", never a name, a username or an id. Friends
   are the privacy manifest's Contacts.
+- **The invite** (`InviteView.swift`; the web app's `InviteSheet`,
+  `inviteLink` and `codeIn` in `web/social/friends.js`, and its
+  `friends.invite*`, `copy`, `share*`, `haveLink`, `pasteHere`, `add`,
+  `added` and `link*` words). "Invite friends" is always on the friends
+  page, with `friends.inviteNote` under it while the member has no
+  friend. The sheet: the member's link, built on the phone as the web
+  app builds it (`Site.origin` + `/app.html?invite=` + `GET /me`'s
+  `inviteCode`) and shown in full under `friends.inviteBody`; "Share…",
+  the system's `ShareLink` with `friends.shareText`; "Copy link", which
+  writes the pasteboard and says "Copied" for two seconds. Neither asks
+  the terms or reaches the network. **The pasteboard is written there
+  only and never read**: the member pastes into the field with the
+  system's own Paste, so iOS shows no "pasted from" notice the app
+  caused. The field takes a whole link or the code alone (`Invite.code`,
+  `codeIn`'s patterns, held equal by a Linux test); anything else is
+  "That link does not work." and sends nothing. Otherwise the terms
+  first, then `POST /invites/{code}/accept`: on `{person}` the sheet
+  closes and the friends page says "You and {name} are friends now" and
+  reads again; a friend already is the same answer and the same
+  sentence. `gone`, `own_invite` and `rate_limited` are the web app's
+  three sentences. The sheet has its own terms' dialog: the root's
+  cannot come up over a sheet. The stand-in knows three codes, shaped
+  as the server's: the member's own (`own_invite`), one whose owner,
+  Fifth Tester (`u-e`), becomes a friend, and one that is gone; it
+  records "invite accept <code>", and the friends walk reads that a
+  whole link and the code alone sent the same code, once each, and that
+  text that was neither sent nothing. The trail says "invite: shared",
+  "invite: copied", "invite: not a link", "invite: accepted", "invite:
+  refused (own_invite)" and "api: invite accept 200 in … ms", never a
+  code, a link or a name. A link that opens the app by itself waits for
+  the domain (N4).
 
 ## Not here yet
 
@@ -458,8 +490,7 @@ app skips them for now), a post's author opening their page, the area, and a pag
 dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
 while the app is closed. On a cat's page: the map, and "Feed a cat".
-In Profile: taking the profile photo with the camera, the invite (your
-link, the share sheet, a friend's link pasted), "Blocked people" with
+In Profile: taking the profile photo with the camera, "Blocked people" with
 Unblock, achievements, "My proposals", and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is
