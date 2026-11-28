@@ -103,8 +103,11 @@ struct InviteView: View {
                 }
             }
         }
-        // The root's dialog cannot come up over a sheet: this one does.
-        .termsDialog(session)
+        // The root's dialog cannot come up over a sheet: this one does,
+        // and the root's stays down while the sheet is up.
+        .onAppear { session.termsSheet(true) }
+        .onDisappear { session.termsSheet(false) }
+        .termsDialog(session, inSheet: true)
     }
 
     private func add() {
