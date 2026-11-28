@@ -660,7 +660,51 @@ final class ScreensUITests: XCTestCase {
         friends(look: "dark")
     }
 
-    /// Friends, a launch of its own: the page from Profile, this month and
+    /// The usual first invite of a new tester, a launch of its own before
+    /// the friends walk's: the terms not accepted yet, a friend's link
+    /// pasted. The sheet asks the terms over itself (the root's dialog
+    /// stays down while it is up, so only one holds the question);
+    /// accepting them makes the friend, once, and closes the sheet.
+    private func inviteBeforeTerms(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        openFriends(app)
+        let invite = find(app, "friends.invite")
+        XCTAssertTrue(invite.waitForExistence(timeout: patience), "The friends page has no Invite friends. \(onScreen(app))")
+        reveal(invite, in: app)
+        invite.tap()
+        let link = find(app, "invite.link")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open. \(onScreen(app))")
+        let friendsLink = link.label.replacingOccurrences(of: "mykey23456", with: "newmate234")
+        retype(app.textFields["invite.field"].firstMatch, friendsLink)
+
+        let terms = app.alerts["Before you post"]
+        XCTAssertTrue(terms.waitForExistence(timeout: patience), "A link pasted before the terms did not ask for them. \(onScreen(app))")
+        XCTAssertEqual(app.alerts.count, 1, "More than one terms' dialog is up. \(onScreen(app))")
+        keep(app, "invite-terms-\(look)")
+        terms.buttons["Accept and go on"].firstMatch.tap()
+        XCTAssertTrue(gone(terms), "The terms' dialog stayed after Accept. \(onScreen(app))")
+        XCTAssertTrue(gone(link), "The invite sheet stayed after the terms and a friend's link. \(onScreen(app))")
+        expect(app, "friends.added", "You and Fifth Tester are friends now")
+        XCTAssertTrue(find(app, "friend.u-e").waitForExistence(timeout: patience), "The new friend is not in the list. \(onScreen(app))")
+
+        let shown = appInfo(app)
+        let asked = served(shown)
+        XCTAssertEqual(asked.filter { $0.hasPrefix("invite accept") }, ["invite accept newmate234"], "Not one accept of the friend's code: \(asked)")
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["terms: asked", "terms: accepted", "invite: accepted"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        XCTAssertFalse(trail.contains("terms: declined"), "The terms were refused without a tap. \(trail)")
+        app.terminate()
+    }
+
+    /// Friends, a launch of its own (after the invite with the terms not
+    /// accepted yet, in one before it): the page from Profile, this month and
     /// in all; a friend's menu; Remove and Block, each cancelled first and
     /// then confirmed; Report with a person as its target; a friend's page
     /// with its chips and posts, and the page of one who left; the invite
@@ -669,6 +713,7 @@ final class ScreensUITests: XCTestCase {
     /// then what the made-up server was asked, and the search that finds
     /// nobody.
     private func friends(look: String) {
+        inviteBeforeTerms(look: look)
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
