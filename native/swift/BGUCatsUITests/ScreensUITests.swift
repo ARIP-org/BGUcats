@@ -690,7 +690,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(gone(terms), "The terms' dialog stayed after Accept. \(onScreen(app))")
         XCTAssertTrue(gone(link), "The invite sheet stayed after the terms and a friend's link. \(onScreen(app))")
         expect(app, "friends.added", "You and Fifth Tester are friends now")
-        XCTAssertTrue(find(app, "friend.u-e").waitForExistence(timeout: patience), "The new friend is not in the list. \(onScreen(app))")
+        // This launch's member has five friends, so the new one's row is
+        // below the screen's edge, and a list does not make a row it has
+        // not drawn: scrolled to first, as the other walks do.
+        let fifth = find(app, "friend.u-e")
+        reveal(fifth, in: app)
+        XCTAssertTrue(fifth.exists, "The new friend is not in the list. \(onScreen(app))")
 
         let shown = appInfo(app)
         let asked = served(shown)
