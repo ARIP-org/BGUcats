@@ -386,11 +386,42 @@ def reviewer():
 
 def test_the_reviewer_runs_mains_copy_of_itself_after_ci():
     # workflow_run takes the workflow from the default branch: a pull
-    # request cannot change the reviewer that reviews it.
-    assert reviewer()["on"] == {"workflow_run": {"workflows": ["CI"], "types": ["completed"]}}
+    # request cannot change the reviewer that reviews it. It starts when CI
+    # ends and when the iPhone app's checks end, whichever comes last.
+    assert reviewer()["on"] == {"workflow_run": {"workflows": ["CI", "iOS"], "types": ["completed"]}}
+    assert load(WORKFLOWS / "ci.yml")["name"] == "CI" and load(WORKFLOWS / "ios.yml")["name"] == "iOS"
     job = reviewer()["jobs"]["review"]
     assert "workflow_run.event == 'pull_request'" in job["if"]
-    assert "workflow_run.conclusion == 'success'" in job["if"]
+    # CI passed, or the Mac's checks ended however they ended.
+    assert "(github.event.workflow_run.conclusion == 'success' || github.event.workflow_run.name == 'iOS')" in job["if"]
+
+
+def test_the_last_check_to_end_gives_the_verdict():
+    # #162 (2026-11-28): CI ended, the reviewer waited its twenty-five
+    # minutes for the Mac's check, gave up and said "the owner looks"; the
+    # check failed eight minutes later and nobody was told. Now the review
+    # runs only once every other check on the commit has ended, and the
+    # last of them to end starts it.
+    job = reviewer()["jobs"]["review"]
+    assert job["env"]["WORKFLOW"] == "${{ github.event.workflow_run.name }}"
+    names = [s.get("name") for s in job["steps"]]
+    done = job["steps"][names.index("Are the other checks done")]
+    assert done["id"] == "done"
+    assert names.index("Which pull request, and is it still at this commit") < names.index("Are the other checks done")
+    assert names.index("Are the other checks done") < names.index("Reviewing")
+    assert done["if"] == "steps.pr.outputs.number && vars.AGENTS != 'off'"
+    # Nothing is reviewed and no Claude runs until it says yes.
+    assert job["steps"][names.index("Reviewing")]["if"] == "steps.done.outputs.yes"
+    run = done["run"]
+    # Started by the Mac's checks: CI's own run at this commit must have passed.
+    assert 'if [ "$WORKFLOW" != CI ]' in run and "actions/workflows/ci.yml/runs?head_sha=$SHA" in run
+    assert '[ "$ci" != success ]' in run
+    # A check still running, other than this run's own job: the status
+    # says what it waits for, and the run ends there.
+    assert "commits/$SHA/check-runs" in run and 'select(.status != "completed")' in run
+    assert 'grep -v "/runs/$GITHUB_RUN_ID/"' in run
+    assert "state=pending" in run and "Waits for" in run
+    assert run.rstrip().endswith('echo "yes=1" >>"$GITHUB_OUTPUT"')
 
 
 def test_the_reviewer_sends_the_owner_only_what_is_the_owners():
