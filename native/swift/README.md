@@ -472,7 +472,11 @@ defined, one iOS version, nothing that signs.
   reads again; a friend already is the same answer and the same
   sentence. `gone`, `own_invite` and `rate_limited` are the web app's
   three sentences. The sheet has its own terms' dialog: the root's
-  cannot come up over a sheet. The stand-in knows three codes, shaped
+  cannot come up over a sheet. While the sheet is up the root's stays
+  down (`Session.termsSheets`), so one dialog alone holds the question
+  and none closed unseen counts as a "no". The friends walk starts with
+  a launch whose terms are not accepted: a friend's link pasted, the
+  terms accepted in the sheet, the friend made once. The stand-in knows three codes, shaped
   as the server's: the member's own (`own_invite`), one whose owner,
   Fifth Tester (`u-e`), becomes a friend, and one that is gone; it
   records "invite accept <code>", and the friends walk reads that a
