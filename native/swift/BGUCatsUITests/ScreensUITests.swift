@@ -632,12 +632,24 @@ final class ScreensUITests: XCTestCase {
 
     /// Puts the cursor at the end of a field's text (the end is on the
     /// right: the profile's fields are aligned there), deletes what is
-    /// there and types `text` and "done".
+    /// there and types `text` and "done". A text wider than its field (a
+    /// whole invite link) shows its start, so the tap lands in the middle
+    /// and the deletes leave its tail: the field is tapped and emptied
+    /// again until nothing is left.
     private func retype(_ field: XCUIElement, _ text: String) {
         XCTAssertTrue(field.waitForExistence(timeout: patience), "\(field) is not there.")
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        let had = (field.value as? String)?.count ?? 0
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: had + 2) + text + "\n")
+        func left() -> Int {
+            let value = field.value as? String ?? ""
+            return value == field.placeholderValue ? 0 : value.count
+        }
+        var tries = 0
+        repeat {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left() + 2))
+            tries += 1
+        } while left() > 0 && tries < 4
+        XCTAssertEqual(left(), 0, "\(field) could not be emptied: \(field.value ?? "")")
+        field.typeText(text + "\n")
     }
 
     func testFriendsInLight() {
