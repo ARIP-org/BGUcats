@@ -313,6 +313,17 @@ an hour that a sentence would have saved.
   is the old value until then.
 - **A macOS runner's minute counts as about ten.** iOS builds are for
   release candidates, not for every merge.
+- **A verdict given while a check still runs is never taken back.** The
+  reviewer started when CI ended and waited up to twenty-five minutes for
+  the commit's other checks. The Mac's walk had grown to nine tests and
+  fifty minutes, so the reviewer gave up and said "the owner looks"; the
+  walk then failed, and nothing reacts to a check that ends after the
+  verdict. #162 stood six hours with a red check, no builder and no word
+  to the owner, until the planner noticed (2026-11-28, #163). Now the
+  reviewer also starts when the iPhone app's checks end, and reviews only
+  once every check on the commit has ended. A wait with a clock is a
+  guess at how long the slowest thing takes; let its end start the next
+  step instead.
 - **A closing word right before a number closes that number when it
   reaches `main`: in a pull request's description, in a commit message,
   even inside a quotation.** The words are close, fix and resolve, in
