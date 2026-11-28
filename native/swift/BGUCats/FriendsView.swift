@@ -6,8 +6,9 @@ import SwiftUI
 /// member among them), then every friend with a search over the list the
 /// phone already holds. Each friend's menu removes them, blocks them or
 /// reports them; a row or a place on the podium opens their page
-/// (`PersonView`). The system's own `List`, segmented `Picker`, search
-/// field, `Menu` and alerts.
+/// (`PersonView`). "Invite friends" is always there and opens the invite
+/// sheet (`InviteView`). The system's own `List`, segmented `Picker`,
+/// search field, `Menu` and alerts.
 struct FriendsView: View {
     let world: World
     let session: Session
@@ -16,6 +17,8 @@ struct FriendsView: View {
     @State private var search = ""
     /// The person whose page is open.
     @State private var opened: Person?
+    /// The invite sheet is up.
+    @State private var inviting = false
 
     init(world: World, session: Session) {
         self.world = world
@@ -33,6 +36,7 @@ struct FriendsView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("friends.period")
             }
+            inviteSection
             if model.loaded {
                 Section {
                     Podium(people: Array(model.people.prefix(3)), photos: world.photos) { person in
@@ -69,6 +73,12 @@ struct FriendsView: View {
         .navigationDestination(item: $opened) { person in
             PersonView(world: world, session: session, person: person)
         }
+        .sheet(isPresented: $inviting) {
+            InviteView(world: world, session: session) { person in
+                model.befriended(person)
+                Task { await model.load(period) }
+            }
+        }
         .personDialogs(
             toRemove: $model.toRemove,
             toBlock: $model.toBlock,
@@ -92,6 +102,29 @@ struct FriendsView: View {
         }
         .task {
             await model.open()
+        }
+    }
+
+    /// "Invite friends", always; the web app's note while the member has
+    /// no friend; and, after a link pasted, who is a friend now.
+    private var inviteSection: some View {
+        Section {
+            Button {
+                inviting = true
+            } label: {
+                Label(InviteWords.title, systemImage: "person.badge.plus")
+            }
+            .accessibilityIdentifier("friends.invite")
+            if let added = model.added {
+                Text(added)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("friends.added")
+            }
+        } footer: {
+            if model.loaded && model.people.allSatisfy(\.me) {
+                Text(InviteWords.note)
+                    .accessibilityIdentifier("friends.invite-note")
+            }
         }
     }
 
@@ -256,6 +289,8 @@ final class FriendsModel: ObservableObject {
     @Published var reporting: Person?
     /// Something that failed, in words.
     @Published var note: String?
+    /// "You and … are friends now", after a link pasted.
+    @Published private(set) var added: String?
 
     private let world: World
     /// The period last asked for: an answer for another one is dropped.
@@ -303,6 +338,12 @@ final class FriendsModel: ObservableObject {
     static func matches(_ person: Person, _ search: String) -> Bool {
         let words = search.trimmingCharacters(in: .whitespaces).lowercased()
         return words.isEmpty || "\(person.displayName) \(person.username ?? "")".lowercased().contains(words)
+    }
+
+    /// A friend made with a link pasted: said on the page, which reads
+    /// again.
+    func befriended(_ person: Person) {
+        added = FriendsWords.fill(InviteWords.added, ["name": person.shownName])
     }
 
     /// Someone removed or blocked here or on their page.
