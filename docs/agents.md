@@ -179,7 +179,7 @@ everyone.
 
 | Agent | Starts when | Acts as | Can | Cannot |
 |---|---|---|---|---|
-| **Review** (`claude-review.yml`) | CI passes on a pull request | GitHub's job token for reading and for its one comment and status; Claude's App only to ask for auto-merge | read the change, the tree and CI's screenshots; write one comment and the `review` status | run the pull request's code, write a file, run a command, approve, merge past `main`'s rules, reach AWS |
+| **Review** (`claude-review.yml`) | CI passes on a pull request, or its iPhone app's checks end; it reviews once the last of the commit's checks has ended | GitHub's job token for reading and for its one comment and status; Claude's App only to ask for auto-merge | read the change, the tree and CI's screenshots; write one comment and the `review` status | run the pull request's code, write a file, run a command, approve, merge past `main`'s rules, reach AWS |
 
 It runs `main`'s copy of itself (`workflow_run`), so a pull request
 cannot change the reviewer that reviews it. Claude gets `Read`, `Grep`
@@ -190,6 +190,16 @@ steps after it are fixed commands: one comment (kept current, not
 repeated), a status named `review` on the pull request's head commit,
 and for a `pass`, a request to GitHub to merge when `main`'s rules are
 met.
+
+**It reviews only once every check on the commit has ended** (since
+2026-11-28). It starts when CI ends and when the iPhone app's checks
+end; while any other check still runs, it sets `review` to pending
+("Waits for swift to end") and stops, and the last of them to end
+starts it again. Until then it waited twenty-five minutes beside a Mac
+check that takes up to an hour, gave up with "the owner looks", and
+when the check then failed nothing took that back: #162 stood six hours
+with nobody on it. A red Mac check now reaches the verdict, which sends
+the change back to the builder with the check's log.
 
 **What the reviewer sends to the owner is a short list** (the owner,
 2026-11-23: "My approvals are asked too frequently"). Until then it was
@@ -243,15 +253,15 @@ until #129; #127 was passed with a compile error. They cannot simply be
 made required checks, because they do not run on every pull request, and
 a required check that never runs blocks the merge for ever. So the
 reviewer's workflow lists every check run on the pull request's head,
-waits while one is still running (twenty-five minutes at most), and the
-verdict script reads the list:
+reviews only once they have all ended (the last to end starts it; since
+2026-11-28, above), and the verdict script reads the list:
 
 - one **failed**: the pass becomes "sent back", naming the check and its
   address, so the builder's answer has it to read; and so does a review
   that said "for the owner", so the owner is asked of something whose
   checks pass;
-- one **not finished**, or a list that could not be read: "for the
-  owner";
+- one **not finished** (one run again while the review ran), or a list
+  that could not be read: "for the owner";
 - a job run again replaces the run before it.
 
 **A push takes auto-merge off** (`.github/workflows/auto-merge-off.yml`,
