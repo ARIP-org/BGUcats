@@ -23,6 +23,9 @@ struct Me: Equatable {
     /// The same for a new profile photo: `avatar` is already the new one
     /// for its owner, everyone else sees it once it has been checked.
     var avatarPending: Bool = false
+    /// The code of the member's invite link (`GET /me`'s `inviteCode`, the
+    /// same as `GET /me/invite`): the link is built on the phone from it.
+    var inviteCode: String? = nil
 }
 
 struct Person: Hashable, Identifiable {
@@ -308,7 +311,8 @@ enum Read {
             termsRequired: (terms?["required"] as? Bool) ?? false,
             termsCurrent: text(terms?["current"]),
             namePending: (json["namePending"] as? Bool) ?? false,
-            avatarPending: (json["avatarPending"] as? Bool) ?? false
+            avatarPending: (json["avatarPending"] as? Bool) ?? false,
+            inviteCode: text(json["inviteCode"])
         )
     }
 
