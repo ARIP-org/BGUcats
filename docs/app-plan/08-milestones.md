@@ -1249,6 +1249,27 @@ What landed before the list below is in the roadmap.
   tried on a phone yet. The invite, "Blocked people" with Unblock, a
   post's author opening their page and friends' name-vote cards are
   part 2.
+- **Friends, the invite** (#161, built 2026-11-28; part 2 of 2):
+  "Invite friends" is always on the friends page, with the web app's
+  `friends.inviteNote` while the member has no friend, and opens
+  `InviteView.swift`, a sheet of the system's own controls doing what
+  the web app's `InviteSheet` does. The member's link, built on the
+  phone from `GET /me`'s `inviteCode` as `inviteLink` builds it (the
+  site's address + `/app.html?invite=` + the code) and shown in full;
+  "Share…", the system's `ShareLink` with `friends.shareText`; "Copy
+  link", the pasteboard's only write ("Copied" for two seconds; the app
+  never reads it). A field takes a friend's whole link or the code alone
+  by `codeIn`'s rule, then the terms and `POST /invites/{code}/accept`:
+  "You and {name} are friends now" on the friends page, which reads
+  again, and the sheet closes; `gone`, `own_invite` and `rate_limited`
+  in the web app's three sentences; text that is neither sends nothing.
+  A Linux test holds the link's shape and the code's patterns to
+  `web/social/friends.js`. The privacy manifest gains nothing: friends
+  are Contacts since part 1. The steps are in the friends walk.
+  Pictured in a simulator only (`invite`, `invite-own`, `invite-gone`,
+  `friends-after-invite`); the share sheet itself is the system's and is
+  only found, not opened: not tried on a phone yet. A link that opens
+  the app by itself waits for N4.
 
 ---
 
