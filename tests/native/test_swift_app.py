@@ -2063,8 +2063,26 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
         assert f'case "{refusal}":\n                    said = InviteWords.{key}' in accept, refusal
     assert 'gone: "friends.linkGone",\n  own_invite: "friends.linkOwn",\n  rate_limited: "poll.slowDown",' in web
     # The sheet has the terms' dialog of its own: the root's cannot come up
-    # over a sheet.
-    assert ".termsDialog(session)" in invite
+    # over a sheet. While the sheet is up the root's stays down, so one
+    # dialog alone holds the question and none closed unseen is a "no".
+    assert ".termsDialog(session, inSheet: true)" in invite
+    assert ".onAppear { session.termsSheet(true) }" in invite
+    assert ".onDisappear { session.termsSheet(false) }" in invite
+    assert ".termsDialog(session)\n" in code["RootView.swift"]
+    terms = code["Terms.swift"]
+    assert "session.termsAsked && (inSheet || session.termsSheets == 0)" in terms
+    assert "isPresented: Binding(get: { shown }" in terms
+    assert "@Published private(set) var termsSheets = 0" in code["Session.swift"]
+    # Walked with the terms not accepted yet: a friend's link pasted, the
+    # terms accepted in the sheet, one dialog only, the friend made once.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    before = tests.split("private func inviteBeforeTerms(look: String) {")[1].split("\n    private func ")[0]
+    assert '["-uiTesting", "-look", look, "-termsRequired"]' in before
+    assert before.index("retype(") < before.index('terms.buttons["Accept and go on"]')
+    assert 'XCTAssertEqual(app.alerts.count, 1' in before
+    assert '["invite accept newmate234"]' in before and '"terms: declined"' in before
+    walk = tests.split("private func friends(look: String) {")[1]
+    assert walk.lstrip().startswith("inviteBeforeTerms(look: look)")
     # The stand-in plays the server: the terms, the member's own, the gone.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     played = stand_in.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
