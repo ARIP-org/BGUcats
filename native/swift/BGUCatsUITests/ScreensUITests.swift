@@ -632,12 +632,24 @@ final class ScreensUITests: XCTestCase {
 
     /// Puts the cursor at the end of a field's text (the end is on the
     /// right: the profile's fields are aligned there), deletes what is
-    /// there and types `text` and "done".
+    /// there and types `text` and "done". A text wider than its field (a
+    /// whole invite link) shows its start, so the tap lands in the middle
+    /// and the deletes leave its tail: the field is tapped and emptied
+    /// again until nothing is left.
     private func retype(_ field: XCUIElement, _ text: String) {
         XCTAssertTrue(field.waitForExistence(timeout: patience), "\(field) is not there.")
-        field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
-        let had = (field.value as? String)?.count ?? 0
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: had + 2) + text + "\n")
+        func left() -> Int {
+            let value = field.value as? String ?? ""
+            return value == field.placeholderValue ? 0 : value.count
+        }
+        var tries = 0
+        repeat {
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.98, dy: 0.5)).tap()
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: left() + 2))
+            tries += 1
+        } while left() > 0 && tries < 4
+        XCTAssertEqual(left(), 0, "\(field) could not be emptied: \(field.value ?? "")")
+        field.typeText(text + "\n")
     }
 
     func testFriendsInLight() {
@@ -648,12 +660,65 @@ final class ScreensUITests: XCTestCase {
         friends(look: "dark")
     }
 
-    /// Friends, a launch of its own: the page from Profile, this month and
+    /// The usual first invite of a new tester, a launch of its own before
+    /// the friends walk's: the terms not accepted yet, a friend's link
+    /// pasted. The sheet asks the terms over itself (the root's dialog
+    /// stays down while it is up, so only one holds the question);
+    /// accepting them makes the friend, once, and closes the sheet.
+    private func inviteBeforeTerms(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        openFriends(app)
+        let invite = find(app, "friends.invite")
+        XCTAssertTrue(invite.waitForExistence(timeout: patience), "The friends page has no Invite friends. \(onScreen(app))")
+        reveal(invite, in: app)
+        invite.tap()
+        let link = find(app, "invite.link")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open. \(onScreen(app))")
+        let friendsLink = link.label.replacingOccurrences(of: "mykey23456", with: "newmate234")
+        retype(app.textFields["invite.field"].firstMatch, friendsLink)
+
+        let terms = app.alerts["Before you post"]
+        XCTAssertTrue(terms.waitForExistence(timeout: patience), "A link pasted before the terms did not ask for them. \(onScreen(app))")
+        XCTAssertEqual(app.alerts.count, 1, "More than one terms' dialog is up. \(onScreen(app))")
+        keep(app, "invite-terms-\(look)")
+        terms.buttons["Accept and go on"].firstMatch.tap()
+        XCTAssertTrue(gone(terms), "The terms' dialog stayed after Accept. \(onScreen(app))")
+        XCTAssertTrue(gone(link), "The invite sheet stayed after the terms and a friend's link. \(onScreen(app))")
+        expect(app, "friends.added", "You and Fifth Tester are friends now")
+        // This launch's member has five friends, so the new one's row is
+        // below the screen's edge, and a list does not make a row it has
+        // not drawn: scrolled to first, as the other walks do.
+        let fifth = find(app, "friend.u-e")
+        reveal(fifth, in: app)
+        XCTAssertTrue(fifth.exists, "The new friend is not in the list. \(onScreen(app))")
+
+        let shown = appInfo(app)
+        let asked = served(shown)
+        XCTAssertEqual(asked.filter { $0.hasPrefix("invite accept") }, ["invite accept newmate234"], "Not one accept of the friend's code: \(asked)")
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["terms: asked", "terms: accepted", "invite: accepted"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        XCTAssertFalse(trail.contains("terms: declined"), "The terms were refused without a tap. \(trail)")
+        app.terminate()
+    }
+
+    /// Friends, a launch of its own (after the invite with the terms not
+    /// accepted yet, in one before it): the page from Profile, this month and
     /// in all; a friend's menu; Remove and Block, each cancelled first and
     /// then confirmed; Report with a person as its target; a friend's page
-    /// with its chips and posts, and the page of one who left; then what
-    /// the made-up server was asked, and the search that finds nobody.
+    /// with its chips and posts, and the page of one who left; the invite
+    /// (the member's link, Copy link, and links pasted: not a link, their
+    /// own, a dead one, a friend's whole link and the same code alone);
+    /// then what the made-up server was asked, and the search that finds
+    /// nobody.
     private func friends(look: String) {
+        inviteBeforeTerms(look: look)
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
@@ -775,14 +840,67 @@ final class ScreensUITests: XCTestCase {
         keep(app, "person-gone-\(look)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // What the made-up server was asked: each once, Cancel nothing.
+        // Invite friends: the member's link, Share… (the system's sheet,
+        // only found here), Copy link and the field.
         XCTAssertTrue(find(app, "friend.u-a").waitForExistence(timeout: patience), "Back did not come to the friends page. \(onScreen(app))")
+        let invite = find(app, "friends.invite")
+        reveal(invite, in: app)
+        invite.tap()
+        let link = find(app, "invite.link")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open. \(onScreen(app))")
+        let own = link.label
+        XCTAssertTrue(own.hasPrefix("https://") && own.hasSuffix("/app.html?invite=mykey23456"), "The link is not the member's: \(own)")
+        XCTAssertTrue(app.buttons["invite.share"].firstMatch.exists, "The invite sheet has no Share…. \(onScreen(app))")
+        let paste = app.textFields["invite.field"].firstMatch
+        XCTAssertTrue(paste.exists, "The invite sheet has no field for a link. \(onScreen(app))")
+        expect(app, "invite.copy", "Copy link")
+        keep(app, "invite-\(look)")
+        app.buttons["invite.copy"].firstMatch.tap()
+        expect(app, "invite.copy", "Copied")
+        expect(app, "invite.copy", "Copy link")
+
+        // Pasted: text that is neither a link nor a code sends nothing;
+        // the member's own link, and a dead code, each say why.
+        retype(paste, "not a link!")
+        expect(app, "invite.said", "That link does not work.")
+        retype(paste, own)
+        expect(app, "invite.said", "That is your own link.")
+        keep(app, "invite-own-\(look)")
+        retype(paste, "deadkey234")
+        expect(app, "invite.said", "That link does not work.")
+        keep(app, "invite-gone-\(look)")
+
+        // A friend's whole link: friends now, the sheet closes and the
+        // page reads again with them in it.
+        retype(paste, own.replacingOccurrences(of: "mykey23456", with: "newmate234"))
+        XCTAssertTrue(gone(link), "The invite sheet stayed after a friend was made. \(onScreen(app))")
+        expect(app, "friends.added", "You and Fifth Tester are friends now")
+        let fifth = find(app, "friend.u-e")
+        XCTAssertTrue(fifth.waitForExistence(timeout: patience), "The new friend is not in the list. \(onScreen(app))")
+        keep(app, "friends-after-invite-\(look)")
+
+        // The same code alone: friends already, the same answer.
+        reveal(invite, in: app)
+        invite.tap()
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open again. \(onScreen(app))")
+        retype(app.textFields["invite.field"].firstMatch, "newmate234")
+        XCTAssertTrue(gone(link), "The invite sheet stayed after a friend's code. \(onScreen(app))")
+        expect(app, "friends.added", "You and Fifth Tester are friends now")
+
+        // What the made-up server was asked: each once, Cancel nothing.
         app.navigationBars.buttons.element(boundBy: 0).tap()
         let shown = appInfo(app)
         let asked = served(shown)
         XCTAssertEqual(asked.filter { $0.hasPrefix("unfriend") }, ["unfriend u-c"], "Not one DELETE /friends of the friend removed: \(asked)")
         XCTAssertEqual(asked.filter { $0.hasPrefix("block") }, ["block u-b"], "Not one PUT /blocks of the friend blocked: \(asked)")
         XCTAssertEqual(asked.filter { $0.hasPrefix("report") }, ["report user u-a harassment"], "Not one report of a user: \(asked)")
+        // A whole link and the code alone sent the same code, once each;
+        // the text that was neither sent nothing.
+        XCTAssertEqual(
+            asked.filter { $0.hasPrefix("invite accept") },
+            ["invite accept mykey23456", "invite accept deadkey234", "invite accept newmate234", "invite accept newmate234"],
+            "The invites accepted are not the codes pasted: \(asked)"
+        )
         let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
         for line in [
             "friends: 5 people (month)",
@@ -794,15 +912,20 @@ final class ScreensUITests: XCTestCase {
             "report: sent (user)",
             "person: opened",
             "person: gone",
+            "invite: copied",
+            "invite: not a link",
+            "invite: refused (own_invite)",
+            "invite: refused (gone)",
+            "invite: accepted",
         ] {
             XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
         }
-        for word in ["Tester", "tester", "u-a", "u-b", "u-c", "u-d"] {
+        for word in ["Tester", "tester", "u-a", "u-b", "u-c", "u-d", "u-e", "invite=", "mykey23456", "deadkey234", "newmate234"] {
             XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
         }
 
-        // The search, on the phone, last: it leaves the keyboard up. Two
-        // friends are left, and a search that finds neither says so.
+        // The search, on the phone, last: it leaves the keyboard up. Three
+        // friends are left, and a search that finds none says so.
         app.navigationBars["App info"].buttons.element(boundBy: 0).tap()
         openFriends(app)
         XCTAssertTrue(find(app, "friend.u-a").waitForExistence(timeout: patience), "The friends page did not open again. \(onScreen(app))")
@@ -1233,6 +1356,8 @@ final class ScreensUITests: XCTestCase {
         // An open menu dims it the same way.
         let dimmed = name.hasPrefix("terms-") || name.hasPrefix("delete-account-") || name.hasPrefix("profile-photo-menu-")
             || name.hasPrefix("friends-menu-") || name.hasPrefix("friends-remove-")
+            // A sheet leaves a dimmed strip of the page above it.
+            || name.hasPrefix("invite-")
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.

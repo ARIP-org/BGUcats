@@ -114,6 +114,12 @@ protocol Backend {
     /// `PUT /blocks/{userId}`: the block, and the end of the friendship.
     /// Twice is once.
     func block(userId: String) async throws
+    /// `POST /invites/{code}/accept`: the member and the code's owner are
+    /// friends; the owner as a person. The same answer when they were
+    /// already. `gone` for a code nobody has (or a block between them),
+    /// `own_invite` (409) for the member's own, `rate_limited` past 30 a
+    /// day. Needs the terms.
+    func acceptInvite(code: String) async throws -> Person
 
     /// The author removes their own post.
     func deletePost(postId: String) async throws
@@ -334,6 +340,14 @@ final class LiveBackend: Backend {
 
     func block(userId: String) async throws {
         _ = try await call("PUT", "/blocks/\(Auth.encode(userId))", as: "block")
+    }
+
+    func acceptInvite(code: String) async throws -> Person {
+        let json = try await call("POST", "/invites/\(Auth.encode(code))/accept", body: [:], as: "invite accept")
+        guard let body = json["person"] as? [String: Any], body["userId"] is String else {
+            throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
+        }
+        return Read.person(body)
     }
 
     func rename(_ displayName: String) async throws -> Me {
@@ -782,6 +796,26 @@ final class StandInBackend: Backend {
     /// their page answers `gone`.
     private static let leaving = "u-d"
 
+    /// Whoever's link the member pastes (`goodCode`): not a friend until
+    /// then. No real name.
+    private static let invitedFriend = MadeUpFriend(
+        person: Person(userId: "u-e", username: "fifth.tester", displayName: "Fifth Tester", avatar: nil),
+        month: 0, all: 2, days: 0, mutual: 0
+    )
+
+    /// The invite codes the stand-in knows, shaped as the server makes
+    /// them (ten of `INVITE_ALPHABET`): the member's own, one whose owner
+    /// becomes a friend, and one that is gone. Any other is gone too, as
+    /// on the server.
+    static let ownCode = "mykey23456"
+    static let goodCode = "newmate234"
+    static let goneCode = "deadkey234"
+
+    /// Everyone who can be a friend: the four, and the one invited.
+    private static var everyone: [MadeUpFriend] {
+        madeUpFriends + [invitedFriend]
+    }
+
     /// The member as others see them. Called under the lock.
     private var memberPerson: Person {
         Person(
@@ -797,7 +831,7 @@ final class StandInBackend: Backend {
         try await reach()
         return lock.withLock { () -> [Friend] in
             let member = Friend(person: memberPerson, found: period == .month ? 4 : 7, me: true)
-            let rows = StandInBackend.madeUpFriends
+            let rows = StandInBackend.everyone
                 .filter { friendIds.contains($0.person.userId) }
                 .map { Friend(person: $0.person, found: period == .month ? $0.month : $0.all, me: false) }
             return ([member] + rows).sorted { first, second in
@@ -815,7 +849,7 @@ final class StandInBackend: Backend {
             if userId == "u-test" {
                 return PersonDetail(person: memberPerson, found: 7, me: true, friend: false, friendSince: nil, mutual: nil)
             }
-            guard let made = StandInBackend.madeUpFriends.first(where: { $0.person.userId == userId }),
+            guard let made = StandInBackend.everyone.first(where: { $0.person.userId == userId }),
                   userId != StandInBackend.leaving, !blocked.contains(userId)
             else {
                 throw ApiError(status: 404, code: "gone", message: "no such person")
@@ -862,6 +896,27 @@ final class StandInBackend: Backend {
             kept.append("block \(userId)")
             blocked.insert(userId)
             _ = friendIds.remove(userId)
+        }
+    }
+
+    /// Recorded as "invite accept <code>": the made-up code as it was sent,
+    /// so a test sees a whole link and a bare code send the same one. As
+    /// `_accept_invite`: the terms first, `own_invite` for the member's
+    /// own, `gone` for any code but the good one, and the same answer when
+    /// they are friends already.
+    func acceptInvite(code: String) async throws -> Person {
+        try await reach()
+        try termsFirst()
+        keep("invite accept \(code)")
+        switch code {
+        case StandInBackend.ownCode:
+            throw ApiError(status: 409, code: "own_invite", message: "this is your own invite")
+        case StandInBackend.goodCode:
+            let made = StandInBackend.invitedFriend.person
+            lock.withLock { _ = friendIds.insert(made.userId) }
+            return made
+        default:
+            throw ApiError(status: 404, code: "gone", message: "this invite does not work")
         }
     }
 
@@ -1251,7 +1306,8 @@ final class StandInBackend: Backend {
                 termsRequired: !accepted && !stale,
                 termsCurrent: "draft",
                 namePending: namePending,
-                avatarPending: avatarPending
+                avatarPending: avatarPending,
+                inviteCode: StandInBackend.ownCode
             )
         }
     }

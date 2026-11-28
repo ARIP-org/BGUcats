@@ -26,6 +26,15 @@ final class Session: ObservableObject {
     /// The terms' dialog is up (`Terms.swift`), waiting for an answer.
     @Published private(set) var termsAsked = false
     private var termsAnswer: CheckedContinuation<Bool, Never>?
+    /// Sheets up that ask the terms themselves (`termsDialog(_:inSheet:)`):
+    /// while any is, the root's dialog stays down, so one dialog alone is
+    /// bound to `termsAsked` and none closed unseen counts as a "no".
+    @Published private(set) var termsSheets = 0
+
+    /// A sheet with its own terms' dialog came up, or went away.
+    func termsSheet(_ up: Bool) {
+        termsSheets = max(0, termsSheets + (up ? 1 : -1))
+    }
 
     private let world: World
 

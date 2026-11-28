@@ -12,18 +12,26 @@ enum Terms {
 
 extension View {
     /// The system's own dialog, up while the session waits for an answer.
-    func termsDialog(_ session: Session) -> some View {
-        modifier(TermsDialog(session: session))
+    /// `inSheet`: a sheet's own, which the root's dialog cannot come up
+    /// over; while the sheet is up the root's stays down, so the two never
+    /// both hold the question.
+    func termsDialog(_ session: Session, inSheet: Bool = false) -> some View {
+        modifier(TermsDialog(session: session, inSheet: inSheet))
     }
 }
 
 private struct TermsDialog: ViewModifier {
     @ObservedObject var session: Session
+    let inSheet: Bool
+
+    private var shown: Bool {
+        session.termsAsked && (inSheet || session.termsSheets == 0)
+    }
 
     func body(content: Content) -> some View {
         content.alert(
             Terms.title,
-            isPresented: Binding(get: { session.termsAsked }, set: { shown in
+            isPresented: Binding(get: { shown }, set: { shown in
                 // Closed without a button: the same as "Cancel".
                 if !shown && session.termsAsked {
                     session.answerTerms(false)

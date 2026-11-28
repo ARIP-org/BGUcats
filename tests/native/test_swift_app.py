@@ -1973,7 +1973,9 @@ def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
     walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
     assert 'app.launchArguments = ["-uiTesting", "-look", look]' in walk
     # Each picture the issue asks for, in both looks.
-    for name in ("friends", "friends-all-time", "friends-search-none", "friends-menu", "friends-remove", "person", "person-gone"):
+    for name in ("friends", "friends-all-time", "friends-search-none", "friends-menu", "friends-remove", "person", "person-gone",
+                 # The invite (issue 161).
+                 "invite", "invite-own", "invite-gone", "friends-after-invite"):
         assert f'keep(app, "{name}-\\(look)")' in walk, name
     # Cancel first, then the call, each once, from the stand-in's record.
     assert walk.index('removing.buttons["Cancel"]') < walk.index('removing.buttons["Remove"]')
@@ -1986,3 +1988,167 @@ def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
     friends = stand_in.split("private static let madeUpFriends = [")[1].split("]\n")[0]
     assert re.findall(r'displayName: "(\w+ Tester)"', friends) == ["First Tester", "Second Tester", "Third Tester", "Fourth Tester"]
+
+
+# ------------------------------------------------------------ the invite
+
+
+def test_the_invite_link_and_code_are_the_web_apps():
+    # The link is built on the phone as the web app builds it, and a pasted
+    # link or code is read by `codeIn`'s rule: the same patterns, word for
+    # word, and the same answers to the same text.
+    web = (REPO / "web" / "social" / "friends.js").read_text()
+    invite = sources()["InviteView.swift"]
+    code_rule = re.search(r"const CODE = /(.+)/;", web).group(1)
+    in_link = re.search(r"const fromLink = /(.+)/\.exec\(pasted\)", web).group(1)
+    assert f'static let codeRule = "{code_rule}"' in invite
+    assert f'static let inLink = "{in_link}"' in invite
+    assert "return `${base}/app.html?invite=${code}`;" in web
+    assert 'URL(string: Site.origin.absoluteString + "/app.html?invite=" + code)' in invite
+    # codeIn's steps: trimmed, the link's code or else the text lowercased,
+    # then the rule.
+    assert "const code = fromLink || pasted.toLowerCase();" in web
+    body = invite.split("static func code(in text: String) -> String? {")[1].split("\n    }\n")[0]
+    assert "var code = pasted.lowercased()" in body and "code = String(pasted[found])" in body
+    assert "code.range(of: codeRule, options: .regularExpression) != nil ? code : nil" in body
+
+    def code_in(text):
+        pasted = text.strip()
+        found = re.search(in_link, pasted)
+        code = found.group(1) if found else pasted.lower()
+        return code if re.search(code_rule, code) else None
+
+    assert code_in("https://example.org/app.html?invite=newmate234") == "newmate234"
+    assert code_in("  NEWMATE234 ") == "newmate234"
+    assert code_in("not a link!") is None
+    # The server takes the same codes it makes.
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '("POST", r"^/api/v1/invites/(?P<code>[a-z0-9]{1,32})/accept$", _accept_invite, "user")' in handler
+    assert code_rule == "^[a-z0-9]{1,32}$"
+    # The stand-in's codes are shaped as the server makes them.
+    alphabet = re.search(r'INVITE_ALPHABET = "(\w+)"', handler).group(1)
+    length = int(re.search(r"INVITE_LENGTH = (\d+)", handler).group(1))
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    codes = re.findall(r'static let (?:own|good|gone)Code = "(\w+)"', stand_in)
+    assert len(codes) == 3 and len(set(codes)) == 3
+    for code in codes:
+        assert len(code) == length and set(code) <= set(alphabet), code
+
+
+def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
+    code = sources()
+    live = code["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'call("POST", "/invites/\\(Auth.encode(code))/accept", body: [:], as: "invite accept")' in live
+    assert 'json["person"] as? [String: Any]' in live.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
+    api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "| `POST /invites/{code}/accept` |" in api and "| `GET /me/invite` |" in api
+    # The code is the one `GET /me` carries.
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '"inviteCode": user["inviteCode"],' in handler
+    assert 'inviteCode: text(json["inviteCode"])' in code["Models.swift"]
+    # The terms first, as the API needs them; asked again once when it
+    # refuses for them all the same.
+    assert "require_terms(user)" in handler.split("def _accept_invite(")[1].split("\ndef ")[0]
+    invite = code["InviteView.swift"]
+    accept = invite.split("func accept() async -> Person? {")[1].split("\n    }\n}")[0]
+    assert accept.index("Invite.code(in: pasted)") < accept.index("session.termsFirst(changed: changed)")
+    assert accept.index("session.termsFirst(changed: changed)") < accept.index("world.backend.acceptInvite(code: code)")
+    assert 'case "terms_required" where !changed:' in accept
+    # Text that is neither a link nor a code sends nothing.
+    refused = accept.split("guard let code = Invite.code(in: pasted) else {")[1].split("}")[0]
+    assert "said = InviteWords.linkGone" in refused and "return nil" in refused
+    # A refusal in the web app's words, never its code (`REFUSED`).
+    web = (REPO / "web" / "social" / "friends.js").read_text()
+    for refusal, key in (("gone", "linkGone"), ("own_invite", "linkOwn"), ("rate_limited", "slowDown")):
+        assert f'case "{refusal}":\n                    said = InviteWords.{key}' in accept, refusal
+    assert 'gone: "friends.linkGone",\n  own_invite: "friends.linkOwn",\n  rate_limited: "poll.slowDown",' in web
+    # The sheet has the terms' dialog of its own: the root's cannot come up
+    # over a sheet. While the sheet is up the root's stays down, so one
+    # dialog alone holds the question and none closed unseen is a "no".
+    assert ".termsDialog(session, inSheet: true)" in invite
+    assert ".onAppear { session.termsSheet(true) }" in invite
+    assert ".onDisappear { session.termsSheet(false) }" in invite
+    assert ".termsDialog(session)\n" in code["RootView.swift"]
+    terms = code["Terms.swift"]
+    assert "session.termsAsked && (inSheet || session.termsSheets == 0)" in terms
+    assert "isPresented: Binding(get: { shown }" in terms
+    assert "@Published private(set) var termsSheets = 0" in code["Session.swift"]
+    # Walked with the terms not accepted yet: a friend's link pasted, the
+    # terms accepted in the sheet, one dialog only, the friend made once.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    before = tests.split("private func inviteBeforeTerms(look: String) {")[1].split("\n    private func ")[0]
+    assert '["-uiTesting", "-look", look, "-termsRequired"]' in before
+    assert before.index("retype(") < before.index('terms.buttons["Accept and go on"]')
+    assert 'XCTAssertEqual(app.alerts.count, 1' in before
+    assert '["invite accept newmate234"]' in before and '"terms: declined"' in before
+    walk = tests.split("private func friends(look: String) {")[1]
+    assert walk.lstrip().startswith("inviteBeforeTerms(look: look)")
+    # The stand-in plays the server: the terms, the member's own, the gone.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    played = stand_in.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
+    assert played.index("try termsFirst()") < played.index('keep("invite accept \\(code)")')
+    assert 'code: "own_invite"' in played and 'code: "gone"' in played
+
+
+def test_the_pasteboard_is_written_on_copy_link_and_never_read():
+    code = sources()
+    invite = code["InviteView.swift"]
+    assert invite.count("UIPasteboard.general.string = link.absoluteString") == 1
+    copy = invite.split("func copy(_ link: URL) {")[1].split("\n    }\n")[0]
+    assert "UIPasteboard.general.string = link.absoluteString" in copy
+    # Nowhere does the app read the pasteboard: only ever assigned to.
+    for name, text in code.items():
+        for use in re.findall(r"UIPasteboard\.general\.\w+(?:\s*=)?", text):
+            assert use.endswith("="), (name, use)
+    # "Copied" for two seconds, as the web app.
+    assert "setTimeout(() => setCopied(false), 2000);" in (REPO / "web" / "social" / "friends.js").read_text()
+    assert "try? await Task.sleep(for: .seconds(2))" in copy
+
+
+def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    invite = sources()["InviteView.swift"]
+    for name, key in (
+        ("appName", "app.name"),
+        ("title", "friends.invite"),
+        ("body", "friends.inviteBody"),
+        ("note", "friends.inviteNote"),
+        ("copy", "friends.copy"),
+        ("copied", "friends.copied"),
+        ("share", "friends.share"),
+        ("shareText", "friends.shareText"),
+        ("haveLink", "friends.haveLink"),
+        ("pasteHere", "friends.pasteHere"),
+        ("add", "friends.add"),
+        ("added", "friends.added"),
+        ("linkGone", "friends.linkGone"),
+        ("linkOwn", "friends.linkOwn"),
+        ("slowDown", "poll.slowDown"),
+    ):
+        assert f'static let {name} = "{words[key]}"' in invite, name
+    # The system's share sheet, with the web app's text and the link.
+    assert "ShareLink(\n                            item: link,\n                            subject: Text(InviteWords.appName),\n                            message: Text(InviteWords.shareText)" in invite
+    assert 'text: t("friends.shareText"), url: link' in (REPO / "web" / "social" / "friends.js").read_text()
+    for control in ("List {", "TextField(InviteWords.pasteHere", ".textInputAutocapitalization(.never)", ".autocorrectionDisabled()"):
+        assert control in invite, control
+    # The friends page: the entry always, the note while there is no friend.
+    friends = sources()["FriendsView.swift"]
+    section = friends.split("private var inviteSection: some View {")[1].split("\n    }\n")[0]
+    assert "Label(InviteWords.title" in section and "if model.loaded && model.people.allSatisfy(\\.me) {" in section
+    assert "Text(InviteWords.note)" in section.split("footer:")[1]
+    assert "inviteSection\n" in friends.split("var body: some View {")[1].split("if model.loaded {")[0]
+    assert "InviteView(world: world, session: session)" in friends
+    assert "FriendsWords.fill(InviteWords.added, [\"name\": person.shownName])" in friends
+
+
+def test_the_trail_marks_the_invite_and_never_a_code_a_link_or_a_name():
+    invite = sources()["InviteView.swift"]
+    for line in ('"invite: shared"', '"invite: copied"', '"invite: not a link"', '"invite: accepted"', '"invite: refused (\\(why))"'):
+        assert f"world.trail.mark({line})" in invite, line
+    # `why` is the API's machine word or a status, never what was pasted.
+    assert 'let why = refusal?.code ?? "\\(refusal?.status ?? 0)"' in invite
+    for mark in re.findall(r"trail\.mark\((.*)\)", invite):
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken == "why", mark
+    # The live call is named by its kind: "api: invite accept 200 in … ms".
+    assert 'as: "invite accept")' in sources()["Backend.swift"]
