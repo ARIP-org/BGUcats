@@ -161,7 +161,7 @@ jobs:
   # the compiler, so a pull request learns here whether it even builds.
   swift:
     runs-on: macos-26
-    timeout-minutes: 125
+    timeout-minutes: 165
     env:
       PROJECT: native/swift/BGUCats.xcodeproj
     steps:
@@ -243,8 +243,11 @@ jobs:
       # seconds)" below says how long a test takes now. The step's own
       # limit holds every test of ScreensUITests at its longest, so a hang
       # is reported by the test that hung and not cut off by the step:
-      # eleven tests, eight minutes each (tests/native/test_swift_app.py).
-      # A run where nothing hangs takes under fifty minutes, on a slow Mac.
+      # eleven tests, ten minutes each, and room for two more
+      # (tests/native/test_swift_app.py). Ten, not eight, since 2026-11-29:
+      # GitHub's Macs differ by half again in speed, and on a slow one two
+      # walks with every step passing ran nine minutes. A run where nothing
+      # hangs takes under an hour, on a slow Mac.
       # The whole of xcodebuild's output is kept with the pictures; the
       # log here shows the lines that say what happened.
       # Not before an upload: every change walked every screen on its own
@@ -253,7 +256,7 @@ jobs:
       # eight minutes.
       - name: walk through every screen
         if: github.event_name == 'pull_request'
-        timeout-minutes: 90
+        timeout-minutes: 130
         run: |
           mkdir -p build/ios-swift
           xcrun simctl bootstatus "$UDID" -b
@@ -265,8 +268,8 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/swift.xcresult" \
             -only-testing:BGUCatsUITests/ScreensUITests \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 480 \
-            -maximum-test-execution-time-allowance 480 \
+            -default-test-execution-time-allowance 600 \
+            -maximum-test-execution-time-allowance 600 \
             2>&1 | tee build/ios-swift/xcodebuild.log |
             grep --line-buffered -E "Test (Case|Suite)|error|rror:|XCTAssert|failed|\*\* TEST|Timed out|hung|crash"
           status=${PIPESTATUS[0]}
