@@ -607,6 +607,17 @@ enum Read {
         }
     }
 
+    /// `GET /blocks`: the people the member blocked, in the server's order
+    /// (newest first). One with no id, or with neither a name nor a
+    /// username, is skipped: there is nobody to show or to unblock.
+    static func blocks(_ json: [String: Any]) -> [Person] {
+        (json["people"] as? [[String: Any]] ?? []).compactMap { row in
+            guard text(row["userId"]) != nil else { return nil }
+            let shown = person(row)
+            return shown.shownName.isEmpty ? nil : shown
+        }
+    }
+
     /// `GET /users/{userId}`.
     static func personDetail(_ json: [String: Any]) -> PersonDetail? {
         guard let body = json["person"] as? [String: Any], text(body["userId"]) != nil else { return nil }
