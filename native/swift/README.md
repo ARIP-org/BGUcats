@@ -5,7 +5,7 @@ TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
 the phone as it lands. Built so far: the frame (four tabs of the system's
 own controls, so the glass is iOS's), signing in, Home with the feed
-(posts, their photos, a like, the terms asked before the first like,
+(posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
@@ -205,6 +205,18 @@ defined, one iOS version, nothing that signs.
   the same thank you. Neither asks for the terms: the API does not. The
   trail says "post: deleted" and "report: sent (spam)", never which post
   or what the note said.
+- **A post's card says where the cat was met** (the web card's
+  `post-place` in `web/social/feed.js`). When the card from the API
+  carries `region` (the server sends it to the author and their friends
+  alone), the line under the name reads "@name · when", the system's
+  pin and the area's name from `Campus.places` (the copy of
+  `web/regions.json`), in English. No `region`, or an id this app does
+  not know: nothing at all, never the raw id (`Post.area`). It is text,
+  not a button: there is no map here yet. The line is one element, read
+  "@name · when, at {area}" (`PostCard.spoken`), under
+  `post.when.{postId}`. The stand-in's first post has one, the second
+  none, the third an id that is not a place; the walk holds all three.
+  The trail gains nothing, and neither does the privacy manifest.
 - **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
   app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
   `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
@@ -605,7 +617,7 @@ defined, one iOS version, nothing that signs.
 
 ## Not here yet
 
-In the feed: the area, and a page with the full terms (the
+In the feed: a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
 while the app is closed. On a cat's page: the map, and "Feed a cat".

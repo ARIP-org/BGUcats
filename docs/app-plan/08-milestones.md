@@ -1335,6 +1335,16 @@ What landed before the list below is in the roadmap.
   their post, finds them in the list, unblocks them and finds the post
   in the feed again. Pictured in a simulator only (`blocked`,
   `blocked-lifted`, `blocked-none`): not tried on a phone yet.
+- **A post's card: the area where the cat was met** (#174, built
+  2026-11-29; E2 on the Swift app): `PostCard` shows the web card's
+  `post-place` after the time, the system's pin and the region's English
+  name from `Campus.places`, when the post's `region` is a place the app
+  knows; nothing for none or an unknown id. Text, not a button (no map
+  yet), read by VoiceOver with the time as one phrase. Being the one
+  card, it is on Home, a cat's posts, a person's page and My posts. No
+  change to the API; the trail and the privacy manifest gain nothing.
+  Pictured in a simulator only (`home-liked` has the first post's area,
+  `home` the member's post without one): not tried on a phone yet.
 
 ---
 

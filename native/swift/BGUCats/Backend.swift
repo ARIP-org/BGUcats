@@ -1508,7 +1508,8 @@ final class StandInBackend: Backend {
             liked: false,
             createdAt: start.addingTimeInterval(-9 * 86400),
             mine: true,
-            state: "visible"
+            state: "visible",
+            region: "engineering"
         )
         let own = (made + madeUp.filter(\.mine) + [old]).filter { !deleted.contains($0.id) }
         return FeedPage(posts: own, cursor: nil)
@@ -1626,7 +1627,8 @@ final class StandInBackend: Backend {
                 liked: liked.contains("p1"),
                 createdAt: start.addingTimeInterval(-2 * 3600),
                 mine: false,
-                state: nil
+                state: nil,
+                region: "library"
             ),
             Post(
                 id: "p2",
@@ -1650,7 +1652,9 @@ final class StandInBackend: Backend {
                 liked: true,
                 createdAt: start.addingTimeInterval(-3 * 86400),
                 mine: false,
-                state: nil
+                state: nil,
+                // An id this app does not know: the card shows no place.
+                region: "old-quad"
             ),
         ]
     }
