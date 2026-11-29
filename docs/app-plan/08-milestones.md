@@ -59,6 +59,8 @@ A session ticks its row in the pull request that finishes it.
 | L1 | Gate: internal beta | |
 | L2 | Gate: external TestFlight | |
 | L3 | Gate: production on | |
+| H0–H5 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29. **None starts before the owner answers CA1–CA11** |
+| T0–T5 | Lost animals (`10-lost.md`) | proposed 2026-11-29. **None starts before the owner answers LA1–LA9** |
 
 ## The order
 
@@ -1381,6 +1383,15 @@ Strangers. Apple reviews the build.
 - `social` on, `frontDoor = app`, by pull requests, promoted by tag.
 - Today's collaborators, now users, can still do everything they did.
 - Rollback is the flag, then `git revert`.
+
+## Proposals
+
+Two features the owner raised on 2026-11-29, each in a file of its own
+with its milestones: **cases** for a cat that is hurt or sick
+(`09-cases.md`, H0–H5) and **lost animals** (`10-lost.md`, T0–T5).
+Every one of their milestones needs answers that are not in
+`DECISIONS.md` yet (CA1–CA11, LA1–LA9), so none is the next milestone,
+for a session or for the planner, until they are.
 
 ## After this plan
 
