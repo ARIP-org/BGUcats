@@ -756,11 +756,22 @@ final class ScreensUITests: XCTestCase {
         friends(look: "dark")
     }
 
-    /// The usual first invite of a new tester, a launch of its own before
-    /// the friends walk's: the terms not accepted yet, a friend's link
-    /// pasted. The sheet asks the terms over itself (the root's dialog
-    /// stays down while it is up, so only one holds the question);
-    /// accepting them makes the friend, once, and closes the sheet.
+    // A test of its own since 2026-11-29: in the friends walk it took that
+    // test past its eight minutes on a slow Mac, and the TestFlight build
+    // of that morning failed with every step passing.
+    func testInviteBeforeTermsInLight() {
+        inviteBeforeTerms(look: "light")
+    }
+
+    func testInviteBeforeTermsInDark() {
+        inviteBeforeTerms(look: "dark")
+    }
+
+    /// The usual first invite of a new tester, a launch and a test of its
+    /// own: the terms not accepted yet, a friend's link pasted. The sheet
+    /// asks the terms over itself (the root's dialog stays down while it
+    /// is up, so only one holds the question); accepting them makes the
+    /// friend, once, and closes the sheet.
     private func inviteBeforeTerms(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
@@ -804,8 +815,7 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Friends, a launch of its own (after the invite with the terms not
-    /// accepted yet, in one before it): the page from Profile, this month and
+    /// Friends, a launch of its own: the page from Profile, this month and
     /// in all; a friend's menu; Remove and Block, each cancelled first and
     /// then confirmed; Report with a person as its target; a friend's page
     /// with its chips and posts, and the page of one who left; the invite
@@ -814,7 +824,6 @@ final class ScreensUITests: XCTestCase {
     /// then what the made-up server was asked, and the search that finds
     /// nobody.
     private func friends(look: String) {
-        inviteBeforeTerms(look: look)
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
