@@ -1363,7 +1363,7 @@ def test_the_trail_marks_the_poll_and_never_a_name_a_key_or_a_cat():
     assert "nameKey" not in done and ".name" not in done
     # The walk reads them back, with the made-up server's record.
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert '["vote pilpel", "vote mitzi from pilpel", "unvote mitzi"]' in tests
+    assert '["vote laila", "unvote laila", "vote pilpel", "vote mitzi from pilpel", "unvote mitzi"]' in tests
     assert '["suggest Hummus, new"]' in tests
     assert 'naming.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]' in tests
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
@@ -2331,3 +2331,155 @@ def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     assert '"earned": true' in made_up and '"earned": false' in made_up
     assert '["id": "critic"' in made_up and '["id": "grade"' in made_up
     assert "achievements: true" in stand_in
+
+
+# ----------------------------------------------- the feed: votes and authors
+
+
+def test_the_vote_cards_sentences_are_the_web_apps_word_for_word():
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    vote = sources()["VoteCard.swift"].split("enum VoteWords {")[1].split("\n}\n")[0]
+
+    def swift(template, **names):
+        # The web app's {a} as Swift's \(a), each with the name Swift gives it.
+        for key, name in names.items():
+            template = template.replace("{" + key + "}", "\\(" + name + ")")
+        return '"' + template + '"'
+
+    assert words["vote.one"] == "{a} voted to call {cat} “{name}”"
+    assert swift(words["vote.one"], a="a", cat="cat", name="name") in vote
+    assert swift(words["vote.two"], a="a", b="b", cat="cat", name="name") in vote
+    for form in ("one", "other"):
+        said = swift(words["vote.many"][form], a="a", b="b", count="count", cat="cat", name="name")
+        assert said in vote, form
+    assert f'static let thisCat = {json.dumps(words["vote.thisCat"])}' in vote
+    assert f'static let allNames = {json.dumps(words["vote.allNames"])}' in vote
+    assert swift(words["vote.percent"], percent="percent") in vote
+    assert swift(words["vote.label"], name="name") in vote
+    assert swift(words["gallery.open"], name="name") in vote
+    for key in ("vote.friendsVoted", "vote.youAndFriends"):
+        for form in ("one", "other"):
+            assert swift(words[key][form], count="count") in vote, (key, form)
+    # One, two, or two and how many more; the cat by its name unless the
+    # name it goes by is the one voted for, as `VoteCard` in feed.js.
+    sentence = vote.split("static func sentence(")[1]
+    assert "case 1:" in sentence and "case 2:" in sentence and "count: vote.voters.count - 2" in sentence
+    assert "vote.catName.flatMap { $0 != vote.name ? $0 : nil } ?? thisCat" in sentence
+    web = (REPO / "web" / "social" / "feed.js").read_text()
+    assert 'cat.name && cat.name !== card.name ? cat.name : t("vote.thisCat")' in web
+    assert 'voters.length > 2 ? "vote.many" : voters.length === 2 ? "vote.two" : "vote.one"' in web
+    # The foot: the poll's votes, then "You and" when the member voted.
+    card = sources()["VoteCard.swift"]
+    assert 'PollWords.votes(vote.poll.total ?? 0) + " · " + others' in card
+    assert 't("poll.votes", { count: poll.total })} · ${t(poll.myVote ? "vote.youAndFriends" : "vote.friendsVoted", others)}' in web
+
+
+def test_a_vote_card_is_read_field_by_field_as_the_server_writes_it():
+    import ast
+
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    tree = ast.parse(handler)
+    card = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_vote_card")
+    sent = {k.value for n in ast.walk(card) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)}
+    models = sources()["Models.swift"]
+    reader = models.split("static func vote(_ json")[1].split("static func page(")[0]
+    for key in ("type", "cardId", "createdAt", "cat", "name", "voters", "friendsVoted", "poll"):
+        assert key in sent, key
+        assert f'json["{key}"]' in reader, key
+    for key in ("catId", "name", "cover"):
+        assert f'cat["{key}"]' in reader, key
+    # Each option's friends, which the server adds to the poll.
+    assert 'option["friends"] = [' in handler.split("def _vote_card(")[1].split("\ndef ")[0]
+    assert 'option["friends"]' in reader and "Read.poll(pollJson)" in reader
+    # A card with a field left out is skipped, never drawn half: no id, no
+    # cat, no name, no poll, no voter, no live name.
+    assert "guard !voters.isEmpty, poll.options.contains(where: { !$0.pending }) else { return nil }" in reader
+    # A page keeps the server's order, posts and votes mixed; a card of a
+    # kind this app does not know is skipped.
+    page = models.split("static func page(")[1]
+    assert "if let vote = vote(card) { return .vote(vote) }" in page
+    assert "return post(card).map(FeedCard.post)" in page
+    post = models.split("static func post(_ json")[1].split("\n    }\n")[0]
+    assert 'if let type = json["type"] as? String, type != "post" { return nil }' in post
+    # More pages add what the earlier ones did not carry, by card; a
+    # refresh puts the server's page in place whole.
+    feed = sources()["FeedView.swift"]
+    assert "cards += page.cards.filter { !known.contains($0.id) }" in feed
+    assert "cards = page.cards" in feed
+    # The share is a whole percent as JavaScript's Math.round makes it.
+    assert "Int((Double(option.votes) / Double(total) * 100).rounded())" in models
+    assert "Math.round((o.votes / poll.total) * 100)" in (REPO / "web" / "social" / "feed.js").read_text()
+
+
+def test_a_vote_from_the_feed_goes_through_the_cat_pages_code():
+    feed = sources()["FeedView.swift"]
+    choose = feed.split("func choose(_ vote: NameVote, _ option: Poll.Option) async {")[1].split("\n    }\n")[0]
+    # The poll's own model: the terms first, the same routes and refusals.
+    assert "PollModel(world: world, session: session, catId: vote.catId)" in choose
+    assert "await poll.choose(option)" in choose
+    # Drawn from the answer; a vote that fails says why and changes nothing.
+    assert "guard went, let answer = poll.poll else {" in choose
+    assert "note = why" in choose.split("guard went")[1].split("return\n")[0]
+    assert "now.poll = answer" in choose
+    # One vote at a time on a card; its names wait for it.
+    assert "guard !voting.contains(vote.id) else { return }" in choose
+    assert ".disabled(busy)" in sources()["VoteCard.swift"]
+    # PUT and DELETE /cats/{catId}/vote, marked "api: vote 200 in … ms".
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert '"/cats/\\(Auth.encode(catId))/vote", body: ["nameKey": nameKey], as: "vote")' in live
+    assert 'trail.mark("api: \\(name) \\(status) in' in live
+    # The trail says what happened, never which cat, name or option.
+    for line in ('"\\(kind): voted"', '"\\(kind): vote taken back"', '"\\(kind): a vote failed"'):
+        assert line in choose, line
+    for mark in re.findall(r"trail\.mark\((.*)\)", choose + sources()["VoteCard.swift"]):
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken == "kind", mark
+
+
+def test_a_posts_author_opens_their_page_except_where_it_is_open():
+    code = sources()
+    feed = code["FeedView.swift"]
+    card = feed.split("struct PostCard: View {")[1]
+    assert "init(post: Post, world: World, model: FeedModel, openAuthor: ((Person) -> Void)? = nil)" in card
+    author = card.split("private var author: some View {")[1].split("\n    }\n")[0]
+    assert "if let openAuthor {" in author and author.count("openAuthor(post.author)") == 2
+    assert '.accessibilityIdentifier("author.\\(post.id)")' in author
+    assert '.accessibilityIdentifier("author.name.\\(post.id)")' in author
+    # "@name · when" is text outside the buttons: a test reads "Just now".
+    assert author.rindex("Text(under)") > author.rindex("} else {")
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    assert words["post.openAuthor"] == "Open {name}'s page"
+    assert '.accessibilityLabel("Open \\(post.author.shownName)\'s page")' in author
+    # Home and a cat's page open it, on their own stacks.
+    for name in ("FeedView.swift", "CatView.swift"):
+        assert "PostCard(post: post, world: world, model: " in code[name] and ") { person in" in code[name], name
+        assert ".navigationDestination(item: $author) { person in\n" in code[name], name
+        assert "PersonView(world: world, session: session, person: person)" in code[name], name
+    # A person's own page and My posts do not.
+    assert "PostCard(post: post, world: world, model: posts)\n" in code["PersonView.swift"]
+    assert "PostCard(post: post, world: world, model: model)\n" in code["MyPostsView.swift"]
+    # One's own post opens one's own page, as the web app does.
+    assert 'push("person", { userId: card.author.userId, title: author })' in (REPO / "web" / "social" / "feed.js").read_text()
+    assert "if post.mine" not in author
+
+
+def test_the_walk_keeps_the_vote_card_and_the_authors_page_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func walk(")[1].split("    /// Friends' votes on Shachor's name")[0]
+    assert walk.index("feedVotes(app, look: look)") < walk.index("feedAuthor(app, look: look)")
+    for name in ("home", "home-voted", "person-from-feed"):
+        assert f'keep(app, "{name}-\\(look)")' in tests, name
+    votes = tests.split("private func feedVotes(")[1].split("private func feedAuthor(")[0]
+    assert votes.index('keep(app, "home-\\(look)")') < votes.index("laila.tap()") < votes.index('keep(app, "home-voted-\\(look)")')
+    assert '"9 votes · You and 4 friends voted"' in votes
+    # The stand-in's feed: the card between the first post and the second,
+    # by time; its sentence names two friends and one more.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    feed = stand_in.split("func feed(cursor: String?)")[1].split("    func ")[0]
+    assert "cards.insert(.vote(vote), at: place)" in feed
+    assert "createdAt: start.addingTimeInterval(-5 * 3600)" in stand_in.split("private func voteCard()")[1]
+    made_up = stand_in.split("private var madeUp: [Post]")[1]
+    assert "createdAt: start.addingTimeInterval(-2 * 3600)" in made_up and "createdAt: start.addingTimeInterval(-26 * 3600)" in made_up
+    assert '("u-a", "laila"), ("u-b", "laila"), ("u-d", "kafe"), ("u-c", "laila")' in stand_in
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "votes on a name" not in missing and "author" not in missing
