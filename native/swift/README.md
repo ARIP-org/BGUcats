@@ -10,8 +10,8 @@ a post's menu: Delete on one's own, Report on anyone else's), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll), Profile (the photo, the
-name, the username, my posts, friends, the invite and a person's page, signing out
-and deleting the account), and "App info".
+name, the username, my posts, friends, the invite and a person's page,
+achievements, signing out and deleting the account), and "App info".
 
 | File | |
 |---|---|
@@ -23,9 +23,10 @@ and deleting the account), and "App info".
 | `Session.swift` | who is signed in, whether the app has started, and the terms first |
 | `Terms.swift` | the terms' words and their dialog |
 | `RootView.swift` | the first screen by state, and the tabs |
-| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, My posts, App info, Friends, Sign out, Delete account; and the member's own posts |
+| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, Achievements, My posts, App info, Friends, Sign out, Delete account; and the member's own posts |
 | `FriendsView.swift`, `PersonView.swift` | Friends: the podium and the list, a friend's menu (remove, block, report); and a person's page |
 | `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
+| `AchievementsView.swift` | Achievements: the points, the level and its bar, three tiles, the badges, how points are earned |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
@@ -114,7 +115,7 @@ defined, one iOS version, nothing that signs.
   `-offline` reaches nothing, `-postNotReadyOnce` answers the first
   post `not_ready`, and `-flowBroken` leaves a kept flow that reads as
   one and is not whole (the new-cat form with a coat the server does not
-  take). A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  take), and `-achievementsFail` answers every `GET /achievements` 503. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -486,6 +487,43 @@ defined, one iOS version, nothing that signs.
   refused (own_invite)" and "api: invite accept 200 in … ms", never a
   code, a link or a name. A link that opens the app by itself waits for
   the domain (N4).
+- **Achievements** (`AchievementsView.swift`; the web app's
+  `AchievementsCard` and `AchievementsSheet` in
+  `web/social/achievements.js`, and its `ach.*`, `level.*`, `badge.*`
+  and `rule.*` words). An "Achievements" row in Profile, the last of
+  the counters' section, while `GET /me`'s `flags.achievements` is on
+  (`Me.achievements`); it says the web card's "120 points · 2 badges"
+  once `GET /achievements` has answered (read each time Profile shows)
+  and opens the page whether or not it has. **The page** reads `GET
+  /achievements` each time it opens and draws only what the server
+  sent, counting nothing: the points ("120 social points"), "Level 2 ·
+  Cat Spotter" with the six level names, a `ProgressView` from the
+  level's start to the next with "80 to Level 3", or full with "The top
+  level" when `next` is null; three tiles, cats met, cats fed when the
+  server sends `counters.catsFed` (the `feeding` flag) and encounters
+  when it does not, and posts; the badges in the server's order in a
+  `LazyVGrid`, earned on a disc of the tint with the badge's symbol,
+  locked dashed with a lock, "{earned} of {count}" above them, and a
+  tap on one puts its sentence under them ("Earned. …", "Not yet. …",
+  the `badge.*.how` words); and how points are earned, from `rules`.
+  **A badge or a rule whose id this app does not know is left out**,
+  and counts in neither "of" nor the row: the ids and words are a copy
+  in `AchievementsWords`, held to `web/i18n/en.json` and
+  `web/achievements.json` by a Linux test, so a badge added on the
+  server's side fails it until it is added here. A level past the six
+  is said by its number. A field the server left out reads as a zero,
+  an empty list or no level (`Read.achievements`), never a crash.
+  Loading, and "Your achievements could not be loaded." with Try again;
+  pull to refresh. The stand-in's member is part-way through level 2
+  (120 points), two badges earned and four locked, no feeding, and
+  sends a badge (`critic`) and a rule (`grade`) the app does not know;
+  it records "achievements" (or "achievements 503"). The steps are in
+  the every-screen walk, the failure in a launch of its own at its end,
+  so the step holds no new test. The trail says "achievements: opened",
+  "achievements: shown", "achievements: not loaded (503)" and "api:
+  achievements 200 in … ms", never a number of points. The page reads
+  the member's own counters and sends nothing: the privacy manifest
+  gains no line.
 
 ## Not here yet
 
@@ -495,7 +533,7 @@ dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
 while the app is closed. On a cat's page: the map, and "Feed a cat".
 In Profile: taking the profile photo with the camera, "Blocked people" with
-Unblock, achievements, "My proposals", and the language, theme and notification
+Unblock, "My proposals", and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is
 its own issue, in the plan's order.
