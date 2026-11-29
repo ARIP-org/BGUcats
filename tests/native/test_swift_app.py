@@ -115,7 +115,27 @@ def test_the_swift_job_builds_and_looks_with_no_secret():
     assert "xcodebuild test-without-building" in test["run"]
     assert "-scheme BGUCats" in test["run"] and "-resultBundlePath" in test["run"]
     kept = next(step for step in job["steps"] if step.get("name") == "keep the pictures")
-    assert kept["if"] == "always()" and kept["with"]["name"] == "ios-swift"
+    assert kept["if"] == "always() && github.event_name == 'pull_request'" and kept["with"]["name"] == "ios-swift"
+
+
+def test_an_upload_builds_and_archives_without_walking_again():
+    # Every change walked every screen on its own pull request, and the
+    # reviewer passes none whose walk failed. On 2026-11-29 a TestFlight
+    # build failed after an hour with the app right: a slow Mac took one
+    # test past its eight minutes. Before an upload the job builds and
+    # archives as the upload will, and walks nothing.
+    flow = workflow()
+    job = flow["jobs"]["swift"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    for name in ("wake the simulator", "walk through every screen"):
+        assert steps[name]["if"] == "github.event_name == 'pull_request'", name
+    for name in ("the pictures", "keep the pictures"):
+        assert steps[name]["if"] == "always() && github.event_name == 'pull_request'", name
+    for name in ("choose a simulator", "build it", "archive it as the upload will"):
+        assert "if" not in steps[name], name
+    upload = flow["jobs"]["testflight"]
+    assert upload["needs"] == "swift"
+    assert upload["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
 
 
 def test_the_walks_time_limits_hold_every_test_at_its_longest():
@@ -2081,8 +2101,12 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
     assert before.index("retype(") < before.index('terms.buttons["Accept and go on"]')
     assert 'XCTAssertEqual(app.alerts.count, 1' in before
     assert '["invite accept newmate234"]' in before and '"terms: declined"' in before
-    walk = tests.split("private func friends(look: String) {")[1]
-    assert walk.lstrip().startswith("inviteBeforeTerms(look: look)")
+    # A test of its own, in both looks (2026-11-29: in the friends walk it
+    # took that test past its eight minutes on a slow Mac).
+    assert 'func testInviteBeforeTermsInLight() {\n        inviteBeforeTerms(look: "light")' in tests
+    assert 'func testInviteBeforeTermsInDark() {\n        inviteBeforeTerms(look: "dark")' in tests
+    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
+    assert "inviteBeforeTerms(" not in walk
     # The stand-in plays the server: the terms, the member's own, the gone.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     played = stand_in.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
