@@ -307,10 +307,93 @@ enum Campus {
     static let elsewhere = Choice(id: "elsewhere", name: "Somewhere else")
 }
 
+/// Friends' votes on one cat's name, as the feed sends them (`type:
+/// "vote"`, `_vote_card` in src/app/handler.py): what the newest of the
+/// friends' votes says and which friends say it, over the poll as `GET
+/// /cats/{catId}/names` answers it, each name with the friends who chose
+/// it. A vote from the card answers with the poll alone, which says
+/// nothing of friends: the card keeps who chose what (`withFriends` in
+/// web/social/feed.js).
+struct NameVote: Equatable, Identifiable {
+    /// `cardId`: one card per cat, "vote-{catId}".
+    let id: String
+    let createdAt: Date?
+    let catId: String
+    /// The name the cat goes by now, as the poll makes it; nil for none.
+    var catName: String?
+    let cover: URL?
+    /// The name the newest of the friends' votes is for.
+    let name: String
+    /// The friends who chose `name`, newest first; never empty.
+    let voters: [Person]
+    /// How many friends have a vote on this cat's name, on any option.
+    let friendsVoted: Int
+    var poll: Poll
+    /// The friends who chose each name, by its key.
+    let friends: [String: [Person]]
+
+    /// The caller has a vote on this cat's name.
+    var voted: Bool {
+        poll.options.contains { $0.mine }
+    }
+
+    /// The names the card shows: the first three live ones, and always the
+    /// one the card is about, in the last place if it is not among them
+    /// (`shown` in web/social/feed.js).
+    var shown: [Poll.Option] {
+        let live = poll.options.filter { !$0.pending }
+        var first = Array(live.prefix(3))
+        if let about = live.first(where: { $0.name == name }), !first.contains(where: { $0.nameKey == about.nameKey }), !first.isEmpty {
+            first[first.count - 1] = about
+        }
+        return first
+    }
+
+    /// An option's share of the votes, a whole percent, rounded as
+    /// JavaScript's `Math.round` does for these.
+    func percent(_ option: Poll.Option) -> Int {
+        guard let total = poll.total, total > 0 else { return 0 }
+        return Int((Double(option.votes) / Double(total) * 100).rounded())
+    }
+}
+
+/// One card of a list: a post, or friends' votes on a cat's name (the
+/// feed's alone).
+enum FeedCard: Equatable, Identifiable {
+    case post(Post)
+    case vote(NameVote)
+
+    var id: String {
+        switch self {
+        case .post(let post): "post.\(post.id)"
+        case .vote(let vote): "vote.\(vote.id)"
+        }
+    }
+
+    var post: Post? {
+        if case .post(let post) = self { return post }
+        return nil
+    }
+}
+
 struct FeedPage {
-    let posts: [Post]
+    /// In the server's order, posts and vote cards mixed.
+    let cards: [FeedCard]
     /// Absent on the last page.
     let cursor: String?
+
+    init(cards: [FeedCard], cursor: String?) {
+        self.cards = cards
+        self.cursor = cursor
+    }
+
+    init(posts: [Post], cursor: String?) {
+        self.init(cards: posts.map(FeedCard.post), cursor: cursor)
+    }
+
+    var posts: [Post] {
+        cards.compactMap(\.post)
+    }
 }
 
 enum Read {
@@ -395,9 +478,9 @@ enum Read {
         )
     }
 
-    /// A post's card. A card of another kind (friends' votes on a name,
-    /// which this app does not draw yet) is nil.
+    /// A post's card. A card of another kind is nil.
     static func post(_ json: [String: Any]) -> Post? {
+        if let type = json["type"] as? String, type != "post" { return nil }
         guard let postId = json["postId"] as? String else { return nil }
         let photos = (json["photos"] as? [[String: Any]] ?? []).enumerated().map { index, photo in
             Photo(
@@ -537,8 +620,54 @@ enum Read {
         )
     }
 
+    /// Friends' votes on a cat's name. One with a field left out (no
+    /// card id, no cat, no name, no voters, no poll, or a name that is not
+    /// one of the poll's) is nil: skipped, never drawn half.
+    static func vote(_ json: [String: Any]) -> NameVote? {
+        guard text(json["type"]) == "vote",
+              let cardId = text(json["cardId"]),
+              let cat = json["cat"] as? [String: Any],
+              let catId = text(cat["catId"]),
+              let name = text(json["name"]),
+              let pollJson = json["poll"] as? [String: Any],
+              let poll = Read.poll(pollJson)
+        else { return nil }
+        let voters = (json["voters"] as? [[String: Any]] ?? [])
+            .filter { text($0["userId"]) != nil }
+            .map { person($0) }
+        guard !voters.isEmpty, poll.options.contains(where: { !$0.pending }) else { return nil }
+        var friends: [String: [Person]] = [:]
+        for option in pollJson["options"] as? [[String: Any]] ?? [] {
+            guard let key = text(option["nameKey"]) else { continue }
+            friends[key] = (option["friends"] as? [[String: Any]] ?? [])
+                .filter { text($0["userId"]) != nil }
+                .map { person($0) }
+        }
+        let cover = cat["cover"] as? [String: Any]
+        return NameVote(
+            id: cardId,
+            createdAt: date(json["createdAt"]),
+            catId: catId,
+            catName: text(cat["name"]),
+            cover: url(cover?["thumb"]) ?? url(cover?["medium"]),
+            name: name,
+            voters: voters,
+            friendsVoted: max(int(json["friendsVoted"]), voters.count),
+            poll: poll,
+            friends: friends
+        )
+    }
+
+    /// A page of cards in the server's order. A card of a kind this app
+    /// does not know, or one it cannot read whole, is skipped.
     static func page(_ json: [String: Any]) -> FeedPage {
         let cards = json["cards"] as? [[String: Any]] ?? []
-        return FeedPage(posts: cards.compactMap(post), cursor: text(json["cursor"]))
+        return FeedPage(
+            cards: cards.compactMap { card -> FeedCard? in
+                if let vote = vote(card) { return .vote(vote) }
+                return post(card).map(FeedCard.post)
+            },
+            cursor: text(json["cursor"])
+        )
     }
 }

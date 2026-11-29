@@ -174,6 +174,7 @@ struct PersonView: View {
                 }
                 LazyVStack(spacing: 28) {
                     ForEach(posts.posts) { post in
+                        // No author link: their page is the one open.
                         PostCard(post: post, world: world, model: posts)
                     }
                     if posts.hasMore {

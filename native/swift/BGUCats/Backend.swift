@@ -986,17 +986,60 @@ final class StandInBackend: Backend {
 
     /// Mitzi's poll: her name leading, a second name behind it, and the
     /// member's own suggestion still being checked, which they voted for
-    /// and have since taken the vote off. Shachor's: the admins' name,
-    /// with no votes. The cat with no name: no option yet.
+    /// and have since taken the vote off. Shachor's: the admins' name in
+    /// the lead, and two names friends chose (`friendVotes`), which the
+    /// feed's vote card is about. The cat with no name: no option yet.
     private static let madeUpPolls: [String: [Option]] = [
         "c1": [
             Option(key: "mitzi", name: "Mitzi", votes: 5, pending: false, order: 0),
             Option(key: "pilpel", name: "Pilpel", votes: 2, pending: false, order: 1),
             Option(key: "ptitim", name: "Ptitim", votes: 0, pending: true, order: 2),
         ],
-        "c2": [Option(key: "shachor", name: "Shachor", votes: 0, pending: false, order: 0)],
+        "c2": [
+            Option(key: "shachor", name: "Shachor", votes: 4, pending: false, order: 0),
+            Option(key: "laila", name: "Laila", votes: 3, pending: false, order: 1),
+            Option(key: "kafe", name: "Kafe", votes: 1, pending: false, order: 2),
+        ],
         "c3": [],
     ]
+
+    /// The friends' votes on Shachor's name, newest first: three on Laila,
+    /// the newest of all First Tester's, and one on Kafe. The other votes
+    /// are strangers'.
+    private static let friendVotes: [(userId: String, key: String)] = [
+        ("u-a", "laila"), ("u-b", "laila"), ("u-d", "kafe"), ("u-c", "laila"),
+    ]
+
+    /// The feed's card of friends' votes on Shachor's name, as `_vote_card`
+    /// builds it: from the poll as it is now, with the friends who chose
+    /// each name; none when no friend's vote is left (removed or blocked).
+    /// Called under the lock.
+    private func voteCard() -> NameVote? {
+        let theirs = StandInBackend.friendVotes.filter { friendIds.contains($0.userId) && !blocked.contains($0.userId) }
+        guard let newest = theirs.first else { return nil }
+        let people = Dictionary(uniqueKeysWithValues: StandInBackend.everyone.map { ($0.person.userId, $0.person) })
+        let poll = pollView("c2")
+        var friends: [String: [Person]] = [:]
+        for vote in theirs {
+            if let person = people[vote.userId] {
+                friends[vote.key, default: []].append(person)
+            }
+        }
+        guard let chosen = poll.options.first(where: { $0.nameKey == newest.key }) else { return nil }
+        let voters = friends[chosen.nameKey] ?? []
+        return NameVote(
+            id: "vote-c2",
+            createdAt: start.addingTimeInterval(-5 * 3600),
+            catId: "c2",
+            catName: poll.name,
+            cover: URL(string: "standin://photo/cat-shachor"),
+            name: chosen.name,
+            voters: voters,
+            friendsVoted: theirs.count,
+            poll: poll,
+            friends: friends
+        )
+    }
 
     /// The poll as `_names_view` answers it. Called under the lock.
     private func pollView(_ catId: String) -> Poll {
@@ -1510,9 +1553,17 @@ final class StandInBackend: Backend {
         return try await me()
     }
 
+    /// The posts made, the made-up ones, and friends' votes on Shachor's
+    /// name among them by time, as the server mixes them.
     func feed(cursor: String?) async throws -> FeedPage {
-        let (made, apart) = lock.withLock { (posted, blocked) }
-        return FeedPage(posts: (made + madeUp).filter { !deleted.contains($0.id) && !apart.contains($0.author.userId) }, cursor: nil)
+        let (made, apart, vote) = lock.withLock { (posted, blocked, voteCard()) }
+        let posts = (made + madeUp).filter { !deleted.contains($0.id) && !apart.contains($0.author.userId) }
+        var cards = posts.map(FeedCard.post)
+        if let vote, let at = vote.createdAt {
+            let place = cards.firstIndex { ($0.post?.createdAt ?? .distantFuture) < at } ?? cards.count
+            cards.insert(.vote(vote), at: place)
+        }
+        return FeedPage(cards: cards, cursor: nil)
     }
 
     /// The three made-up posts, as the member's likes left them.

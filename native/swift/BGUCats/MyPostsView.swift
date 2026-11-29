@@ -55,6 +55,7 @@ struct MyPostsView: View {
                 ScrollView {
                     LazyVStack(spacing: 28) {
                         ForEach(model.posts) { post in
+                            // No author link: every post here is the member's own.
                             PostCard(post: post, world: world, model: model)
                         }
                     }

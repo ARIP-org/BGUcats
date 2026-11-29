@@ -1290,6 +1290,30 @@ What landed before the list below is in the roadmap.
   `-achievementsFail` for the failure. Pictured in a simulator only
   (`profile`, `achievements`, `achievements-badge`,
   `achievements-failed`): not tried on a phone yet.
+- **The feed, friends' name votes and a post's author** (#167, built
+  2026-11-29; E2 and B5 on the Swift app): the vote cards `GET /feed`
+  sends (`type: "vote"`) are drawn among the posts in the server's
+  order, across pages and after a refresh, as `VoteCard.swift` (the web
+  app's `VoteCard`, with the system's own controls): the cat's cover
+  with the newest voter's face over it, which opens the cat's page on
+  Home's stack; the sentence in the web app's `vote.one`, `vote.two` and
+  `vote.many` (held word for word by a Linux test) and when; the
+  poll's first names, each with its share, a `ProgressView` and the
+  faces of the friends who chose it, the member's choice marked; and
+  the web card's foot, "{votes} · {friends} voted" or "You and …", with
+  "All names". A tap on a name votes, a tap on one's own choice takes
+  the vote back, through the cat page's `PollModel` (the terms first,
+  the same refusals in the same words), and the card is drawn from the
+  answer; a vote that fails says so and changes nothing. A vote card
+  with a field left out, or a card of a kind the app does not know, is
+  skipped. On a post's card on Home and on a cat's page, the author's
+  photo and name open their page (`PersonView`), one's own as on the
+  web; on a person's page and in My posts the author is not a link. The
+  trail says "feed: voted", "feed: vote taken back", "feed: a vote
+  failed", "feed: opened an author" and "api: vote 200 in … ms", never
+  a cat, a name or a person. The privacy manifest gains nothing.
+  Pictured in a simulator only (`home`, now with the vote card between
+  posts, `home-voted`, `person-from-feed`): not tried on a phone yet.
 
 ---
 

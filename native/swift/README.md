@@ -6,7 +6,8 @@ the packed one it replaces (`native/ios/`), so every screen is seen on
 the phone as it lands. Built so far: the frame (four tabs of the system's
 own controls, so the glass is iOS's), signing in, Home with the feed
 (posts, their photos, a like, the terms asked before the first like,
-a post's menu: Delete on one's own, Report on anyone else's), Scan a
+a post's menu: Delete on one's own, Report on anyone else's, the
+author opening their page, and friends' votes on a cat's name), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll), Profile (the photo, the
@@ -29,6 +30,7 @@ achievements, signing out and deleting the account), and "App info".
 | `AchievementsView.swift` | Achievements: the points, the level and its bar, three tiles, the badges, how points are earned |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
+| `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
@@ -201,6 +203,43 @@ defined, one iOS version, nothing that signs.
   the same thank you. Neither asks for the terms: the API does not. The
   trail says "post: deleted" and "report: sent (spam)", never which post
   or what the note said.
+- **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
+  app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
+  `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
+  cat: `_vote_card` in src/app/handler.py); `Read.page` keeps them in
+  the server's order as `FeedCard`s, and `FeedModel` holds the cards,
+  a refresh putting the page in place whole and the next page adding
+  the cards it did not have. **A vote card with a field left out** (no
+  card id, no cat, no name, no voter, no poll, no live name) **is
+  skipped**, and so is a card of a kind this app does not know. The
+  card: the cat's cover with the newest voter's face over it, a link
+  to the cat's page on Home's stack; who voted for what in the web
+  app's three sentences (one, two, or two "and N more"), the cat by its
+  name unless the name it goes by is the one voted for ("this cat"),
+  the names in bold, and when; the first three live names, and always
+  the one the card is about, each with its share ("{percent}%", rounded
+  as `Math.round`), a `ProgressView`, and the faces of the friends who
+  chose it, the member's choice checked; the foot, "{votes} · {N}
+  friends voted" or "You and {N} friends voted", and "All names" to
+  the cat's page. **A tap on a name goes through the cat page's own
+  `PollModel`**: the terms first, `PUT …/vote` (or `DELETE` on the
+  member's choice), the same refusals in the same words. The card is
+  drawn from the answer, the friends kept from the card as the web app
+  keeps them; a vote that fails says why and changes nothing. The
+  stand-in's feed has a card on Shachor's name between the first post
+  and the second (three friends on "Laila", one on "Kafe", the admins'
+  name leading), and the walk votes on it, takes the vote back and
+  opens the cat from it. The trail says "feed: voted", "feed: vote
+  taken back", "feed: a vote failed" beside the poll's own lines and
+  "api: vote 200 in … ms", never a cat, a name or a person.
+- **A post's author opens their page** (`openAuthor` in
+  `web/social/feed.js`): on Home and on a cat's page, the author's photo
+  ("Open {name}'s page") and name are each a button that pushes
+  `PersonView` on the stack, and "@name · when" stays text; one's own post opens one's own page with
+  "This is you", as on the web. On a person's page and in My posts the
+  author is not a link: their page is already open, or it is the
+  member's own list. The trail says "feed: opened an author" or "cat:
+  opened an author", never whose.
 - **The trail never says who.** A call is marked by its kind and its
   status ("api: feed 200 in 240 ms"), never by its address; a failure by
   its kind and number. A test reads every `trail.mark`.
@@ -536,8 +575,7 @@ defined, one iOS version, nothing that signs.
 
 ## Not here yet
 
-In the feed: friends' votes on a name (the API sends those cards; this
-app skips them for now), a post's author opening their page, the area, and a page with the full terms (the
+In the feed: the area, and a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
 while the app is closed. On a cat's page: the map, and "Feed a cat".

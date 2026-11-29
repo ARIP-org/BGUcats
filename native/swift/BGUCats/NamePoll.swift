@@ -82,9 +82,12 @@ final class PollModel: ObservableObject {
     }
 
     /// A tap on an option: the member's vote moves to it, or, on their own
-    /// choice, is taken back.
-    func choose(_ option: Poll.Option) async {
-        _ = await send(option.mine ? .unvote : .vote(option.nameKey))
+    /// choice, is taken back. True when the server took it; `poll` is then
+    /// its answer, and otherwise `note` says why. The feed's vote card
+    /// sends its votes through here too (`FeedModel.choose`).
+    @discardableResult
+    func choose(_ option: Poll.Option) async -> Bool {
+        await send(option.mine ? .unvote : .vote(option.nameKey))
     }
 
     /// A name typed, cleaned as the web app does before sending. True when

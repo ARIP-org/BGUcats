@@ -1,15 +1,21 @@
 import SwiftUI
 
-/// Home: the feed. Posts, newest first, a page at a time.
+/// Home: the feed. Posts and friends' votes on a cat's name, newest first,
+/// in the server's order, a page at a time. A post's author opens their
+/// page, a vote card's cat its page, on Home's own stack.
 struct FeedView: View {
     let world: World
+    let session: Session
     @StateObject private var model: FeedModel
+    /// The person whose page is open, from a post's author.
+    @State private var author: Person?
     /// A post made in Scan a cat reaches the server: the feed reads itself
     /// again, so the member finds it first when they come Home.
     @ObservedObject private var outbox: Outbox
 
     init(world: World, session: Session) {
         self.world = world
+        self.session = session
         _model = StateObject(wrappedValue: FeedModel(world: world, session: session))
         _outbox = ObservedObject(wrappedValue: world.outbox)
     }
@@ -19,6 +25,12 @@ struct FeedView: View {
             content
                 .navigationTitle("Home")
                 .postActions(model, world: world)
+                .navigationDestination(item: $author) { person in
+                    PersonView(world: world, session: session, person: person)
+                }
+                .navigationDestination(for: CatRoute.self) { route in
+                    CatView(world: world, session: session, catId: route.id)
+                }
         }
         .task {
             await model.open()
@@ -50,7 +62,7 @@ struct FeedView: View {
                 .buttonStyle(.glassProminent)
             }
         case .loaded:
-            if model.posts.isEmpty {
+            if model.cards.isEmpty {
                 ContentUnavailableView(
                     "No posts yet",
                     systemImage: "cat",
@@ -59,8 +71,16 @@ struct FeedView: View {
             } else {
                 ScrollView {
                     LazyVStack(spacing: 28) {
-                        ForEach(model.posts) { post in
-                            PostCard(post: post, world: world, model: model)
+                        ForEach(model.cards) { card in
+                            switch card {
+                            case .post(let post):
+                                PostCard(post: post, world: world, model: model) { person in
+                                    world.trail.mark("feed: opened an author")
+                                    author = person
+                                }
+                            case .vote(let vote):
+                                VoteCard(vote: vote, world: world, model: model)
+                            }
                         }
                         if model.hasMore {
                             ProgressView()
@@ -160,7 +180,9 @@ final class FeedModel: ObservableObject {
         case person(String)
     }
 
-    @Published private(set) var posts: [Post] = []
+    /// In the server's order: posts, and on the feed friends' votes on a
+    /// cat's name.
+    @Published private(set) var cards: [FeedCard] = []
     @Published private(set) var phase: Phase = .loading
     @Published private(set) var hasMore = false
     /// Something the person did that failed, in words for them.
@@ -169,6 +191,8 @@ final class FeedModel: ObservableObject {
     @Published var toDelete: Post?
     /// Someone else's post being reported, while its sheet is up.
     @Published var reporting: Post?
+    /// The vote cards whose vote is on its way: their names wait for it.
+    @Published private(set) var voting: Set<String> = []
 
     private let world: World
     /// Whose terms come first (`Session.termsFirst`).
@@ -184,6 +208,33 @@ final class FeedModel: ObservableObject {
         self.world = world
         self.session = session
         self.source = source
+    }
+
+    /// The posts among the cards, in their order.
+    var posts: [Post] {
+        cards.compactMap(\.post)
+    }
+
+    private func place(of postId: String) -> Int? {
+        cards.firstIndex { $0.post?.id == postId }
+    }
+
+    /// Changes the post on its card, if it is still there.
+    private func change(_ postId: String, _ edit: (inout Post) -> Void) {
+        guard let at = place(of: postId), case .post(var post) = cards[at] else { return }
+        edit(&post)
+        cards[at] = .post(post)
+    }
+
+    /// What the trail says a page held: "3 posts", and the vote cards when
+    /// there are any, never whose or which cat.
+    private static func counted(_ page: FeedPage, _ more: Bool) -> String {
+        let votes = page.cards.count - page.posts.count
+        var words = more ? "\(page.posts.count) more" : "\(page.posts.count) posts"
+        if votes > 0 {
+            words += votes == 1 ? ", 1 vote card" : ", \(votes) vote cards"
+        }
+        return words
     }
 
     /// What the trail calls this list: "feed" or "cat", never which cat.
@@ -223,17 +274,17 @@ final class FeedModel: ObservableObject {
         defer { reading = false }
         do {
             let page = try await read(nil)
-            posts = page.posts
+            cards = page.cards
             cursor = page.cursor
             hasMore = page.cursor != nil
             phase = .loaded
-            world.trail.mark("\(kind): \(page.posts.count) posts")
+            world.trail.mark("\(kind): \(FeedModel.counted(page, false))")
         } catch {
             // A sign-in that ended is the session's to say: the sign-in
             // screen is on its way up.
             if FeedModel.signInEnded(error) { return }
             let why = (error as? ApiError)?.message ?? "Try again."
-            if posts.isEmpty {
+            if cards.isEmpty {
                 phase = .failed(why)
             } else {
                 // What is on screen stays; the pull says it failed.
@@ -257,11 +308,11 @@ final class FeedModel: ObservableObject {
         defer { reading = false }
         do {
             let page = try await read(from)
-            let known = Set(posts.map(\.id))
-            posts += page.posts.filter { !known.contains($0.id) }
+            let known = Set(cards.map(\.id))
+            cards += page.cards.filter { !known.contains($0.id) }
             cursor = page.cursor
             hasMore = page.cursor != nil
-            world.trail.mark("\(kind): \(page.posts.count) more")
+            world.trail.mark("\(kind): \(FeedModel.counted(page, true))")
         } catch {
             // The spinner at the end goes; pulling down reads again.
             hasMore = false
@@ -273,8 +324,7 @@ final class FeedModel: ObservableObject {
     /// nothing and counts nothing. Taking a like back writes nothing for
     /// others, and the API asks no terms for it.
     func toggleLike(_ post: Post, termsChanged: Bool = false) async {
-        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
-        let before = posts[index]
+        guard let before = posts.first(where: { $0.id == post.id }) else { return }
         let on = !before.liked
         if on || termsChanged {
             do {
@@ -286,18 +336,18 @@ final class FeedModel: ObservableObject {
             }
         }
         // The dialog may have been up a while: the post as it is now.
-        guard let at = posts.firstIndex(where: { $0.id == post.id }), posts[at].liked == before.liked else { return }
-        posts[at].liked = on
-        posts[at].likes = max(0, before.likes + (on ? 1 : -1))
+        guard posts.first(where: { $0.id == post.id })?.liked == before.liked else { return }
+        change(post.id) {
+            $0.liked = on
+            $0.likes = max(0, before.likes + (on ? 1 : -1))
+        }
         do {
             let count = try await world.backend.like(postId: post.id, on: on)
-            if let now = posts.firstIndex(where: { $0.id == post.id }) {
-                posts[now].likes = count
-            }
+            change(post.id) { $0.likes = count }
         } catch {
-            if let now = posts.firstIndex(where: { $0.id == post.id }) {
-                posts[now].liked = before.liked
-                posts[now].likes = before.likes
+            change(post.id) {
+                $0.liked = before.liked
+                $0.likes = before.likes
             }
             world.trail.mark("\(kind): a like failed")
             if FeedModel.signInEnded(error) { return }
@@ -315,14 +365,14 @@ final class FeedModel: ObservableObject {
     /// card back where it was and says why.
     func delete(_ post: Post) async {
         toDelete = nil
-        guard let index = posts.firstIndex(where: { $0.id == post.id }) else { return }
-        let card = posts.remove(at: index)
+        guard let index = place(of: post.id) else { return }
+        let card = cards.remove(at: index)
         do {
             try await world.backend.deletePost(postId: post.id)
             world.trail.mark("post: deleted")
         } catch {
-            if !posts.contains(where: { $0.id == card.id }) {
-                posts.insert(card, at: min(index, posts.count))
+            if !cards.contains(where: { $0.id == card.id }) {
+                cards.insert(card, at: min(index, cards.count))
             }
             world.trail.mark("post: delete failed (\((error as? ApiError)?.status ?? 0))")
             if FeedModel.signInEnded(error) { return }
@@ -333,7 +383,35 @@ final class FeedModel: ObservableObject {
     /// A person blocked: their posts leave this list at once. The server
     /// leaves them out of every list read after.
     func keepApart(_ userId: String) {
-        posts.removeAll { $0.author.userId == userId }
+        cards.removeAll { $0.post?.author.userId == userId }
+    }
+
+    /// A tap on a name on a vote card: the member's vote moves to it, or,
+    /// on their own choice, is taken back, through the cat page's own code
+    /// (`PollModel`): the terms first, the same refusals in the same
+    /// words. The card is drawn again from the server's answer, keeping
+    /// which friends chose what; a vote that fails changes nothing on
+    /// screen and says why. The trail says what happened, never which cat
+    /// or which name.
+    func choose(_ vote: NameVote, _ option: Poll.Option) async {
+        guard !voting.contains(vote.id) else { return }
+        voting.insert(vote.id)
+        defer { voting.remove(vote.id) }
+        let taking = option.mine
+        let poll = PollModel(world: world, session: session, catId: vote.catId)
+        let went = await poll.choose(option)
+        guard went, let answer = poll.poll else {
+            if let why = poll.note {
+                world.trail.mark("\(kind): a vote failed")
+                note = why
+            }
+            return
+        }
+        world.trail.mark(taking ? "\(kind): vote taken back" : "\(kind): voted")
+        guard let at = cards.firstIndex(where: { $0.id == FeedCard.vote(vote).id }), case .vote(var now) = cards[at] else { return }
+        now.poll = answer
+        now.catName = answer.name
+        cards[at] = .vote(now)
     }
 
     /// The sign-in is over: the server refused the token, or the account
@@ -346,35 +424,34 @@ final class FeedModel: ObservableObject {
 }
 
 /// One post: who, the photos, the like, which cat, the words; and its
-/// menu: Delete on the member's own, Report on anyone else's.
+/// menu: Delete on the member's own, Report on anyone else's. Its author,
+/// photo and name, opens their page where the list says so (`openAuthor`
+/// in web/social/feed.js); one's own opens one's own page, as there.
 struct PostCard: View {
     let post: Post
     let world: World
     let like: () -> Void
     let delete: () -> Void
     let report: () -> Void
+    /// Nil where the author's page is the one open, or is not a page to go
+    /// to: a person's page, My posts.
+    let openAuthor: ((Person) -> Void)?
 
     /// A card whose like, delete and report go to the list it is in
     /// (`FeedModel`), with `postActions` on a view around it.
-    init(post: Post, world: World, model: FeedModel) {
+    init(post: Post, world: World, model: FeedModel, openAuthor: ((Person) -> Void)? = nil) {
         self.post = post
         self.world = world
         like = { Task { await model.toggleLike(post) } }
         delete = { model.toDelete = post }
         report = { model.reporting = post }
+        self.openAuthor = openAuthor
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                AvatarView(person: post.author, photos: world.photos)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(post.author.displayName)
-                        .font(.subheadline.weight(.semibold))
-                    Text(under)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                author
                 Spacer()
                 menu
             }
@@ -418,6 +495,48 @@ struct PostCard: View {
                     .padding(.horizontal)
             }
         }
+    }
+
+    /// The photo, the name, and "@name · when". Where there is a page to
+    /// open, the photo and the name are each a button to it, as on the web
+    /// (`post-author` and `post-name`); "@name · when" stays text.
+    private var author: some View {
+        HStack(spacing: 10) {
+            if let openAuthor {
+                Button {
+                    openAuthor(post.author)
+                } label: {
+                    AvatarView(person: post.author, photos: world.photos)
+                }
+                .buttonStyle(.plain)
+                // `post.openAuthor` in web/i18n/en.json.
+                .accessibilityLabel("Open \(post.author.shownName)'s page")
+                .accessibilityIdentifier("author.\(post.id)")
+            } else {
+                AvatarView(person: post.author, photos: world.photos)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                if let openAuthor {
+                    Button {
+                        openAuthor(post.author)
+                    } label: {
+                        name
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("author.name.\(post.id)")
+                } else {
+                    name
+                }
+                Text(under)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var name: some View {
+        Text(post.author.displayName)
+            .font(.subheadline.weight(.semibold))
     }
 
     /// The system's menu on an ellipsis.
