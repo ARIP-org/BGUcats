@@ -155,8 +155,10 @@ struct World {
             gate: gate,
             backend: backend,
             photos: DrawnPhotos(),
-            // A retry waits long enough for its picture to be taken.
-            outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [12]),
+            // A retry waits long enough for its picture to be taken and its
+            // words read: twelve seconds were not, on a slow Mac
+            // (2026-11-29, the scan walk read the words after the retry).
+            outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [20]),
             places: StandInPlaces(),
             drawn: true
         )

@@ -1190,12 +1190,15 @@ final class ScreensUITests: XCTestCase {
         // words, and the other five go on.
         let retrying = find(app, "scan.retrying")
         XCTAssertTrue(retrying.waitForExistence(timeout: patience), "A failed upload is not said on screen. \(onScreen(app))")
+        // Its words, read at once: asked for after the retry, the line is
+        // gone and the question fails (a slow Mac, 2026-11-29).
+        let why = retrying.label
+        XCTAssertTrue(why.contains("took too long"), "The screen does not say why it is retrying: \(why)")
         // The other five are not held up: they are sent while the second
         // still waits for its retry. Said by the screen's own state, not
         // by a clock: a short wait failed on a busy simulator.
         expect(app, "scan.progress", "5 of 6 sent")
         XCTAssertTrue(retrying.exists, "Five were sent only once the second was retried: the others were held up. \(onScreen(app))")
-        XCTAssertTrue(retrying.label.contains("took too long"), "The screen does not say why it is retrying: \(retrying.label)")
         keep(app, "scan-retrying-\(look)")
 
         expect(app, "scan.sent", "Sent: 6 photos")

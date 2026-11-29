@@ -690,6 +690,22 @@ def test_the_queue_is_kept_where_the_app_keeps_its_own_and_a_test_keeps_nothing_
     assert "URLSession" not in code["Outbox.swift"] + code["ScanView.swift"]
 
 
+def test_the_scan_walk_reads_the_retry_while_it_is_there():
+    # A slow Mac read the "retrying" line's words after the retry had sent
+    # the photo, and the question about a line already gone failed the
+    # walk (2026-11-29): the stand-in's retry waited twelve seconds. Its
+    # words are read once, at once; the retry waits twenty.
+    app = sources()["BGUCatsApp.swift"].split("static func standIn")[1]
+    waits = re.search(r"Outbox\(folder: queue, [^)]*waits: \[(\d+)\]\)", app)
+    assert waits and int(waits.group(1)) >= 20, app
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    scan = tests.split("private func scan(look: String) {")[1].split("\n    private func ")[0]
+    seen = scan.index('XCTAssertTrue(retrying.waitForExistence(timeout: patience)')
+    read = scan.index("let why = retrying.label")
+    assert seen < read < scan.index('expect(app, "scan.progress", "5 of 6 sent")')
+    assert scan.count("retrying.label") == 1
+
+
 # --------------------------------------------------------------- the terms
 
 
