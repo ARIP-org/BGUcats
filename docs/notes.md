@@ -313,6 +313,26 @@ an hour that a sentence would have saved.
   is the old value until then.
 - **A macOS runner's minute counts as about ten.** iOS builds are for
   release candidates, not for every merge.
+- **GitHub's Macs differ by half again in speed, and a limit set on a
+  fast one fails the slow one.** On 2026-11-29 one walk ran 215 seconds
+  on one runner and 355 on another; on the slowest that day the "every
+  screen" walk ran nine minutes against its eight with every step
+  passing, and a dialog's button tapped while the dialog still slid in
+  was lost, so the walk waited for a friend's removal with "Remove …?"
+  still up. A test may now take ten minutes, and a dialog's button is
+  tapped once it can be, and once more only if the dialog is still up
+  after the walk's patience: nothing the app does can keep a system
+  dialog up once its button is tapped. Read a timing failure next to the
+  run's other tests' times: when they are all slow, it is the Mac.
+- **A gate that runs again before a release fails the release for
+  what the change already passed.** The TestFlight build ran the whole
+  Mac walk before uploading. By 2026-11-29 the walk was nine tests and
+  fifty minutes, and on a slow Mac the Friends test, which had grown a
+  second launch the night before, went past its eight minutes with every
+  step passing: an hour, and no build. Every change had walked every
+  screen on its own pull request, and the reviewer passes none whose
+  walk failed. The upload now builds and archives only, which is what an
+  upload needs to be sure of, and the Friends test is two.
 - **A verdict given while a check still runs is never taken back.** The
   reviewer started when CI ended and waited up to twenty-five minutes for
   the commit's other checks. The Mac's walk had grown to nine tests and

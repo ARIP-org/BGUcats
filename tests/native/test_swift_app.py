@@ -115,7 +115,27 @@ def test_the_swift_job_builds_and_looks_with_no_secret():
     assert "xcodebuild test-without-building" in test["run"]
     assert "-scheme BGUCats" in test["run"] and "-resultBundlePath" in test["run"]
     kept = next(step for step in job["steps"] if step.get("name") == "keep the pictures")
-    assert kept["if"] == "always()" and kept["with"]["name"] == "ios-swift"
+    assert kept["if"] == "always() && github.event_name == 'pull_request'" and kept["with"]["name"] == "ios-swift"
+
+
+def test_an_upload_builds_and_archives_without_walking_again():
+    # Every change walked every screen on its own pull request, and the
+    # reviewer passes none whose walk failed. On 2026-11-29 a TestFlight
+    # build failed after an hour with the app right: a slow Mac took one
+    # test past its eight minutes. Before an upload the job builds and
+    # archives as the upload will, and walks nothing.
+    flow = workflow()
+    job = flow["jobs"]["swift"]
+    steps = {step.get("name"): step for step in job["steps"]}
+    for name in ("wake the simulator", "walk through every screen"):
+        assert steps[name]["if"] == "github.event_name == 'pull_request'", name
+    for name in ("the pictures", "keep the pictures"):
+        assert steps[name]["if"] == "always() && github.event_name == 'pull_request'", name
+    for name in ("choose a simulator", "build it", "archive it as the upload will"):
+        assert "if" not in steps[name], name
+    upload = flow["jobs"]["testflight"]
+    assert upload["needs"] == "swift"
+    assert upload["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
 
 
 def test_the_walks_time_limits_hold_every_test_at_its_longest():
@@ -739,7 +759,31 @@ def test_a_dialogs_button_is_tapped_as_the_first_of_its_matches():
         and (".alerts" in line or any(re.search(rf"\b{one}\.buttons\[", line) for one in dialogs))
     ]
     assert not wrong, f"tapped without .firstMatch: {wrong}"
-    assert 'terms.buttons["Cancel"].firstMatch.tap()' in tests
+    assert 'answer(terms, "Cancel")' in tests
+
+
+def test_a_dialogs_button_is_tapped_once_it_can_be_and_again_if_the_tap_was_lost():
+    # On a slow Mac a tap sent while a dialog still slid in was lost: the
+    # friends walk waited for a friend removed with "Remove …?" still up,
+    # its buttons there (2026-11-29). Nothing the app does can keep a
+    # system dialog up once its button is tapped, so every dialog's button
+    # is tapped through `answer`: when it can be tapped, the first of its
+    # matches, and once more only if the dialog is still there after the
+    # walk's patience.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    helper = tests.split("private func answer(_ dialog: XCUIElement, _ name: String) {")[1].split("\n    }\n")[0]
+    assert "let button = dialog.buttons[name].firstMatch" in helper
+    assert 'NSPredicate(format: "hittable == true")' in helper and "timeout: patience" in helper
+    assert helper.index("button.tap()") < helper.index("if !gone(dialog), button.exists {")
+    assert helper.count("button.tap()") == 2
+    dialogs = set(re.findall(r"let (\w+) = \w+\.alerts(?:\[|\.firstMatch)", tests))
+    assert {"terms", "asked", "removing", "blocking", "confirming"} <= dialogs
+    tapped = [
+        line.strip()
+        for line in tests.splitlines()
+        if any(re.search(rf"\b{one}\.buttons\[[^\]]+\](\.firstMatch)?\.tap\(\)", line) for one in dialogs)
+    ]
+    assert not tapped, f"a dialog's button tapped without answer: {tapped}"
 
 
 def test_the_walk_waits_with_one_patience_for_what_it_expects():
@@ -1589,7 +1633,7 @@ def test_the_walk_deletes_the_account_once_and_cancel_sends_nothing():
     assert "profile(naming, look: look)" in account
     assert "profile(" not in walk
     profile = tests.split("private func profile(")[1].split("\n    private func ")[0]
-    assert profile.index('asked.buttons["Cancel"].firstMatch.tap()') < profile.index('asked.buttons["Delete account"].firstMatch.tap()')
+    assert profile.index('answer(asked, "Cancel")') < profile.index('answer(asked, "Delete account")')
     assert 'XCTAssertFalse(served(cancelled).contains { $0.hasPrefix("delete me") }' in profile
     assert '["delete me confirm delete"]' in profile
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
@@ -1978,8 +2022,8 @@ def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
                  "invite", "invite-own", "invite-gone", "friends-after-invite"):
         assert f'keep(app, "{name}-\\(look)")' in walk, name
     # Cancel first, then the call, each once, from the stand-in's record.
-    assert walk.index('removing.buttons["Cancel"]') < walk.index('removing.buttons["Remove"]')
-    assert walk.index('blocking.buttons["Cancel"]') < walk.index('blocking.buttons["Block"]')
+    assert walk.index('answer(removing, "Cancel")') < walk.index('answer(removing, "Remove")')
+    assert walk.index('answer(blocking, "Cancel")') < walk.index('answer(blocking, "Block")')
     for record in ('["unfriend u-c"]', '["block u-b"]', '["report user u-a harassment"]'):
         assert record in walk, record
     # The menus and the confirmation dim the screen, as a dialog does.
@@ -2078,11 +2122,15 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     before = tests.split("private func inviteBeforeTerms(look: String) {")[1].split("\n    private func ")[0]
     assert '["-uiTesting", "-look", look, "-termsRequired"]' in before
-    assert before.index("retype(") < before.index('terms.buttons["Accept and go on"]')
+    assert before.index("retype(") < before.index('answer(terms, "Accept and go on")')
     assert 'XCTAssertEqual(app.alerts.count, 1' in before
     assert '["invite accept newmate234"]' in before and '"terms: declined"' in before
-    walk = tests.split("private func friends(look: String) {")[1]
-    assert walk.lstrip().startswith("inviteBeforeTerms(look: look)")
+    # A test of its own, in both looks (2026-11-29: in the friends walk it
+    # took that test past its eight minutes on a slow Mac).
+    assert 'func testInviteBeforeTermsInLight() {\n        inviteBeforeTerms(look: "light")' in tests
+    assert 'func testInviteBeforeTermsInDark() {\n        inviteBeforeTerms(look: "dark")' in tests
+    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
+    assert "inviteBeforeTerms(" not in walk
     # The stand-in plays the server: the terms, the member's own, the gone.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     played = stand_in.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]

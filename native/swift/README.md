@@ -84,17 +84,24 @@ defined, one iOS version, nothing that signs.
   an earlier one: the account's launches (`testAccountIn…`: signed out,
   a sign-in that ends, the terms), every screen signed in
   (`testEveryScreenIn…`), Scan a cat's, each in light and in dark. A
-  test may take eight minutes on the Mac, for a hang; one that nears
-  half of that is split by launch the same way, in both looks. Profile
+  test may take ten minutes on the Mac, for a hang (eight until
+  2026-11-29: GitHub's Macs differ by half again in speed); one that
+  nears half of that is split by launch the same way, in both looks. Profile
   took the one walk there was past its limit with every step passing
-  (#150, 2026-11-27). The step holds nine tests at their longest, nine now
-  (Friends' pair, #159, is the last that fits);
-  past that its limit is raised in `.github/workflows/ios.yml`, an
-  owner path.
+  (#150, 2026-11-27), and the invite with the terms not accepted took
+  Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
+  (`testInviteBeforeTermsIn…`). The step holds thirteen tests at their
+  longest, eleven now; past that its limit is raised in
+  `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
+  nothing: every change walked every screen on its own pull request, and
+  the upload builds and archives only.
 - **The walk's waits are one `patience`, and the simulator is woken
   first.** A wait for something expected takes `patience`; a number of
   its own is only for something that must not come. A dialog's button is
-  tapped through `.firstMatch`. Before the walk the job runs
+  tapped through `answer`: the first of its matches, once it can be
+  tapped, and once more only if the dialog is still up after `patience`
+  (a tap sent while a dialog slid in was lost on a slow Mac,
+  2026-11-29). Before the walk the job runs
   `WarmUpUITests`, which opens and closes the app until that is quick
   and asserts nothing: a simulator's first minutes failed the first walk
   three runs in a row with the app right (`docs/notes.md`).

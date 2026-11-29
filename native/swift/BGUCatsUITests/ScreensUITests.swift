@@ -100,7 +100,7 @@ final class ScreensUITests: XCTestCase {
         // first match: iOS 26 reports a dialog's button twice, a button
         // inside a button with the same name, and a tap that wants exactly
         // one refuses both (2026-11-24, the first time this ran on a Mac).
-        terms.buttons["Cancel"].firstMatch.tap()
+        answer(terms, "Cancel")
         XCTAssertTrue(gone(terms), "The terms' dialog stayed after Cancel.")
         XCTAssertEqual(mitzi.value as? String, "not liked", "A declined like was counted.")
         XCTAssertEqual(mitzi.label, "Like, 3", "A declined like changed the count.")
@@ -108,7 +108,7 @@ final class ScreensUITests: XCTestCase {
         // Asked again at the next like; accepting lets the like through.
         mitzi.tap()
         XCTAssertTrue(terms.waitForExistence(timeout: patience), "The next like did not ask for the terms again. \(onScreen(asking))")
-        terms.buttons["Accept and go on"].firstMatch.tap()
+        answer(terms, "Accept and go on")
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Like, 4"), object: mitzi)
         XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: patience), .completed, "After accepting the terms the like was not counted. \(onScreen(asking))")
         XCTAssertEqual(mitzi.value as? String, "liked")
@@ -145,7 +145,7 @@ final class ScreensUITests: XCTestCase {
         late.tap()
         let asked = changed.alerts["Before you post"]
         XCTAssertTrue(asked.waitForExistence(timeout: patience), "A like refused for the terms did not ask for them. \(onScreen(changed))")
-        asked.buttons["Accept and go on"].firstMatch.tap()
+        answer(asked, "Accept and go on")
         let through = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Like, 4"), object: late)
         XCTAssertEqual(XCTWaiter().wait(for: [through], timeout: patience), .completed, "After accepting the changed terms the like was not counted. \(onScreen(changed))")
         XCTAssertFalse(changed.alerts["That did not work"].exists, "The server's refusal was shown. \(onScreen(changed))")
@@ -173,12 +173,12 @@ final class ScreensUITests: XCTestCase {
         suggestName.tap()
         let askFirst = naming.alerts["Before you post"]
         XCTAssertTrue(askFirst.waitForExistence(timeout: patience), "A name suggested before the terms did not ask for them. \(onScreen(naming))")
-        askFirst.buttons["Cancel"].firstMatch.tap()
+        answer(askFirst, "Cancel")
         XCTAssertTrue(gone(askFirst), "The terms' dialog stayed after Cancel.")
         XCTAssertFalse(find(naming, "poll.option.hummus").exists, "A suggestion declined at the terms reached the poll. \(onScreen(naming))")
         suggestName.tap()
         XCTAssertTrue(askFirst.waitForExistence(timeout: patience), "The next suggestion did not ask for the terms again. \(onScreen(naming))")
-        askFirst.buttons["Accept and go on"].firstMatch.tap()
+        answer(askFirst, "Accept and go on")
         let hummus = find(naming, "poll.option.hummus")
         XCTAssertTrue(hummus.waitForExistence(timeout: patience), "The name suggested is not in the poll. \(onScreen(naming))")
         XCTAssertEqual(hummus.label, "Hummus, 1 vote, Being checked", "The name suggested is not the member's, being checked.")
@@ -239,9 +239,9 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Report"].exists, "The menu on one's own post offers Report. \(onScreen(app))")
         keep(app, "post-menu-own-\(look)")
         delete.tap()
-        let confirm = app.alerts.buttons["Delete"].firstMatch
-        XCTAssertTrue(confirm.waitForExistence(timeout: patience), "Delete did not ask first. \(onScreen(app))")
-        confirm.tap()
+        let confirming = app.alerts.firstMatch
+        XCTAssertTrue(confirming.buttons["Delete"].firstMatch.waitForExistence(timeout: patience), "Delete did not ask first. \(onScreen(app))")
+        answer(confirming, "Delete")
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: own)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: patience), .completed, "The deleted post is still in the feed. \(onScreen(app))")
         // Two cards are left: the first and the third.
@@ -708,7 +708,7 @@ final class ScreensUITests: XCTestCase {
         removeItem.tap()
         let removing = app.alerts["Remove your profile photo?"]
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove photo did not ask first. \(onScreen(app))")
-        removing.buttons["Remove photo"].firstMatch.tap()
+        answer(removing, "Remove photo")
         XCTAssertTrue(gone(removing), "The confirmation stayed after Remove photo.")
         let noPhoto = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "no photo"), object: photo)
         XCTAssertEqual(XCTWaiter().wait(for: [noPhoto], timeout: patience), .completed, "After removing, the profile still has a photo. \(onScreen(app))")
@@ -740,7 +740,7 @@ final class ScreensUITests: XCTestCase {
         // is asked for by its label instead.
         XCTAssertTrue(asked.staticTexts.matching(NSPredicate(format: "label == %@", sentence)).firstMatch.exists, "The confirmation does not say what goes and what stays. \(onScreen(app))")
         keep(app, "delete-account-\(look)")
-        asked.buttons["Cancel"].firstMatch.tap()
+        answer(asked, "Cancel")
         XCTAssertTrue(gone(asked), "The confirmation stayed after Cancel.")
         let cancelled = appInfo(app)
         XCTAssertFalse(served(cancelled).contains { $0.hasPrefix("delete me") }, "Cancel sent the deletion: \(served(cancelled))")
@@ -752,7 +752,7 @@ final class ScreensUITests: XCTestCase {
         reveal(deleteRow, in: app)
         deleteRow.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: patience), "Delete account did not ask the second time. \(onScreen(app))")
-        asked.buttons["Delete account"].firstMatch.tap()
+        answer(asked, "Delete account")
         let signIn = find(app, "sign-in.google")
         XCTAssertTrue(signIn.waitForExistence(timeout: patience), "After deleting, the sign-in screen did not come up. \(onScreen(app))")
         XCTAssertEqual(find(app, "sign-in.note").label, "Your account is being deleted.", "The sign-in screen does not say the account is being deleted.")
@@ -846,11 +846,22 @@ final class ScreensUITests: XCTestCase {
         friends(look: "dark")
     }
 
-    /// The usual first invite of a new tester, a launch of its own before
-    /// the friends walk's: the terms not accepted yet, a friend's link
-    /// pasted. The sheet asks the terms over itself (the root's dialog
-    /// stays down while it is up, so only one holds the question);
-    /// accepting them makes the friend, once, and closes the sheet.
+    // A test of its own since 2026-11-29: in the friends walk it took that
+    // test past its eight minutes on a slow Mac, and the TestFlight build
+    // of that morning failed with every step passing.
+    func testInviteBeforeTermsInLight() {
+        inviteBeforeTerms(look: "light")
+    }
+
+    func testInviteBeforeTermsInDark() {
+        inviteBeforeTerms(look: "dark")
+    }
+
+    /// The usual first invite of a new tester, a launch and a test of its
+    /// own: the terms not accepted yet, a friend's link pasted. The sheet
+    /// asks the terms over itself (the root's dialog stays down while it
+    /// is up, so only one holds the question); accepting them makes the
+    /// friend, once, and closes the sheet.
     private func inviteBeforeTerms(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
@@ -872,7 +883,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(terms.waitForExistence(timeout: patience), "A link pasted before the terms did not ask for them. \(onScreen(app))")
         XCTAssertEqual(app.alerts.count, 1, "More than one terms' dialog is up. \(onScreen(app))")
         keep(app, "invite-terms-\(look)")
-        terms.buttons["Accept and go on"].firstMatch.tap()
+        answer(terms, "Accept and go on")
         XCTAssertTrue(gone(terms), "The terms' dialog stayed after Accept. \(onScreen(app))")
         XCTAssertTrue(gone(link), "The invite sheet stayed after the terms and a friend's link. \(onScreen(app))")
         expect(app, "friends.added", "You and Fifth Tester are friends now")
@@ -894,8 +905,7 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Friends, a launch of its own (after the invite with the terms not
-    /// accepted yet, in one before it): the page from Profile, this month and
+    /// Friends, a launch of its own: the page from Profile, this month and
     /// in all; a friend's menu; Remove and Block, each cancelled first and
     /// then confirmed; Report with a person as its target; a friend's page
     /// with its chips and posts, and the page of one who left; the invite
@@ -904,7 +914,6 @@ final class ScreensUITests: XCTestCase {
     /// then what the made-up server was asked, and the search that finds
     /// nobody.
     private func friends(look: String) {
-        inviteBeforeTerms(look: look)
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
@@ -955,13 +964,13 @@ final class ScreensUITests: XCTestCase {
         let removing = app.alerts["Remove Third Tester from friends?"]
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove did not ask first. \(onScreen(app))")
         keep(app, "friends-remove-\(look)")
-        removing.buttons["Cancel"].firstMatch.tap()
+        answer(removing, "Cancel")
         XCTAssertTrue(gone(removing), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-c").exists, "Cancel took the friend off the list. \(onScreen(app))")
         third.tap()
         item(app, "Remove from friends").tap()
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove did not ask the second time. \(onScreen(app))")
-        removing.buttons["Remove"].firstMatch.tap()
+        answer(removing, "Remove")
         XCTAssertTrue(gone(find(app, "friend.u-c")), "A friend removed is still in the list. \(onScreen(app))")
         keep(app, "friends-removed-\(look)")
 
@@ -974,13 +983,13 @@ final class ScreensUITests: XCTestCase {
         blockItem.tap()
         let blocking = app.alerts["Block Second Tester?"]
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
-        blocking.buttons["Cancel"].firstMatch.tap()
+        answer(blocking, "Cancel")
         XCTAssertTrue(gone(blocking), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-b").exists, "Cancel blocked the friend. \(onScreen(app))")
         second.tap()
         item(app, "Block").tap()
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask the second time. \(onScreen(app))")
-        blocking.buttons["Block"].firstMatch.tap()
+        answer(blocking, "Block")
         XCTAssertTrue(gone(find(app, "friend.u-b")), "A friend blocked is still in the list. \(onScreen(app))")
 
         // Report: the report sheet, for a person.
@@ -1527,6 +1536,23 @@ final class ScreensUITests: XCTestCase {
     private func gone(_ element: XCUIElement) -> Bool {
         let away = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)
         return XCTWaiter().wait(for: [away], timeout: patience) == .completed
+    }
+
+    /// A system dialog's button. On a slow simulator a tap sent while the
+    /// dialog still slides in can be lost, and the dialog stays up: nothing
+    /// the app does can keep a system dialog up once its button is tapped
+    /// (Remove in the friends walk, 2026-11-29). So the button is tapped
+    /// once it can be, and once more only if the dialog is still there
+    /// after the walk's patience. The first of its matches: iOS 26 reports
+    /// each button of a dialog twice.
+    private func answer(_ dialog: XCUIElement, _ name: String) {
+        let button = dialog.buttons[name].firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(name) cannot be tapped in its dialog.")
+        button.tap()
+        if !gone(dialog), button.exists {
+            button.tap()
+        }
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {

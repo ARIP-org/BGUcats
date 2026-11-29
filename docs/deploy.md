@@ -364,12 +364,12 @@ the upload, and a build.
 
 | Job | Runs | Needs | Does |
 |---|---|---|---|
-| `swift` | on a pull request that changes `native/`, the scripts or the workflow; and before every upload | nothing | builds the Swift app and walks its UI tests through every screen in a simulator, in light and dark. Keeps a picture of each: *Artifacts* → `ios-swift`. Then archives it as the upload will (a Release build for a real iPhone, unsigned) and looks inside: bundle id, build number, iOS version, icon, privacy manifest |
+| `swift` | on a pull request that changes `native/`, the scripts or the workflow; and before every upload | nothing | builds the Swift app and, on a pull request, walks its UI tests through every screen in a simulator, in light and dark, keeping a picture of each: *Artifacts* → `ios-swift`. Then archives it as the upload will (a Release build for a real iPhone, unsigned) and looks inside: bundle id, build number, iOS version, icon, privacy manifest. Before an upload it builds and archives only: every change walked every screen on its own pull request (since 2026-11-29, when an upload failed after an hour because a slow Mac took one test past its limit) |
 | `simulator` | on the same pull requests | nothing | the packed app, until it is removed: builds it unsigned, starts it in an iPhone simulator, fails if it crashes, if the page does not load or if it throws an error. *Artifacts* → `ios-simulator` |
 | `testflight` | only when started by hand, from `main`, after `swift` | the `testflight` environment | archives the Swift app with the same script, signs and uploads. The build number is the run's number |
 
 **To put a build on the phone:** GitHub → *Actions* → *iOS* → *Run
-workflow* → branch `main`. About ten minutes later the run is green; Apple
+workflow* → branch `main`. About fifteen minutes later the run is green; Apple
 then processes the build for some minutes more, and TestFlight on the phone
 offers it. The owner starts it; Claude never does. "App info" in the
 app's Profile shows the version and the build number, which is the run's.
