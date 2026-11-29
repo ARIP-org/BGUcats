@@ -322,8 +322,12 @@ an hour that a sentence would have saved.
   still up. A test may now take ten minutes, and a dialog's button is
   tapped once it can be, and once more only if the dialog is still up
   after the walk's patience: nothing the app does can keep a system
-  dialog up once its button is tapped. Read a timing failure next to the
-  run's other tests' times: when they are all slow, it is the Mac.
+  dialog up once its button is tapped. The same day the scan walk asked
+  for the words of a "retrying" line after the stand-in's retry, twelve
+  seconds on, had sent the photo and taken the line away; the words are
+  now read the moment the line appears, and the retry waits twenty. Read
+  a timing failure next to the run's other tests' times: when they are
+  all slow, it is the Mac.
 - **A gate that runs again before a release fails the release for
   what the change already passed.** The TestFlight build ran the whole
   Mac walk before uploading. By 2026-11-29 the walk was nine tests and
