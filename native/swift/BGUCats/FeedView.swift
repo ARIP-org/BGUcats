@@ -546,11 +546,37 @@ struct PostCard: View {
                 } else {
                     name
                 }
-                Text(under)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                when
             }
         }
+    }
+
+    /// "@name · when", then the area it was met in, when the post has one
+    /// this app knows: the system's pin and the place's name, as the web
+    /// card's `post-place`. Text, not a button: there is no map here yet.
+    /// One element to VoiceOver, read as one phrase (`spoken`).
+    private var when: some View {
+        HStack(spacing: 6) {
+            Text(under)
+                .layoutPriority(1)
+            if let area = post.area {
+                Label(area, systemImage: "mappin.and.ellipse")
+                    .labelStyle(PlaceLabelStyle())
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Self.spoken(under: under, area: post.area))
+        .accessibilityIdentifier("post.when.\(post.id)")
+    }
+
+    /// What VoiceOver reads for the line under the name: "@name · 2 hr.
+    /// ago, at Aranne Library", or without the place when there is none.
+    static func spoken(under: String, area: String?) -> String {
+        guard let area else { return under }
+        return under.isEmpty ? "At \(area)" : "\(under), at \(area)"
     }
 
     private var name: some View {
@@ -624,6 +650,16 @@ struct PostCard: View {
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 18))
                 .padding(.horizontal)
+        }
+    }
+}
+
+/// A place on a post's card: the pin close to its name.
+private struct PlaceLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 2) {
+            configuration.icon
+            configuration.title
         }
     }
 }
