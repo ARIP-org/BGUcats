@@ -2152,3 +2152,182 @@ def test_the_trail_marks_the_invite_and_never_a_code_a_link_or_a_name():
             assert taken == "why", mark
     # The live call is named by its kind: "api: invite accept 200 in … ms".
     assert 'as: "invite accept")' in sources()["Backend.swift"]
+
+
+# ---------------------------------------------------------- Achievements
+
+
+def swift_list(text, name):
+    """The `Known(id: …, name: …, how: …, symbol: …)` of one static list."""
+    part = text.split(f"static let {name} = [")[1].split("\n    ]\n")[0]
+    return re.findall(r'Known\(id: "([^"]+)", name: "([^"]+)", how: "([^"]+)", symbol: "([^"]+)"\)', part)
+
+
+def test_achievements_go_by_the_route_of_the_api():
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    # "api: achievements 200 in … ms": the call is named by its kind.
+    assert 'Read.achievements(try await call("GET", "/achievements", as: "achievements"))' in live
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '("GET", r"^/api/v1/achievements$", _get_achievements, "user")' in handler
+    api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "| `GET /achievements` |" in api
+
+
+def test_achievements_are_read_field_by_field_as_the_server_writes_them():
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    sent = handler.split("def _get_achievements(")[1].split("\ndef ")[0]
+    for key in ('"points"', '"level"', '"counters"', '"catsMet"', '"encounters"', '"posts"', '"catsFed"', '"badges"', '"id"', '"earned"', '"at"', '"rules"'):
+        assert key in sent, key
+    levels = (REPO / "src" / "common" / "achievements.py").read_text()
+    for key in ('"level"', '"from"', '"next"'):
+        assert key in levels, key
+    reader = sources()["Models.swift"].split("static func achievements(")[1].split("\n    }\n")[0]
+    for read in (
+        'int(json["points"])',
+        'json["level"] as? [String: Any]',
+        'number(sent["level"])',
+        'int(sent["from"])',
+        'number(sent["next"])',
+        'json["counters"] as? [String: Any]',
+        'int(counters?["catsMet"])',
+        'int(counters?["encounters"])',
+        'int(counters?["posts"])',
+        'number(counters?["catsFed"])',
+        'json["badges"] as? [[String: Any]] ?? []',
+        'text(badge["id"])',
+        '(badge["earned"] as? Bool) ?? false',
+        'date(badge["at"])',
+        'json["rules"] as? [[String: Any]] ?? []',
+        'text(rule["id"])',
+        'int(rule["points"])',
+    ):
+        assert read in reader, read
+    # Nothing read is forced: a field left out never crashes the page.
+    assert "!" not in reader.replace("!=", "")
+    # The flag is GET /me's, and the row is drawn only while it is on.
+    me = sources()["Models.swift"].split("static func me(")[1].split("\n    }\n")[0]
+    assert '((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false' in me
+    assert '"flags": FLAGS' in handler
+    variables = (REPO / "infra" / "main" / "variables.tf").read_text()
+    assert re.search(r"^\s+achievements = (true|false)$", variables, flags=re.MULTILINE)
+    profile = sources()["ProfileView.swift"]
+    assert "if me.achievements {\n                        achievementsRow\n                    }" in profile
+    assert "guard me.achievements else { return }" in profile
+
+
+def test_the_levels_badges_and_rules_are_the_servers_with_the_web_apps_words():
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    rules = json.loads((REPO / "web" / "achievements.json").read_text())
+    page = sources()["AchievementsView.swift"]
+    # The six level names, level 1 first, one for each level the server has.
+    names = re.findall(r'^        "([^"]+)",$', page.split("static let levels = [")[1].split("\n    ]\n")[0], flags=re.MULTILINE)
+    assert len(names) == len(rules["levels"])
+    assert names == [words[f"level.{n}"] for n in range(1, len(rules["levels"]) + 1)]
+    # Every badge of web/achievements.json, in its order, with its name and
+    # how it is earned: a badge added on the server's side and forgotten
+    # here fails this.
+    badges = swift_list(page, "knownBadgeWords")
+    assert [badge[0] for badge in badges] == list(rules["badges"])
+    for badge, name, how, _ in badges:
+        assert name == words[f"badge.{badge}"], badge
+        assert how == words[f"badge.{badge}.how"], badge
+    # Every rule that earns points, with its words.
+    known = swift_list(page, "knownRuleWords")
+    assert sorted(rule[0] for rule in known) == sorted(rules["points"])
+    for rule, name, how, _ in known:
+        assert name == words[f"rule.{rule}"] and how == words[f"rule.{rule}.how"], rule
+    # The server sends nothing else.
+    handler = (REPO / "src" / "app" / "handler.py").read_text().split("def _get_achievements(")[1].split("\ndef ")[0]
+    assert set(re.findall(r'\{"id": "(\w+)", "points"', handler)) == set(rules["points"])
+    assert "for badge in rules[\"badges\"]" in handler
+
+
+def test_achievements_use_the_web_apps_words():
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    page = sources()["AchievementsView.swift"]
+    for name, key in (
+        ("title", "ach.title"),
+        ("failed", "ach.failed"),
+        ("pointsOne", ("ach.points", "one")),
+        ("pointsOther", ("ach.points", "other")),
+        ("badgeCountOne", ("ach.badgeCount", "one")),
+        ("badgeCountOther", ("ach.badgeCount", "other")),
+        ("number", "ach.number"),
+        ("socialPointsOne", ("ach.socialPoints", "one")),
+        ("socialPointsOther", ("ach.socialPoints", "other")),
+        ("level", "ach.level"),
+        ("toNext", "ach.toNext"),
+        ("topLevel", "ach.topLevel"),
+        ("progress", "ach.progress"),
+        ("catsMetOne", ("ach.catsMet", "one")),
+        ("catsMetOther", ("ach.catsMet", "other")),
+        ("catsFedOne", ("ach.catsFed", "one")),
+        ("catsFedOther", ("ach.catsFed", "other")),
+        ("encountersOne", ("ach.encounters", "one")),
+        ("encountersOther", ("ach.encounters", "other")),
+        ("postsOne", ("ach.posts", "one")),
+        ("postsOther", ("ach.posts", "other")),
+        ("badges", "ach.badges"),
+        ("badgesOfTemplate", "ach.badgesOf"),
+        ("badgeEarned", "ach.badgeEarned"),
+        ("badgeLocked", "ach.badgeLocked"),
+        ("howPoints", "ach.howPoints"),
+        ("plus", "ach.plus"),
+    ):
+        said = words[key[0]][key[1]] if isinstance(key, tuple) else words[key]
+        assert f'static let {name} = "{said}"' in page, name
+    # The row's summary is the web card's: points, then badges earned.
+    card = (REPO / "web" / "social" / "achievements.js").read_text()
+    assert '${tRich("ach.points", { count: data.points }, "count")} · ${t("ach.badgeCount"' in card
+    assert 'plural(pointsOne, pointsOther, shown.points) + " · " + plural(badgeCountOne, badgeCountOther, earned)' in page
+
+
+def test_achievements_are_built_on_the_systems_own_controls():
+    page = sources()["AchievementsView.swift"]
+    for control in ("List {", "ProgressView(value:", "ContentUnavailableView {", "LazyVGrid(", ".refreshable {", '"Try again"'):
+        assert control in page, control
+    assert "glass" not in page.lower().replace(".glassprominent", "")
+    # Read each time the page opens; the second tile is cats fed only
+    # when the server sends them; an unknown badge or rule is left out.
+    assert ".task {\n            await model.open()\n        }" in page
+    assert "if let fed = shown.catsFed {" in page
+    assert "shown.badges.filter { badge($0.id) != nil }" in page
+    assert "shown.rules.filter { AchievementsWords.rule($0.id) != nil }" in page
+    # A tap on a badge says how it is earned.
+    assert "model.tell(badge)" in page and 'fill(badge.earned ? badgeEarned : badgeLocked, ["how": words.how])' in page
+    # Profile's row opens the page, with or without its numbers.
+    profile = sources()["ProfileView.swift"]
+    assert "AchievementsView(world: world)" in profile
+    assert '.accessibilityIdentifier("row.achievements")' in profile
+    assert "if let answer = try? await world.backend.achievements()" in profile
+
+
+def test_the_trail_marks_achievements_and_never_a_number_of_points():
+    page = sources()["AchievementsView.swift"]
+    assert 'world.trail.mark("achievements: opened")' in page
+    assert 'world.trail.mark("achievements: shown")' in page
+    assert 'world.trail.mark("achievements: not loaded (\\(status))")' in page
+    for mark in re.findall(r"trail\.mark\((.*)\)", page):
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken == "status", mark
+    assert "trail" not in sources()["ProfileView.swift"].split("private var achievementsRow")[1].split("\n    }\n")[0]
+
+
+def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func walk(")[1].split("    /// Achievements, from Profile's row")[0]
+    assert "achievements(app, look: look)" in walk and "achievementsFailed(look: look)" in walk
+    # The profile is kept with its row's numbers.
+    assert walk.index('"120 points · 2 badges"') < walk.index('keep(app, "profile-\\(look)")')
+    for name in ("achievements", "achievements-badge", "achievements-failed"):
+        assert f'keep(app, "{name}-\\(look)")' in tests, name
+    assert 'app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]' in tests
+    assert 'arguments.contains("-achievementsFail")' in sources()["BGUCatsApp.swift"]
+    # The stand-in: part-way through a level, badges earned and locked, a
+    # badge and a rule this app does not know.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    made_up = stand_in.split("static var madeUpAchievements")[1].split("\n    }\n")[0]
+    assert '"level": ["level": 2, "from": 50, "next": 200]' in made_up
+    assert '"earned": true' in made_up and '"earned": false' in made_up
+    assert '["id": "critic"' in made_up and '["id": "grade"' in made_up
+    assert "achievements: true" in stand_in
