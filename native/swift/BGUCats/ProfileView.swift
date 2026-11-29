@@ -105,6 +105,12 @@ struct ProfileView: View {
                         Label(FriendsWords.title, systemImage: "person.2")
                     }
                     .accessibilityIdentifier("row.friends")
+                    NavigationLink {
+                        BlockedView(world: world)
+                    } label: {
+                        Label(BlockedWords.listTitle, systemImage: "hand.raised")
+                    }
+                    .accessibilityIdentifier("row.blocked")
                 }
 
                 Section {
