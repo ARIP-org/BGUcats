@@ -294,7 +294,7 @@ final class ScreensUITests: XCTestCase {
 
         // Profile says who is signed in.
         XCTAssertTrue(app.staticTexts["Test Member"].exists || app.descendants(matching: .any)["profile.me"].firstMatch.exists, "Profile does not say who is signed in.")
-        XCTAssertTrue(app.descendants(matching: .any)["profile.sign-out"].firstMatch.exists, "Profile has no way to sign out.")
+        XCTAssertTrue(signOutBelow(app), "Profile has no way to sign out.")
 
         achievements(app, look: look)
 
@@ -641,9 +641,10 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: patience), "Profile is not on App info as the walk left it. \(onScreen(app))")
         back.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        for row in ["profile.me", "profile.name", "profile.username", "row.my-posts", "row.app-info", "profile.sign-out"] {
+        for row in ["profile.me", "profile.name", "profile.username", "row.my-posts", "row.app-info"] {
             XCTAssertTrue(find(app, row).waitForExistence(timeout: patience), "Profile has no \(row). \(onScreen(app))")
         }
+        XCTAssertTrue(signOutBelow(app), "Profile has no profile.sign-out. \(onScreen(app))")
 
         // A new name, typed in its row: the server takes it, the member
         // sees it at once, and the row says others see it once checked.
@@ -1624,6 +1625,22 @@ final class ScreensUITests: XCTestCase {
         guard let part = shown.components(separatedBy: "stand-in server:\n").dropFirst().first else { return [] }
         // The label and the value may both hold the text: the first copy.
         return Array(part.components(separatedBy: "\n").prefix { !$0.isEmpty && !$0.hasPrefix("BGU Cats, app info") })
+    }
+
+    /// Profile has Sign out, below the screen's edge since the Blocked
+    /// people row: a list draws no row it has not scrolled to. Scrolls
+    /// down to it, then back up to the top, where the walk goes on.
+    private func signOutBelow(_ app: XCUIApplication) -> Bool {
+        let signOut = find(app, "profile.sign-out")
+        for _ in 0..<6 where !(signOut.exists && signOut.isHittable) {
+            app.swipeUp(velocity: .slow)
+        }
+        let there = signOut.exists && signOut.isHittable
+        let top = find(app, "profile.me")
+        for _ in 0..<6 where !(top.exists && top.isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        return there
     }
 
     /// Scrolls the feed until the element can be tapped: down first, then
