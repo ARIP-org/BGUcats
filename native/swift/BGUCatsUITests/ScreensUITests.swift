@@ -211,9 +211,11 @@ final class ScreensUITests: XCTestCase {
         let first = app.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["By the library steps again, asleep in the sun."].exists, "The first post's words are not on screen. \(onScreen(app))")
-        keep(app, "home-\(look)")
+        feedVotes(app, look: look)
+        feedAuthor(app, look: look)
 
         // A like counts at once and stays.
+        reveal(first, in: app)
         XCTAssertEqual(first.value as? String, "not liked")
         first.tap()
         let liked = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "liked"), object: first)
@@ -306,6 +308,17 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(shown.contains("achievements: opened"), "App info did not keep that Achievements opened.")
         XCTAssertTrue(shown.contains("achievements: shown"), "App info did not keep that Achievements were read.")
         XCTAssertFalse(shown.contains("p2") || shown.contains("p3"), "App info names a post.")
+        // The vote card's vote and the vote taken back, and the author
+        // opened: what happened, never which cat, which name or whose page.
+        // (The stand-in marks no "api:" lines: the live backend's own line,
+        // "api: vote 200 in … ms", is held by tests/native.)
+        let homeTrail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["feed: 3 posts, 1 vote card", "poll: voted", "feed: voted", "poll: vote taken back", "feed: vote taken back", "feed: opened an author", "person: opened"] {
+            XCTAssertTrue(homeTrail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Laila", "laila", "Kafe", "Shachor", "First Tester"] {
+            XCTAssertFalse(homeTrail.contains(word), "The trail holds \"\(word)\".")
+        }
         keep(app, "app-info-\(look)")
 
         let copy = app.descendants(matching: .any)["app-info.copy"].firstMatch
@@ -315,6 +328,75 @@ final class ScreensUITests: XCTestCase {
         cats(app, look: look)
         app.terminate()
         achievementsFailed(look: look)
+    }
+
+    /// Friends' votes on Shachor's name, the card between the first post
+    /// and the second, in the server's order: who voted for what, the
+    /// three names with their shares, and the foot. A tap on a name votes
+    /// and the card is drawn from the answer; a tap on it again takes the
+    /// vote back. The cat's cover opens its page. Home is kept with the
+    /// card on screen, and again after the vote.
+    private func feedVotes(_ app: XCUIApplication, look: String) {
+        let laila = find(app, "vote.option.laila")
+        reveal(laila, in: app)
+        expect(app, "vote.words.c2", "First Tester, Second Tester and 1 other voted to call Shachor “Laila”")
+        XCTAssertEqual(laila.label, "Laila, 38%")
+        XCTAssertEqual(laila.value as? String, "not chosen", "A name is the member's before any vote.")
+        XCTAssertEqual(find(app, "vote.option.shachor").label, "Shachor, 50%")
+        XCTAssertEqual(find(app, "vote.option.kafe").label, "Kafe, 13%")
+        XCTAssertEqual(find(app, "vote.foot.c2").label, "8 votes · 4 friends voted")
+        XCTAssertTrue(find(app, "vote.all.c2").exists, "The vote card has no All names. \(onScreen(app))")
+        // Between the posts: below the first, above the second.
+        let second = find(app, "menu.p2")
+        reveal(second, in: app)
+        XCTAssertLessThan(find(app, "vote.foot.c2").frame.maxY, second.frame.minY, "The vote card is not above the second post. \(onScreen(app))")
+        reveal(laila, in: app)
+        keep(app, "home-\(look)")
+
+        // A vote: the member's choice marked, the shares as the server
+        // answered them, and the foot says "You and".
+        laila.tap()
+        expect(app, "vote.option.laila", "Laila, 44%")
+        XCTAssertEqual(laila.value as? String, "chosen", "The vote is not shown as the member's choice.")
+        XCTAssertEqual(find(app, "vote.option.shachor").label, "Shachor, 44%")
+        XCTAssertEqual(find(app, "vote.option.kafe").label, "Kafe, 11%")
+        expect(app, "vote.foot.c2", "9 votes · You and 4 friends voted")
+        expect(app, "vote.words.c2", "First Tester, Second Tester and 1 other voted to call Shachor “Laila”")
+        keep(app, "home-voted-\(look)")
+
+        // Taken back by a tap on the choice: as it was.
+        laila.tap()
+        expect(app, "vote.option.laila", "Laila, 38%")
+        XCTAssertEqual(laila.value as? String, "not chosen", "The vote taken back is still shown.")
+        expect(app, "vote.foot.c2", "8 votes · 4 friends voted")
+
+        // The cover opens the cat's page, on Home's stack; back to the feed.
+        let cover = find(app, "vote.cat.c2")
+        reveal(cover, in: app)
+        cover.tap()
+        let name = find(app, "cat.name")
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "The vote card's cat did not open its page. \(onScreen(app))")
+        XCTAssertEqual(name.label, "Shachor")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Back did not come to Home. \(onScreen(app))")
+    }
+
+    /// A post's author, photo and name, opens their page on Home's stack;
+    /// there the same card's author is not a link to the page already
+    /// open. Back to the feed.
+    private func feedAuthor(_ app: XCUIApplication, look: String) {
+        let author = find(app, "author.p1")
+        reveal(author, in: app)
+        XCTAssertEqual(author.label, "Open First Tester's page")
+        author.tap()
+        let name = find(app, "person.name")
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "A post's author did not open their page. \(onScreen(app))")
+        XCTAssertEqual(name.label, "First Tester")
+        XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The author's page has no post. \(onScreen(app))")
+        XCTAssertFalse(find(app, "author.p1").exists, "On the author's own page, the author is a link to it. \(onScreen(app))")
+        keep(app, "person-from-feed-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Back did not come to Home. \(onScreen(app))")
     }
 
     /// Achievements, from Profile's row: the made-up member part-way
@@ -490,7 +572,8 @@ final class ScreensUITests: XCTestCase {
         profileBack.tap()
         let polled = appInfo(app)
         let votesSent = served(polled).filter { $0.hasPrefix("vote") || $0.hasPrefix("unvote") }
-        XCTAssertEqual(votesSent, ["vote pilpel", "vote mitzi from pilpel", "unvote mitzi"], "Not a vote, a vote moved and a vote taken back, each once.")
+        // The vote card's on Home came first, then this page's.
+        XCTAssertEqual(votesSent, ["vote laila", "unvote laila", "vote pilpel", "vote mitzi from pilpel", "unvote mitzi"], "Not a vote, a vote moved and a vote taken back, each once.")
         let pollTrail = polled.components(separatedBy: "stand-in server:").first ?? polled
         for line in ["poll: voted", "poll: vote taken back"] {
             XCTAssertTrue(pollTrail.contains(line), "App info did not keep \"\(line)\".")
