@@ -85,10 +85,13 @@ defined, one iOS version, nothing that signs.
   test may take eight minutes on the Mac, for a hang; one that nears
   half of that is split by launch the same way, in both looks. Profile
   took the one walk there was past its limit with every step passing
-  (#150, 2026-11-27). The step holds nine tests at their longest, nine now
-  (Friends' pair, #159, is the last that fits);
-  past that its limit is raised in `.github/workflows/ios.yml`, an
-  owner path.
+  (#150, 2026-11-27), and the invite with the terms not accepted took
+  Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
+  (`testInviteBeforeTermsIn…`). The step holds eleven tests at their
+  longest, eleven now; past that its limit is raised in
+  `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
+  nothing: every change walked every screen on its own pull request, and
+  the upload builds and archives only.
 - **The walk's waits are one `patience`, and the simulator is woken
   first.** A wait for something expected takes `patience`; a number of
   its own is only for something that must not come. A dialog's button is
