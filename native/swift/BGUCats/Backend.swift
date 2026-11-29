@@ -121,6 +121,10 @@ protocol Backend {
     /// day. Needs the terms.
     func acceptInvite(code: String) async throws -> Person
 
+    /// `GET /achievements`: the member's points, level, counters, badges
+    /// and the rules. Read each time the page opens, and by Profile's row.
+    func achievements() async throws -> Achievements
+
     /// The author removes their own post.
     func deletePost(postId: String) async throws
     /// Reports a thing. `reportId` is made once on the phone, so a retry is
@@ -348,6 +352,10 @@ final class LiveBackend: Backend {
             throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
         }
         return Read.person(body)
+    }
+
+    func achievements() async throws -> Achievements {
+        Read.achievements(try await call("GET", "/achievements", as: "achievements"))
     }
 
     func rename(_ displayName: String) async throws -> Me {
@@ -690,6 +698,8 @@ final class StandInBackend: Backend {
     /// when a photo is still being processed.
     private let notReadyOnce: Bool
     private var answeredNotReady = false
+    /// "-achievementsFail": `GET /achievements` answers 503, every time.
+    private let achievementsFail: Bool
     /// The posts made, newest first: the feed shows them above the rest.
     private var posted: [Post] = []
     private var liked: Set<String> = []
@@ -738,9 +748,11 @@ final class StandInBackend: Backend {
         termsChanged: Bool = false,
         failsOnce: Bool = false,
         offline: Bool = false,
-        notReadyOnce: Bool = false
+        notReadyOnce: Bool = false,
+        achievementsFail: Bool = false
     ) {
         self.start = start
+        self.achievementsFail = achievementsFail
         self.gate = gate
         self.ends = ends
         self.accepted = !(termsRequired || termsChanged)
@@ -918,6 +930,47 @@ final class StandInBackend: Backend {
         default:
             throw ApiError(status: 404, code: "gone", message: "this invite does not work")
         }
+    }
+
+    /// The member's achievements as the server would write them, read by
+    /// the app's own reader: part-way through level 2 (120 points, 80 to
+    /// level 3), two badges earned and four locked, encounters on the
+    /// second tile (no feeding flag, so no "Snack Giver" and no feeding
+    /// rule), and a badge and a rule this app does not know, which the
+    /// page leaves out.
+    static var madeUpAchievements: [String: Any] {
+        [
+            "points": 120,
+            "level": ["level": 2, "from": 50, "next": 200] as [String: Any],
+            "counters": ["catsMet": 7, "encounters": 12, "posts": 24] as [String: Any],
+            "badges": [
+                ["id": "first-meow", "earned": true, "at": "2026-10-02T09:12:00.000000Z"],
+                ["id": "night-owl", "earned": true, "at": "2026-11-20T22:40:00.000000Z"],
+                ["id": "explorer", "earned": false, "at": NSNull()],
+                ["id": "name-giver", "earned": false, "at": NSNull()],
+                ["id": "deans-list", "earned": false, "at": NSNull()],
+                ["id": "cat-whisperer", "earned": false, "at": NSNull()],
+                ["id": "critic", "earned": true, "at": "2026-11-01T12:00:00.000000Z"],
+            ] as [[String: Any]],
+            "rules": [
+                ["id": "post", "points": 5],
+                ["id": "grade", "points": 1],
+            ] as [[String: Any]],
+        ]
+    }
+
+    /// Recorded as "achievements", or "achievements 503" under
+    /// "-achievementsFail", where every call fails as a server that is
+    /// down does.
+    /// Kept as it is asked, before the moment it takes: the failure's walk
+    /// reads App info straight after Try again.
+    func achievements() async throws -> Achievements {
+        keep(achievementsFail ? "achievements 503" : "achievements")
+        try await reach()
+        if achievementsFail {
+            throw ApiError(status: 503, code: nil, message: "The request failed (503).")
+        }
+        return Read.achievements(StandInBackend.madeUpAchievements)
     }
 
     /// One option of a made-up poll. `order` stands for when it was
@@ -1307,7 +1360,8 @@ final class StandInBackend: Backend {
                 termsCurrent: "draft",
                 namePending: namePending,
                 avatarPending: avatarPending,
-                inviteCode: StandInBackend.ownCode
+                inviteCode: StandInBackend.ownCode,
+                achievements: true
             )
         }
     }

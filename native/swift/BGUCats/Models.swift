@@ -26,6 +26,48 @@ struct Me: Equatable {
     /// The code of the member's invite link (`GET /me`'s `inviteCode`, the
     /// same as `GET /me/invite`): the link is built on the phone from it.
     var inviteCode: String? = nil
+    /// The account's `achievements` flag (`GET /me`'s `flags`): Profile
+    /// has its Achievements row only while it is on, as the web app's card.
+    var achievements: Bool = false
+}
+
+/// `GET /achievements` (docs/app-plan/04-api.md): the member's points and
+/// the level they make, the counters, every badge with whether it is
+/// earned, and how points are earned. All of it is the server's; nothing
+/// is counted on the phone. A field it left out is a zero, an empty list
+/// or nil here, never a crash.
+struct Achievements: Equatable {
+    struct Level: Equatable {
+        let level: Int
+        /// The points this level starts at, and the next one starts at
+        /// (nil at the top level).
+        let from: Int
+        let next: Int?
+    }
+
+    struct Badge: Equatable, Identifiable {
+        let id: String
+        let earned: Bool
+        let at: Date?
+    }
+
+    struct Rule: Equatable, Identifiable {
+        let id: String
+        let points: Int
+    }
+
+    let points: Int
+    /// Nil when the server sent none: the page leaves the level out.
+    let level: Level?
+    let catsMet: Int
+    let encounters: Int
+    let posts: Int
+    /// Sent only with the `feeding` flag on: then the second tile is cats
+    /// fed, otherwise encounters.
+    let catsFed: Int?
+    /// In the server's order.
+    let badges: [Badge]
+    let rules: [Rule]
 }
 
 struct Person: Hashable, Identifiable {
@@ -312,7 +354,35 @@ enum Read {
             termsCurrent: text(terms?["current"]),
             namePending: (json["namePending"] as? Bool) ?? false,
             avatarPending: (json["avatarPending"] as? Bool) ?? false,
-            inviteCode: text(json["inviteCode"])
+            inviteCode: text(json["inviteCode"]),
+            achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false
+        )
+    }
+
+    /// `GET /achievements` (`_get_achievements` in src/app/handler.py). A
+    /// badge or a rule with no id is skipped; anything else left out reads
+    /// as nothing.
+    static func achievements(_ json: [String: Any]) -> Achievements {
+        let level = (json["level"] as? [String: Any]).flatMap { sent -> Achievements.Level? in
+            guard let step = number(sent["level"]) else { return nil }
+            return Achievements.Level(level: step, from: int(sent["from"]), next: number(sent["next"]))
+        }
+        let counters = json["counters"] as? [String: Any]
+        return Achievements(
+            points: int(json["points"]),
+            level: level,
+            catsMet: int(counters?["catsMet"]),
+            encounters: int(counters?["encounters"]),
+            posts: int(counters?["posts"]),
+            catsFed: number(counters?["catsFed"]),
+            badges: (json["badges"] as? [[String: Any]] ?? []).compactMap { badge in
+                guard let id = text(badge["id"]) else { return nil }
+                return Achievements.Badge(id: id, earned: (badge["earned"] as? Bool) ?? false, at: date(badge["at"]))
+            },
+            rules: (json["rules"] as? [[String: Any]] ?? []).compactMap { rule in
+                guard let id = text(rule["id"]) else { return nil }
+                return Achievements.Rule(id: id, points: int(rule["points"]))
+            }
         )
     }
 

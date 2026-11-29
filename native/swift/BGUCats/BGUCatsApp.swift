@@ -53,6 +53,7 @@ struct World {
             // "-offline": no upload reaches the server.
             // "-postNotReadyOnce": the first post is answered `not_ready`.
             // "-flowBroken": Scan a cat's kept flow is not whole.
+            // "-achievementsFail": achievements answer 503, every time.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
             var world = World.standIn(
@@ -64,7 +65,8 @@ struct World {
                 offline: arguments.contains("-offline"),
                 keepQueue: arguments.contains("-keepQueue"),
                 notReadyOnce: arguments.contains("-postNotReadyOnce"),
-                flowBroken: arguments.contains("-flowBroken")
+                flowBroken: arguments.contains("-flowBroken"),
+                achievementsFail: arguments.contains("-achievementsFail")
             )
             // "-look dark": the test names the look it is about to
             // picture. Asking the simulator to change its appearance did
@@ -105,7 +107,8 @@ struct World {
         offline: Bool = false,
         keepQueue: Bool = false,
         notReadyOnce: Bool = false,
-        flowBroken: Bool = false
+        flowBroken: Bool = false,
+        achievementsFail: Bool = false
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
         var tick = 0.0
@@ -123,7 +126,8 @@ struct World {
             termsChanged: termsChanged,
             failsOnce: failsOnce,
             offline: offline,
-            notReadyOnce: notReadyOnce
+            notReadyOnce: notReadyOnce,
+            achievementsFail: achievementsFail
         )
         // The queue's files go to the app's temporary folder, emptied at
         // every launch unless the test is checking what a second launch

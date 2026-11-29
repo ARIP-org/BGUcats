@@ -34,6 +34,10 @@ struct ProfileView: View {
     @State private var removeAsked = false
     /// Under UI tests: how many drawn pictures were handed out.
     @State private var drawn = 0
+    /// The Achievements row's numbers, read when Profile shows; nil until
+    /// they come, or when they could not be read (the row opens the page
+    /// all the same).
+    @State private var achieved: Achievements?
 
     init(world: World, session: Session, me: Me) {
         self.world = world
@@ -67,6 +71,9 @@ struct ProfileView: View {
                     }
                     LabeledContent("Cats met", value: "\(me.catsMet)")
                     LabeledContent("Encounters", value: "\(me.encounters)")
+                    if me.achievements {
+                        achievementsRow
+                    }
                 }
 
                 Section(ProfileWords.account) {
@@ -153,6 +160,14 @@ struct ProfileView: View {
                 Text(model.note ?? "")
             }
         }
+        // The Achievements row's numbers, while the flag is on: read each
+        // time Profile shows, as the web app's card each time Home does.
+        .task(id: me.achievements) {
+            guard me.achievements else { return }
+            if let answer = try? await world.backend.achievements() {
+                achieved = answer
+            }
+        }
         // The account as the server answered: the fields follow, but never
         // under a finger that is typing in one.
         .onChange(of: me) { _, now in
@@ -180,6 +195,23 @@ struct ProfileView: View {
                 await model.choosePhoto(file)
             }
         }
+    }
+
+    /// "Achievements", with the web card's numbers ("120 points · 2
+    /// badges") once they are read; it opens the page either way.
+    private var achievementsRow: some View {
+        NavigationLink {
+            AchievementsView(world: world)
+        } label: {
+            LabeledContent {
+                Text(achieved.map(AchievementsWords.summary) ?? "")
+            } label: {
+                Label(AchievementsWords.title, systemImage: "trophy")
+            }
+        }
+        .accessibilityLabel(AchievementsWords.title)
+        .accessibilityValue(achieved.map(AchievementsWords.summary) ?? "")
+        .accessibilityIdentifier("row.achievements")
     }
 
     /// The photo at the top, and the system's menu on it: "Choose a photo",
