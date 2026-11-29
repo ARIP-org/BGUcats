@@ -1314,6 +1314,27 @@ What landed before the list below is in the roadmap.
   a cat, a name or a person. The privacy manifest gains nothing.
   Pictured in a simulator only (`home`, now with the vote card between
   posts, `home-voted`, `person-from-feed`): not tried on a phone yet.
+- **Blocked people, with Unblock** (#172, built 2026-11-29; B8a and E7
+  on the Swift app): a "Blocked people" row in Profile, under Friends,
+  opens `BlockedView.swift` (the web app's `Blocked`): `GET /blocks`
+  read each time it opens, the lead, a row per person (their face or
+  initial, name and username) with Unblock, newest first. Unblock sends
+  `DELETE /blocks/{userId}`; the row goes once the server has it, the
+  page says "{name} is unblocked", and `People` tells the rest of the
+  app, so the feed (when it hears, or when it next shows) and the
+  friends page read again; they are not friends again and nothing says
+  so. An unblock that fails says why and leaves the row. "You have not
+  blocked anyone.", "The list could not be loaded." with Try again, and
+  loading. A person with no id, or with neither a name nor a username,
+  is skipped. A row is not a link: the server answers `gone` for them.
+  The six sentences are the web app's `block.*`, held word for word by a
+  Linux test. The trail says "blocked: opened", "blocked: 1 listed",
+  "block: lifted" and "api: blocks 200 in … ms", never a name or an id.
+  The privacy manifest gains nothing. The walk, a test pair of its own
+  (`testBlockedIn…`), blocks Second Tester from their page opened from
+  their post, finds them in the list, unblocks them and finds the post
+  in the feed again. Pictured in a simulator only (`blocked`,
+  `blocked-lifted`, `blocked-none`): not tried on a phone yet.
 
 ---
 

@@ -12,7 +12,7 @@ cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll), Profile (the photo, the
 name, the username, my posts, friends, the invite and a person's page,
-achievements, signing out and deleting the account), and "App info".
+blocked people with Unblock, achievements, signing out and deleting the account), and "App info".
 
 | File | |
 |---|---|
@@ -26,6 +26,7 @@ achievements, signing out and deleting the account), and "App info".
 | `RootView.swift` | the first screen by state, and the tabs |
 | `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, Achievements, My posts, App info, Friends, Sign out, Delete account; and the member's own posts |
 | `FriendsView.swift`, `PersonView.swift` | Friends: the podium and the list, a friend's menu (remove, block, report); and a person's page |
+| `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
 | `AchievementsView.swift` | Achievements: the points, the level and its bar, three tiles, the badges, how points are earned |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
@@ -90,8 +91,9 @@ defined, one iOS version, nothing that signs.
   took the one walk there was past its limit with every step passing
   (#150, 2026-11-27), and the invite with the terms not accepted took
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
-  (`testInviteBeforeTermsIn…`). The step holds thirteen tests at their
-  longest, eleven now; past that its limit is raised in
+  (`testInviteBeforeTermsIn…`), and so is Blocked people
+  (`testBlockedIn…`, #172). The step holds thirteen tests at their
+  longest, thirteen now; past that its limit is raised in
   `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
   the upload builds and archives only.
@@ -500,6 +502,34 @@ defined, one iOS version, nothing that signs.
   remove cancelled", "block: sent", "report: sent (user)", "person:
   opened", "person: gone", never a name, a username or an id. Friends
   are the privacy manifest's Contacts.
+- **Blocked people** (`BlockedView.swift`; the web app's `Blocked` in
+  `web/social/friends.js`, and its `block.listTitle`, `listLead`,
+  `unblock`, `lifted`, `none` and `failed`, held word for word by a
+  Linux test). A "Blocked people" row in Profile, under Friends, opens a
+  system `List`, which reads `GET /blocks` each time it opens: the lead
+  sentence, then a row per person in the server's order (newest first),
+  their face or initial, name and `@username`, and Unblock. **A row is
+  not a link**: while the block stands the server answers `gone` for
+  them. Unblock sends `DELETE /blocks/{userId}` (no terms: the API needs
+  none); once the server has it the row goes and the page says "{name}
+  is unblocked", and `People` tells the rest of the app (`.unblocked`):
+  every list of posts on screen and the friends page read again, and a
+  list out of sight reads again when it next shows (`People.unblocks`,
+  `FeedModel.catchUpUnblocks`), as the web app drops them from
+  `keptApart`. They are not friends again, and nothing says they are.
+  An unblock that fails says why ("Something went wrong: …") and the row
+  stays. "You have not blocked anyone." when nobody is; "The list could
+  not be loaded." with Try again; loading. A person with no id, or with
+  neither a name nor a username, is skipped (`Read.blocks`). The
+  stand-in keeps whom the member blocked, newest first, and records
+  "list blocks" and "unblock u-b"; the walk, a launch and a test pair of
+  their own (`testBlockedIn…`), blocks Second Tester from their page
+  (opened from their post in the feed), finds them in the list, unblocks
+  them and finds their post in the feed again. The trail says "blocked:
+  opened", "blocked: 1 listed", "blocked: not loaded (503)", "block:
+  lifted", "block: lift failed (503)", "api: blocks 200 in … ms" and
+  "api: unblock 200 in … ms", never a name or an id. Whom a person
+  blocked was declared with Friends: the privacy manifest gains nothing.
 - **The invite** (`InviteView.swift`; the web app's `InviteSheet`,
   `inviteLink` and `codeIn` in `web/social/friends.js`, and its
   `friends.invite*`, `copy`, `share*`, `haveLink`, `pasteHere`, `add`,
@@ -579,8 +609,7 @@ In the feed: the area, and a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
 while the app is closed. On a cat's page: the map, and "Feed a cat".
-In Profile: taking the profile photo with the camera, "Blocked people" with
-Unblock, "My proposals", and the language, theme and notification
+In Profile: taking the profile photo with the camera, "My proposals", and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is
 its own issue, in the plan's order.

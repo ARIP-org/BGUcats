@@ -92,9 +92,15 @@ struct FriendsView: View {
             Task { await model.load(now) }
         }
         // Removed or blocked from their page: they leave this list too.
+        // Unblocked: the list is read again (they are not friends again,
+        // but the server says so, not the phone).
         .onReceive(NotificationCenter.default.publisher(for: People.changed)) { note in
             if let change = People.read(note) {
-                model.drop(change.userId)
+                if change.kind == .unblocked {
+                    Task { await model.load(period) }
+                } else {
+                    model.drop(change.userId)
+                }
             }
         }
         .refreshable {
@@ -397,17 +403,26 @@ final class FriendsModel: ObservableObject {
     }
 }
 
-/// A friend removed or someone blocked, said to every screen that shows
-/// them: the friends page drops them, and a block takes their posts off
-/// the lists of posts on screen.
+/// A friend removed, someone blocked or unblocked, said to every screen
+/// that shows them: the friends page drops them (or, after an unblock,
+/// reads again), a block takes their posts off the lists of posts on
+/// screen, and an unblock has those lists read again.
 enum People {
     static let changed = Notification.Name("bgucats.people.changed")
 
     enum Kind: String {
-        case unfriended, blocked
+        case unfriended, blocked, unblocked
     }
 
+    /// How many unblocks this launch: a list out of sight, which may not
+    /// hear the notification, reads again when it shows if this moved
+    /// (`FeedModel.catchUpUnblocks`).
+    private(set) static var unblocks = 0
+
     static func post(_ userId: String, _ kind: Kind) {
+        if kind == .unblocked {
+            unblocks += 1
+        }
         NotificationCenter.default.post(name: changed, object: nil, userInfo: ["userId": userId, "kind": kind.rawValue])
     }
 
