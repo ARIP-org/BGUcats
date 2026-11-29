@@ -5,10 +5,13 @@ import SwiftUI
 /// and what named it, its place and coat, the description, the numbers the
 /// server sent, "You met" when the member has, the name poll
 /// (`NamePoll.swift`), and below them the cat's posts (`GET /cats/{catId}/posts`) on the feed's own card, like and menu
-/// and all. What the server leaves out is left out here.
+/// and all, and an author opens their page. What the server leaves out is left out here.
 struct CatView: View {
     let world: World
+    let session: Session
     let catId: String
+    /// The person whose page is open, from a post's author.
+    @State private var author: Person?
     @State private var phase: Phase = .loading
     @StateObject private var posts: FeedModel
     @StateObject private var poll: PollModel
@@ -21,6 +24,7 @@ struct CatView: View {
 
     init(world: World, session: Session, catId: String) {
         self.world = world
+        self.session = session
         self.catId = catId
         _posts = StateObject(wrappedValue: FeedModel(world: world, session: session, source: .cat(catId)))
         _poll = StateObject(wrappedValue: PollModel(world: world, session: session, catId: catId))
@@ -31,6 +35,9 @@ struct CatView: View {
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
             .postActions(posts, world: world)
+            .navigationDestination(item: $author) { person in
+                PersonView(world: world, session: session, person: person)
+            }
             .task {
                 if case .loading = phase {
                     world.trail.mark("cats: opened a cat")
@@ -119,7 +126,10 @@ struct CatView: View {
                 }
                 LazyVStack(spacing: 28) {
                     ForEach(posts.posts) { post in
-                        PostCard(post: post, world: world, model: posts)
+                        PostCard(post: post, world: world, model: posts) { person in
+                            world.trail.mark("cat: opened an author")
+                            author = person
+                        }
                     }
                     if posts.hasMore {
                         ProgressView()
