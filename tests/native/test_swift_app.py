@@ -1609,6 +1609,60 @@ def test_my_posts_says_each_state_and_deletes_as_the_feed_does():
     assert made_up.count("mine: true") == 1 and 'state: "pending"' in made_up
 
 
+def test_a_posts_card_shows_the_area_it_knows_and_nothing_for_any_other():
+    # Issue 174: the web card's `post-place` (web/social/feed.js), a pin and
+    # the region's English name from web/regions.json, after the time.
+    code = sources()
+    models = code["Models.swift"]
+    post = models.split("struct Post: Equatable, Identifiable {")[1].split("\n}\n")[0]
+    # The card's `region`, read as the API sends it (src/app/handler.py).
+    assert "region: text(json[\"region\"])" in models
+    assert '"region": p.get("regionId")' in (REPO / "src" / "app" / "handler.py").read_text()
+    # A name only for a place the app's copy of web/regions.json has: an
+    # id it does not know (and "elsewhere", which is no area) is nil.
+    assert "region.flatMap { id in Campus.places.first { $0.id == id }?.name }" in post
+    assert "Campus.elsewhere" not in post
+    feed = code["FeedView.swift"]
+    card = feed.split("struct PostCard: View {")[1]
+    when = card.split("private var when: some View {")[1].split("\n    }\n")[0]
+    # Nothing at all without a name: no gap, no raw id.
+    assert "if let area = post.area {" in when
+    assert "post.region" not in card
+    assert 'Label(area, systemImage: "mappin.and.ellipse")' in when
+    # Text, not a button: there is no map in this app yet.
+    assert "Button" not in when and "onTapGesture" not in when
+    # The time and the place, one element, one phrase.
+    assert ".accessibilityElement(children: .ignore)" in when
+    assert ".accessibilityLabel(Self.spoken(under: under, area: post.area))" in when
+    assert '.accessibilityIdentifier("post.when.\\(post.id)")' in when
+    spoken = card.split("static func spoken(under: String, area: String?) -> String {")[1].split("\n    }\n")[0]
+    assert "guard let area else { return under }" in spoken
+    assert 'return under.isEmpty ? "At \\(area)" : "\\(under), at \\(area)"' in spoken
+    # The stand-in: a post with an area, one without, one with an id that
+    # is not a campus place, all on Home.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    made_up = stand_in.split("private var madeUp: [Post]")[1].split("\n    }\n")[0]
+    regions = re.findall(r'region: "([^"]+)"', made_up)
+    known = {r["id"] for r in json.loads((REPO / "web" / "regions.json").read_text())["regions"]}
+    assert len(regions) == 2 and made_up.count("Post(") == 3
+    assert regions[0] in known and regions[1] not in known
+    # The walk holds all three on Home, and the area out of the trail.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    assert '", at Aranne Library"' in tests
+    assert 'find(app, "post.when.p2")' in tests and 'find(app, "post.when.p3")' in tests
+    assert '"Aranne Library", "old-quad"]' in tests
+    # The README no longer lists it as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "the area" not in missing
+
+
+def test_the_trail_gains_no_place_from_a_posts_card():
+    # The card shows a place the server sent; the trail says nothing of it.
+    feed = sources()["FeedView.swift"]
+    for mark in re.findall(r"trail\.mark\((.*)\)", feed):
+        assert "area" not in mark and "region" not in mark, mark
+
+
 def test_the_profile_is_built_on_the_systems_own_controls():
     profile = sources()["ProfileView.swift"]
     for control in ("List {", "TextField(ProfileWords.namePlaceholder", "TextField(ProfileWords.username", ".alert(ProfileWords.deleteTitle", "NavigationLink {"):
@@ -2627,8 +2681,10 @@ def test_a_posts_author_opens_their_page_except_where_it_is_open():
     assert "if let openAuthor {" in author and author.count("openAuthor(post.author)") == 2
     assert '.accessibilityIdentifier("author.\\(post.id)")' in author
     assert '.accessibilityIdentifier("author.name.\\(post.id)")' in author
-    # "@name · when" is text outside the buttons: a test reads "Just now".
-    assert author.rindex("Text(under)") > author.rindex("} else {")
+    # "@name · when" (and the area, issue 174) is text outside the
+    # buttons: a test reads "Just now".
+    assert author.rindex("\n                when\n") > author.rindex("} else {")
+    assert "Text(under)" in card.split("private var when: some View {")[1].split("\n    }\n")[0]
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     assert words["post.openAuthor"] == "Open {name}'s page"
     assert '.accessibilityLabel("Open \\(post.author.shownName)\'s page")' in author
