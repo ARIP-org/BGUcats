@@ -41,7 +41,10 @@ struct FeedView: View {
             Task { await model.catchUp(sent) }
         }
         .onAppear {
-            Task { await model.catchUp(outbox.postsSent) }
+            Task {
+                await model.catchUp(outbox.postsSent)
+                await model.catchUpUnblocks()
+            }
         }
     }
 
@@ -134,6 +137,11 @@ struct PostActions: ViewModifier {
                 if let change = People.read(note), change.kind == .blocked {
                     model.keepApart(change.userId)
                 }
+                // Someone unblocked, from Blocked people: the list is read
+                // again, and the server puts their posts back.
+                if let change = People.read(note), change.kind == .unblocked {
+                    Task { await model.catchUpUnblocks() }
+                }
             }
     }
 
@@ -203,6 +211,8 @@ final class FeedModel: ObservableObject {
     private var reading = false
     /// The outbox's count of posts sent when the feed was last caught up.
     private var postsRead = 0
+    /// `People.unblocks` when this list was last read.
+    private var unblocksRead = People.unblocks
 
     init(world: World, session: Session, source: Source = .feed) {
         self.world = world
@@ -272,6 +282,8 @@ final class FeedModel: ObservableObject {
         guard !reading else { return }
         reading = true
         defer { reading = false }
+        // A read from here on has every unblock so far in it.
+        unblocksRead = People.unblocks
         do {
             let page = try await read(nil)
             cards = page.cards
@@ -299,6 +311,13 @@ final class FeedModel: ObservableObject {
         // change or the next look at Home catches up.
         guard postsSent != postsRead, !reading else { return }
         postsRead = postsSent
+        await refresh()
+    }
+
+    /// Reads the list again if someone was unblocked since it was last
+    /// read: their posts are back on the server's side.
+    func catchUpUnblocks() async {
+        guard People.unblocks != unblocksRead, opened, !reading else { return }
         await refresh()
     }
 
