@@ -114,6 +114,12 @@ protocol Backend {
     /// `PUT /blocks/{userId}`: the block, and the end of the friendship.
     /// Twice is once.
     func block(userId: String) async throws
+    /// `GET /blocks`: the people the member blocked, newest first (never
+    /// who blocked the member).
+    func blocks() async throws -> [Person]
+    /// `DELETE /blocks/{userId}`: the block goes. They are not friends
+    /// again: that takes a new invite.
+    func unblock(userId: String) async throws
     /// `POST /invites/{code}/accept`: the member and the code's owner are
     /// friends; the owner as a person. The same answer when they were
     /// already. `gone` for a code nobody has (or a block between them),
@@ -344,6 +350,14 @@ final class LiveBackend: Backend {
 
     func block(userId: String) async throws {
         _ = try await call("PUT", "/blocks/\(Auth.encode(userId))", as: "block")
+    }
+
+    func blocks() async throws -> [Person] {
+        Read.blocks(try await call("GET", "/blocks", as: "blocks"))
+    }
+
+    func unblock(userId: String) async throws {
+        _ = try await call("DELETE", "/blocks/\(Auth.encode(userId))", as: "unblock")
     }
 
     func acceptInvite(code: String) async throws -> Person {
@@ -736,9 +750,10 @@ final class StandInBackend: Backend {
     private var avatars: [String: Int] = [:]
     private var avatarBytes: [Int: Data] = [:]
     /// The member's friends as removing and blocking left them, and whom
-    /// they blocked.
+    /// they blocked (and in what order, newest first, for `blocks`).
     private var friendIds: Set<String> = Set(StandInBackend.madeUpFriends.map(\.person.userId))
     private var blocked: Set<String> = []
+    private var blockedOrder: [String] = []
 
     init(
         start: Date,
@@ -907,7 +922,32 @@ final class StandInBackend: Backend {
         lock.withLock {
             kept.append("block \(userId)")
             blocked.insert(userId)
+            blockedOrder.removeAll { $0 == userId }
+            blockedOrder.insert(userId, at: 0)
             _ = friendIds.remove(userId)
+        }
+    }
+
+    /// Recorded as "list blocks": the people blocked, newest first, as
+    /// `_get_blocks`.
+    func blocks() async throws -> [Person] {
+        try await reach()
+        return lock.withLock { () -> [Person] in
+            kept.append("list blocks")
+            return blockedOrder.compactMap { id in
+                StandInBackend.everyone.first { $0.person.userId == id }?.person
+            }
+        }
+    }
+
+    /// Recorded as "unblock u-b". Both sides of the block go, and nothing
+    /// else: they are not friends again, as on the server.
+    func unblock(userId: String) async throws {
+        try await reach()
+        lock.withLock {
+            kept.append("unblock \(userId)")
+            _ = blocked.remove(userId)
+            blockedOrder.removeAll { $0 == userId }
         }
     }
 
