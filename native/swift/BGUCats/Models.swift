@@ -138,6 +138,16 @@ struct Post: Equatable, Identifiable {
     /// Its author alone is told: it names a new cat an admin has not
     /// confirmed yet (the proposal is still open), so nobody else sees it.
     var heldForNewCat: Bool = false
+    /// The campus area it was met in, a place's id (`region` on the card;
+    /// the server sends it to the author and their friends alone).
+    var region: String? = nil
+
+    /// The area's name in the web app's words (web/regions.json), if it is
+    /// a campus place this app knows; nil otherwise, and the card shows
+    /// nothing, never the raw id.
+    var area: String? {
+        region.flatMap { id in Campus.places.first { $0.id == id }?.name }
+    }
 
     /// Its state in the web app's words (`post.state.*`,
     /// `post.waitingNewCat`), when it is not simply public; nil when it is.
@@ -500,7 +510,8 @@ enum Read {
             createdAt: date(json["createdAt"]),
             mine: (json["mine"] as? Bool) ?? false,
             state: text(json["state"]),
-            heldForNewCat: text((json["proposal"] as? [String: Any])?["status"]) == "open"
+            heldForNewCat: text((json["proposal"] as? [String: Any])?["status"]) == "open",
+            region: text(json["region"])
         )
     }
 
