@@ -31,6 +31,8 @@ version it read. E0 read `1794482957-a6b5`.
 | `06-moderation.md` | the moderation layer on Decision 1 | milestones C1–C4 |
 | `07-rerank.md` | the re-ranking layer on Decision 1 | milestones R0–R3 |
 | `08-milestones.md` | the work, in order, one pull request each | choosing what to do next |
+| `09-cases.md` | a proposal (2026-11-29): cases for a cat that is hurt or sick | after the owner answers CA1–CA11 |
+| `10-lost.md` | a proposal (2026-11-29): lost animals | after the owner answers LA1–LA9 |
 
 ## The plan in thirteen lines
 
