@@ -273,11 +273,21 @@ final class ScreensUITests: XCTestCase {
         // one, after App info: a search leaves the keyboard over the tabs.
         app.tabBars.buttons["Profile"].tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "The tab Profile did not open.")
+        // The Achievements row, with the web card's numbers once read.
+        let achievementsRow = app.buttons["row.achievements"].firstMatch
+        XCTAssertTrue(achievementsRow.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
+        let summed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@ OR label CONTAINS %@", "120 points · 2 badges", "120 points · 2 badges"),
+            object: achievementsRow
+        )
+        XCTAssertEqual(XCTWaiter().wait(for: [summed], timeout: patience), .completed, "The Achievements row does not say \"120 points · 2 badges\". \(onScreen(app))")
         keep(app, "profile-\(look)")
 
         // Profile says who is signed in.
         XCTAssertTrue(app.staticTexts["Test Member"].exists || app.descendants(matching: .any)["profile.me"].firstMatch.exists, "Profile does not say who is signed in.")
         XCTAssertTrue(app.descendants(matching: .any)["profile.sign-out"].firstMatch.exists, "Profile has no way to sign out.")
+
+        achievements(app, look: look)
 
         // Profile, then "App info".
         let row = app.descendants(matching: .any)["row.app-info"].firstMatch
@@ -293,6 +303,8 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(shown.contains("feed: 3 posts"), "App info did not keep that the feed was read.")
         XCTAssertTrue(shown.contains("post: deleted"), "App info did not keep that a post was deleted.")
         XCTAssertTrue(shown.contains("report: sent (spam)"), "App info did not keep that a report was sent.")
+        XCTAssertTrue(shown.contains("achievements: opened"), "App info did not keep that Achievements opened.")
+        XCTAssertTrue(shown.contains("achievements: shown"), "App info did not keep that Achievements were read.")
         XCTAssertFalse(shown.contains("p2") || shown.contains("p3"), "App info names a post.")
         keep(app, "app-info-\(look)")
 
@@ -301,6 +313,90 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copied"].waitForExistence(timeout: patience), "Copying did not say it copied.")
 
         cats(app, look: look)
+        app.terminate()
+        achievementsFailed(look: look)
+    }
+
+    /// Achievements, from Profile's row: the made-up member part-way
+    /// through level 2, two badges earned and four locked, the badge and
+    /// the rule this app does not know left out; a tap on a locked badge
+    /// and on an earned one says how each is earned. Back to Profile.
+    private func achievements(_ app: XCUIApplication, look: String) {
+        let row = app.buttons["row.achievements"].firstMatch
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Achievements"].waitForExistence(timeout: patience), "Achievements did not open. \(onScreen(app))")
+        let points = find(app, "achievements.points")
+        XCTAssertTrue(points.waitForExistence(timeout: patience), "Achievements did not show the points. \(onScreen(app))")
+        XCTAssertEqual(points.label, "120 social points")
+        expect(app, "achievements.level", "Level 2 · Cat Spotter")
+        expect(app, "achievements.next", "80 to Level 3")
+        XCTAssertTrue(find(app, "achievements.progress").exists, "Achievements has no bar to the next level. \(onScreen(app))")
+        // Encounters on the second tile: the stand-in sends no cats fed.
+        XCTAssertEqual(find(app, "achievements.tile.catsMet").label, "7 Cats met")
+        XCTAssertEqual(find(app, "achievements.tile.encounters").label, "12 Encounters")
+        XCTAssertFalse(find(app, "achievements.tile.catsFed").exists, "A cats-fed tile with no cats fed sent. \(onScreen(app))")
+        XCTAssertEqual(find(app, "achievements.tile.posts").label, "24 Posts")
+        expect(app, "achievements.badges-of", "2 of 6")
+        let earned = app.buttons["badge.first-meow"].firstMatch
+        XCTAssertTrue(earned.waitForExistence(timeout: patience), "Achievements has no First Meow. \(onScreen(app))")
+        XCTAssertEqual(earned.value as? String, "earned")
+        let locked = app.buttons["badge.explorer"].firstMatch
+        XCTAssertEqual(locked.value as? String, "locked")
+        XCTAssertFalse(find(app, "badge.critic").exists, "A badge this app does not know is shown. \(onScreen(app))")
+        XCTAssertFalse(find(app, "badge.snack-giver").exists, "A badge the server did not send is shown. \(onScreen(app))")
+        keep(app, "achievements-\(look)")
+
+        // A tap on a locked badge, then on an earned one: how each is
+        // earned, in the web app's words, under the badges.
+        locked.tap()
+        let how = find(app, "achievements.how")
+        reveal(how, in: app)
+        expect(app, "achievements.how", "Not yet. Meet cats in every part of campus.")
+        keep(app, "achievements-badge-\(look)")
+        reveal(earned, in: app)
+        earned.tap()
+        expect(app, "achievements.how", "Earned. Save your first encounter with a cat.")
+
+        // How points are earned: the one rule it knows, not the other.
+        let rule = find(app, "rule.post")
+        reveal(rule, in: app)
+        XCTAssertTrue(rule.label.contains("Meet & post a cat") && rule.label.contains("+5"), "The rule is not in the web app's words: \(rule.label)")
+        XCTAssertFalse(find(app, "rule.grade").exists, "A rule this app does not know is shown. \(onScreen(app))")
+
+        app.navigationBars["Achievements"].buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+    }
+
+    /// A launch of its own, where `GET /achievements` always fails: the
+    /// row has no numbers and still opens the page, which says it could
+    /// not load them, with Try again; Try again reads once more.
+    private func achievementsFailed(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        let row = app.buttons["row.achievements"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
+        row.tap()
+        let retry = app.buttons["achievements.retry"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: patience), "Achievements that failed offer no Try again. \(onScreen(app))")
+        XCTAssertTrue(app.staticTexts["Your achievements could not be loaded."].exists, "The failure is not in the web app's words. \(onScreen(app))")
+        XCTAssertFalse(find(app, "achievements.points").exists, "Achievements that failed show points. \(onScreen(app))")
+        keep(app, "achievements-failed-\(look)")
+        retry.tap()
+        XCTAssertTrue(retry.waitForExistence(timeout: patience), "Try again did not come back after a second failure. \(onScreen(app))")
+
+        // The row's call, the page's and Try again's: three at least.
+        let shown = appInfo(app)
+        let asked = served(shown).filter { $0.hasPrefix("achievements") }
+        XCTAssertGreaterThanOrEqual(asked.count, 3, "Try again did not read again: \(asked)")
+        XCTAssertEqual(Set(asked), ["achievements 503"], "Not only failed calls: \(asked)")
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["achievements: opened", "achievements: not loaded (503)"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
         app.terminate()
     }
 
