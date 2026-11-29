@@ -2050,6 +2050,124 @@ def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
     assert re.findall(r'displayName: "(\w+ Tester)"', friends) == ["First Tester", "Second Tester", "Third Tester", "Fourth Tester"]
 
 
+# ------------------------------------------------------- blocked people
+
+
+def test_blocked_people_use_the_web_apps_words():
+    # Issue 172: the six sentences of the web app's `Blocked`, word for word.
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    blocked = sources()["BlockedView.swift"]
+    for name, key in (
+        ("listTitle", "block.listTitle"),
+        ("listLead", "block.listLead"),
+        ("unblock", "block.unblock"),
+        ("lifted", "block.lifted"),
+        ("none", "block.none"),
+        ("failed", "block.failed"),
+    ):
+        assert f'static let {name} = "{words[key]}"' in blocked, name
+    web = (REPO / "web" / "social" / "friends.js").read_text().split("export function Blocked()")[1]
+    for key in ("block.listTitle", "block.listLead", "block.unblock", "block.lifted", "block.none", "block.failed"):
+        assert f't("{key}"' in web, key
+    # "{name} is unblocked", with the name a screen shows.
+    assert 'FriendsWords.fill(BlockedWords.lifted, ["name": person.shownName])' in blocked
+
+
+def test_blocked_people_go_by_the_routes_of_the_api():
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'Read.blocks(try await call("GET", "/blocks", as: "blocks"))' in live
+    assert 'call("DELETE", "/blocks/\\(Auth.encode(userId))", as: "unblock")' in live
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '("GET", r"^/api/v1/blocks$", _get_blocks, "user")' in handler
+    assert '("DELETE", rf"^/api/v1/blocks/(?P<user_id>{ID})$", _unblock, "user")' in handler
+    # Neither needs the terms, and the page asks none.
+    for name in ("def _get_blocks(", "def _unblock("):
+        assert "require_terms" not in handler.split(name)[1].split("\ndef ")[0], name
+    assert "termsFirst" not in sources()["BlockedView.swift"]
+    api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "`DELETE /blocks/{userId}`, `GET /blocks`" in api
+    # The answer is `{people: [...]}`, each as `_person_brief` writes them.
+    blocks = handler.split("def _get_blocks(")[1].split("\ndef ")[0]
+    assert '"people": [' in blocks and "_person_brief(" in blocks
+
+
+def test_a_blocked_person_is_read_field_by_field_and_skipped_when_there_is_nobody():
+    models = sources()["Models.swift"]
+    read = models.split("static func blocks(_ json: [String: Any]) -> [Person] {")[1].split("\n    }\n")[0]
+    assert 'json["people"] as? [[String: Any]] ?? []' in read
+    # No id: skipped. No name and no username: skipped. Never a crash.
+    assert 'guard text(row["userId"]) != nil else { return nil }' in read
+    assert "shown.shownName.isEmpty ? nil : shown" in read
+    assert "!" not in read.replace("!=", "")
+
+
+def test_an_unblock_takes_the_row_off_once_the_server_has_it_and_the_app_hears():
+    code = sources()
+    blocked = code["BlockedView.swift"]
+    lift = blocked.split("func lift(_ person: Person) async {")[1].split("\n    }\n")[0]
+    done, failed = lift.split("} catch {")
+    # The row goes after the call, never before, so a failure leaves it.
+    assert done.index("try await world.backend.unblock(userId: person.userId)") < done.index("people.removeAll")
+    assert "people" not in failed and "FriendsWords.failure(" in failed
+    assert "People.post(person.userId, .unblocked)" in done
+    # Read each time the page opens, and a list that cannot be read says so
+    # with a way to try again.
+    assert ".task {\n            world.trail.mark(\"blocked: opened\")\n            await model.load()" in blocked
+    assert 'Text(BlockedWords.failed)' in blocked and '"blocked.retry"' in blocked
+    # A row is not a link: their page answers `gone` while the block stands.
+    assert "NavigationLink" not in blocked and "PersonView" not in blocked
+    # The feed and the friends page read again: the feed when it hears, or
+    # when it shows next if it was out of sight.
+    feed, friends = code["FeedView.swift"], code["FriendsView.swift"]
+    assert "change.kind == .unblocked" in feed and "await model.catchUpUnblocks()" in feed
+    assert "guard People.unblocks != unblocksRead, opened, !reading else { return }" in feed
+    assert "if change.kind == .unblocked {\n                    Task { await model.load(period) }" in friends
+    assert "case unfriended, blocked, unblocked" in friends
+    # The stand-in plays both, newest first, and the unblock ends nothing
+    # else: they are not friends again.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    assert 'kept.append("list blocks")' in stand_in and 'kept.append("unblock \\(userId)")' in stand_in
+    unblock = stand_in.split("func unblock(userId: String) async throws {")[1].split("\n    }\n")[0]
+    assert "friendIds" not in unblock
+    assert "blockedOrder.insert(userId, at: 0)" in stand_in
+    # Profile has the row, with the friends.
+    profile = code["ProfileView.swift"]
+    assert "BlockedView(world: world)" in profile and '.accessibilityIdentifier("row.blocked")' in profile
+    assert profile.index('"row.friends"') < profile.index('"row.blocked"')
+
+
+def test_the_trail_marks_blocked_people_and_never_a_name_or_an_id():
+    blocked = sources()["BlockedView.swift"]
+    marks = re.findall(r"trail\.mark\((.*)\)", blocked)
+    for line in ('"blocked: opened"', '"blocked: \\(answer.count) listed"', '"block: lifted"'):
+        assert line in marks, line
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken in ("answer.count", "(error as? ApiError"), mark
+    # The calls are named by their kind ("api: blocks 200 in … ms").
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'as: "blocks")' in live and 'as: "unblock")' in live
+
+
+def test_the_blocked_walk_is_a_launch_of_its_own_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    assert 'func testBlockedInLight() {\n        blocked(look: "light")' in tests
+    assert 'func testBlockedInDark() {\n        blocked(look: "dark")' in tests
+    walk = tests.split("private func blocked(look: String) {")[1].split("\n    private func ")[0]
+    assert 'app.launchArguments = ["-uiTesting", "-look", look]' in walk
+    for name in ("blocked", "blocked-lifted", "blocked-none"):
+        assert f'keep(app, "{name}-\\(look)")' in walk, name
+    # Blocked from their page, found in the list, unblocked, and their
+    # post back in the feed; each call once, the list at each opening.
+    order = ['find(app, "author.p3")', 'answer(blocking, "Block")', 'find(app, "blocked.u-b")', "unblock.tap()", 'let back = find(app, "like.p3")']
+    assert [walk.index(step) for step in order] == sorted(walk.index(step) for step in order)
+    assert 'XCTAssertTrue(gone(post)' in walk
+    for record in ('["block u-b"]', '["unblock u-b"]', '$0 == "list blocks" }.count, 2'):
+        assert record in walk, record
+    for line in ('"blocked: opened"', '"block: lifted"'):
+        assert line in walk, line
+
+
 # ------------------------------------------------------------ the invite
 
 
