@@ -2466,7 +2466,11 @@ def test_a_posts_author_opens_their_page_except_where_it_is_open():
 def test_the_walk_keeps_the_vote_card_and_the_authors_page_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     walk = tests.split("private func walk(")[1].split("    /// Friends' votes on Shachor's name")[0]
-    assert walk.index("feedVotes(app, look: look)") < walk.index("feedAuthor(app, look: look)")
+    # The author first, while the feed is at its top, then the like, then
+    # the vote card: scrolled back up to, the first post's author stopped
+    # under the navigation bar and the tap landed on the bar (the light
+    # walk, 2026-11-29). What is tapped after comes up from below.
+    assert walk.index("feedAuthor(app, look: look)") < walk.index("first.tap()") < walk.index("feedVotes(app, look: look)")
     for name in ("home", "home-voted", "person-from-feed"):
         assert f'keep(app, "{name}-\\(look)")' in tests, name
     votes = tests.split("private func feedVotes(")[1].split("private func feedAuthor(")[0]
