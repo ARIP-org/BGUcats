@@ -313,6 +313,15 @@ an hour that a sentence would have saved.
   is the old value until then.
 - **A macOS runner's minute counts as about ten.** iOS builds are for
   release candidates, not for every merge.
+- **A gate that runs again before a release fails the release for
+  what the change already passed.** The TestFlight build ran the whole
+  Mac walk before uploading. By 2026-11-29 the walk was nine tests and
+  fifty minutes, and on a slow Mac the Friends test, which had grown a
+  second launch the night before, went past its eight minutes with every
+  step passing: an hour, and no build. Every change had walked every
+  screen on its own pull request, and the reviewer passes none whose
+  walk failed. The upload now builds and archives only, which is what an
+  upload needs to be sure of, and the Friends test is two.
 - **A verdict given while a check still runs is never taken back.** The
   reviewer started when CI ended and waited up to twenty-five minutes for
   the commit's other checks. The Mac's walk had grown to nine tests and
