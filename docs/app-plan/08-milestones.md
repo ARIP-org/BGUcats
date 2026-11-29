@@ -1270,6 +1270,26 @@ What landed before the list below is in the roadmap.
   `friends-after-invite`); the share sheet itself is the system's and is
   only found, not opened: not tried on a phone yet. A link that opens
   the app by itself waits for N4.
+- **Achievements** (#165, built 2026-11-29): an "Achievements" row in
+  Profile, under the counters, with the web card's "120 points · 2
+  badges" once `GET /achievements` has answered, shown only while `GET
+  /me`'s `achievements` flag is on; it opens the page with or without
+  its numbers. `AchievementsView.swift` does what the web app's
+  `AchievementsSheet` does with the system's own controls, reading
+  `GET /achievements` each time it opens: the points, "Level {n} ·
+  {name}" with the six `level.*` names, a `ProgressView` to the next
+  level with "{count} to Level {n}" or "The top level", three tiles
+  (cats met; cats fed when the server sends them, else encounters;
+  posts), every badge in the server's order earned or locked with
+  "{earned} of {count}" (a tap says "Earned. …" or "Not yet. …" under
+  them), and how points are earned. A badge or rule whose id the app
+  does not know is left out; a field left out reads as nothing. A Linux
+  test holds the level names, badge ids and rule ids to
+  `web/i18n/en.json` and `web/achievements.json`. No new test: the
+  steps are in the every-screen walk, with a launch of its own under
+  `-achievementsFail` for the failure. Pictured in a simulator only
+  (`profile`, `achievements`, `achievements-badge`,
+  `achievements-failed`): not tried on a phone yet.
 
 ---
 
