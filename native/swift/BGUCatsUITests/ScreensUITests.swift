@@ -211,6 +211,11 @@ final class ScreensUITests: XCTestCase {
         let first = app.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["By the library steps again, asleep in the sun."].exists, "The first post's words are not on screen. \(onScreen(app))")
+        // The area it was met in, after the time, read with it as one
+        // phrase: the first post has one (`library`).
+        let met = find(app, "post.when.p1")
+        XCTAssertTrue(met.label.hasPrefix("@first.tester · "), "The first post's line does not start with its author. \(met.label)")
+        XCTAssertTrue(met.label.hasSuffix(", at Aranne Library"), "The first post does not say where it was met. \(met.label)")
         // The author first, while the feed is at its top: scrolled back
         // up to it, the first post's author stops under the navigation
         // bar, and a tap there lands on the bar (the light walk,
@@ -248,6 +253,12 @@ final class ScreensUITests: XCTestCase {
         reveal(app.descendants(matching: .any)["menu.p1"].firstMatch, in: app)
         let other = app.descendants(matching: .any)["menu.p3"].firstMatch
         reveal(other, in: app)
+        // The third's area is an id this app does not know: no place, and
+        // never the id.
+        let unknown = find(app, "post.when.p3").label
+        XCTAssertTrue(unknown.hasPrefix("@second.tester · "), "The third post's line is not there. \(onScreen(app))")
+        XCTAssertFalse(unknown.contains(", at ") || unknown.contains("old-quad"), "A post with an unknown area shows one. \(unknown)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "old-quad")).firstMatch.exists, "An area's raw id is on screen. \(onScreen(app))")
         XCTAssertFalse(app.descendants(matching: .any)["like.p2"].firstMatch.exists, "The deleted post came back. \(onScreen(app))")
 
         // On anyone else's: Report, a sheet with the six reasons, and thanks.
@@ -323,7 +334,7 @@ final class ScreensUITests: XCTestCase {
         for line in ["feed: 3 posts, 1 vote card", "poll: voted", "feed: voted", "poll: vote taken back", "feed: vote taken back", "feed: opened an author", "person: opened"] {
             XCTAssertTrue(homeTrail.contains(line), "App info did not keep \"\(line)\".")
         }
-        for word in ["Laila", "laila", "Kafe", "Shachor", "First Tester"] {
+        for word in ["Laila", "laila", "Kafe", "Shachor", "First Tester", "Aranne Library", "old-quad"] {
             XCTAssertFalse(homeTrail.contains(word), "The trail holds \"\(word)\".")
         }
         keep(app, "app-info-\(look)")
@@ -356,6 +367,8 @@ final class ScreensUITests: XCTestCase {
         // Between the posts: below the first, above the second.
         let second = find(app, "menu.p2")
         reveal(second, in: app)
+        // The member's own post has no area: its line is the time alone.
+        XCTAssertFalse(find(app, "post.when.p2").label.contains(", at "), "A post with no area shows one. \(find(app, "post.when.p2").label)")
         XCTAssertLessThan(find(app, "vote.foot.c2").frame.maxY, second.frame.minY, "The vote card is not above the second post. \(onScreen(app))")
         reveal(laila, in: app)
         keep(app, "home-\(look)")
@@ -1354,9 +1367,11 @@ final class ScreensUITests: XCTestCase {
         let older = app.staticTexts["By the library steps again, asleep in the sun."].firstMatch
         XCTAssertTrue(!older.exists || mine.frame.minY < older.frame.minY, "The new post is not first. \(onScreen(app))")
         // Made a moment ago: "Just now", never "in 0s".
-        let fresh = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", " · Just now")).firstMatch
+        // The line under the name is one element (the time and the area,
+        // read together), not a static text.
+        let fresh = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", " · Just now")).firstMatch
         XCTAssertTrue(fresh.exists, "The new post does not say \"Just now\". \(onScreen(app))")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
         keep(app, "home-after-post-\(look)")
 
         // A second encounter, of a cat that isn't here: one photo, the
