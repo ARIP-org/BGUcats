@@ -118,7 +118,9 @@ defined, one iOS version, nothing that signs.
   the account was read (the first like is refused). On Scan a cat the camera
   and the gallery hand out drawn photos, the place is made up
   (`StandInPlaces`), and the stand-in plays the four upload routes;
-  `-uploadFailsOnce` makes the second photo's upload time out once,
+  `-uploadFailsOnce` makes the second photo's upload time out once
+  (the stand-in's retry waits twenty seconds, long enough for a slow
+  Mac to read the line that says so),
   `-offline` reaches nothing, `-postNotReadyOnce` answers the first
   post `not_ready`, and `-flowBroken` leaves a kept flow that reads as
   one and is not whole (the new-cat form with a coat the server does not
