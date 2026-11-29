@@ -1143,6 +1143,117 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Friends"].waitForExistence(timeout: patience), "Friends did not open. \(onScreen(app))")
     }
 
+    // A test pair of its own (#172): the friends walk is near its limit
+    // already on a slow Mac.
+    func testBlockedInLight() {
+        blocked(look: "light")
+    }
+
+    func testBlockedInDark() {
+        blocked(look: "dark")
+    }
+
+    /// Blocked people, a launch of its own: nobody blocked yet; Second
+    /// Tester blocked from their page, opened from their post in the feed,
+    /// and the post gone; in Blocked people, Unblock; and their post back
+    /// in the feed. Then what the made-up server was asked.
+    private func blocked(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "The app did not open on Home.")
+        XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
+        // Second Tester's post, the last: scrolled to, as a list does not
+        // make a card it has not drawn.
+        let post = find(app, "like.p3")
+        reveal(post, in: app)
+
+        // Nobody blocked yet: the web app's sentence.
+        openBlocked(app)
+        expect(app, "blocked.none", "You have not blocked anyone.")
+        expect(app, "blocked.lead", "People you blocked do not see your posts or your page, and you do not see theirs.")
+        keep(app, "blocked-none-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // Blocked from their page, opened from their post: the page goes
+        // and so does their post.
+        app.tabBars.buttons["Home"].tap()
+        let author = find(app, "author.p3")
+        reveal(author, in: app)
+        author.tap()
+        let menu = app.buttons["person.menu"].firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: patience), "Second Tester's page has no menu. \(onScreen(app))")
+        menu.tap()
+        let blockItem = item(app, "Block")
+        XCTAssertTrue(blockItem.waitForExistence(timeout: patience), "A person's menu has no Block. \(onScreen(app))")
+        blockItem.tap()
+        let blocking = app.alerts["Block Second Tester?"]
+        XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
+        answer(blocking, "Block")
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "A person blocked left their page up. \(onScreen(app))")
+        XCTAssertTrue(gone(post), "A person blocked still has their post in the feed. \(onScreen(app))")
+
+        // In Blocked people, with Unblock; the row is not a link.
+        openBlocked(app)
+        let row = find(app, "blocked.u-b")
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "The person blocked is not in Blocked people. \(onScreen(app))")
+        XCTAssertEqual(row.label, "Second Tester, @second.tester")
+        let unblock = app.buttons["unblock.u-b"].firstMatch
+        XCTAssertTrue(unblock.exists, "The row has no Unblock. \(onScreen(app))")
+        XCTAssertFalse(find(app, "blocked.none").exists, "A list with someone says nobody is blocked. \(onScreen(app))")
+        keep(app, "blocked-\(look)")
+
+        // Unblock: the row goes and the page says so; nothing says friends.
+        unblock.tap()
+        expect(app, "blocked.lifted", "Second Tester is unblocked")
+        XCTAssertTrue(gone(row), "A person unblocked is still in the list. \(onScreen(app))")
+        expect(app, "blocked.none", "You have not blocked anyone.")
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", "friends")).firstMatch.exists,
+                       "Unblocking says they are friends. \(onScreen(app))")
+        keep(app, "blocked-lifted-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+
+        // Their post is back in the feed.
+        app.tabBars.buttons["Home"].tap()
+        // The feed reads again; the post is the last card, so it is looked
+        // for downwards until the read has come, within the one patience.
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Home did not open. \(onScreen(app))")
+        let back = find(app, "like.p3")
+        let until = Date().addingTimeInterval(patience)
+        while !(back.exists && back.isHittable) && Date() < until {
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(back.exists && back.isHittable, "A person unblocked has no post in the feed again. \(onScreen(app))")
+
+        // What the made-up server was asked: the list each time the page
+        // opened, the block and the unblock once each.
+        let shown = appInfo(app)
+        let asked = served(shown)
+        XCTAssertEqual(asked.filter { $0 == "list blocks" }.count, 2, "Blocked people was not read each time it opened: \(asked)")
+        XCTAssertEqual(asked.filter { $0.hasPrefix("block ") }, ["block u-b"], "Not one PUT /blocks: \(asked)")
+        XCTAssertEqual(asked.filter { $0.hasPrefix("unblock") }, ["unblock u-b"], "Not one DELETE /blocks: \(asked)")
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["blocked: opened", "blocked: 0 listed", "blocked: 1 listed", "block: sent", "block: lifted"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Tester", "tester", "u-b"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// From Profile, the Blocked people row, below Friends.
+    private func openBlocked(_ app: XCUIApplication) {
+        app.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        let row = find(app, "row.blocked")
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no Blocked people row. \(onScreen(app))")
+        reveal(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Blocked people"].waitForExistence(timeout: patience), "Blocked people did not open. \(onScreen(app))")
+    }
+
     func testScanInLight() {
         scan(look: "light")
     }
