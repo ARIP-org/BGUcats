@@ -387,6 +387,7 @@ final class ScreensUITests: XCTestCase {
     private func feedAuthor(_ app: XCUIApplication, look: String) {
         let author = find(app, "author.p1")
         reveal(author, in: app)
+        belowBar(author, in: app)
         XCTAssertEqual(author.label, "Open First Tester's page")
         author.tap()
         let name = find(app, "person.name")
@@ -1506,6 +1507,22 @@ final class ScreensUITests: XCTestCase {
             app.swipeDown(velocity: .slow)
         }
         XCTAssertTrue(element.exists && element.isHittable, "\(element) cannot be reached. \(onScreen(app))")
+    }
+
+    /// Drags the feed down just far enough that the element is clear of
+    /// the navigation bar. Scrolled back up by `reveal`, the first post's
+    /// author can stop under the bar's glass and still be "hittable", and
+    /// the tap lands on the bar (the light walk, 2026-11-29). A slow drag
+    /// by what is needed, never a flick, so the feed does not refresh.
+    private func belowBar(_ element: XCUIElement, in app: XCUIApplication) {
+        let bar = app.navigationBars["Home"].firstMatch
+        for _ in 0..<3 {
+            let short = bar.frame.maxY + 12 - element.frame.minY
+            guard short > 0 else { return }
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: 0, dy: short)), withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
+        XCTAssertGreaterThan(element.frame.minY, bar.frame.maxY, "\(element) stays under the navigation bar. \(onScreen(app))")
     }
 
     /// What is on screen, in one line, for a failure's message: nobody
