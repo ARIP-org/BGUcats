@@ -15,7 +15,7 @@ import { createCapture } from "./capture.js";
 import { barList, columnChart, formatNumber, funnel, meter } from "./charts.js";
 import { isInstalled, isNative, showInstallPage } from "./install.js";
 import { createRecognition, scoreRow, summarize } from "./recognition.js";
-import { api, cachedGet as sharedCachedGet, forgetResponses, onSignedOut, patch, post } from "./lib/api.js";
+import { api, cachedGet as sharedCachedGet, forgetResponses, onSignedOut, patch, post, put } from "./lib/api.js";
 import {
   LOGIN_NOTE_KEY,
   ROLE_KEY,
@@ -1890,8 +1890,10 @@ const ROLE_HELP = {
 // Everyone who has opened the member app (B8c), under the allowlist: a ban
 // stops a person writing anything and hides their posts until it is
 // lifted. An admin is not banned (the API refuses), so admins have no
-// button.
-function appPeoplePanel(people, admins) {
+// button. With the account's `cases` flag on (09-cases.md, H1), each person
+// also has the two cases marks: "May open cases" (the small circle) and
+// "Responder". An admin is both whatever the switches say.
+function appPeoplePanel(people, admins, casesOn = false) {
   if (!people.length) return null;
   const roles = Object.fromEntries(admins.map((a) => [a.email, a.role]));
   return el("section", { className: "app-people" }, [
@@ -1926,14 +1928,49 @@ function appPeoplePanel(people, admins) {
           banned ? el("span", { className: "tag", textContent: "banned" }) : null,
           p.status === "deleting" ? el("span", { className: "tag", textContent: "being deleted" }) : null,
           banned ? unban : isAdminToo || p.email === state.email || p.status !== "active" ? null : ban,
+          !casesOn
+            ? null
+            : isAdminToo
+              ? el("span", { className: "tag", textContent: "admin: opens and acts on cases" })
+              : casesSwitches(p),
         ]);
       }),
     ),
   ]);
 }
 
+// One switch per cases mark. Turning one off is always allowed; turning one
+// on is refused (409) for a banned person or one being deleted, so it is
+// not offered to them.
+function casesSwitches(p) {
+  const one = (key, field, label, said) => {
+    const box = el("input", {
+      type: "checkbox",
+      attrs: { role: "switch", "aria-label": `${label}: @${p.username}` },
+    });
+    box.checked = Boolean(p[field]);
+    box.disabled = !box.checked && p.status !== "active";
+    box.onchange = guard(async () => {
+      const on = box.checked;
+      try {
+        await put(`/people/${p.userId}/cases`, { [key]: on });
+      } catch (error) {
+        box.checked = !on;
+        throw error;
+      }
+      toast(`@${p.username} ${on ? said.on : said.off}`);
+      render();
+    });
+    return el("label", { className: "cases-switch" }, [box, el("span", { textContent: label })]);
+  };
+  return el("span", { className: "cases-switches" }, [
+    one("member", "casesMember", "May open cases", { on: "may open cases", off: "may no longer open cases" }),
+    one("responder", "casesResponder", "Responder", { on: "is a responder", off: "is no longer a responder" }),
+  ]);
+}
+
 async function renderAdmins(isCurrent = () => true) {
-  const [{ admins }, { people: appPeople }] = await Promise.all([
+  const [{ admins }, { people: appPeople, casesOn }] = await Promise.all([
     cachedGet("/admins"),
     cachedGet("/people").catch(() => ({ people: [] })),
   ]);
@@ -2020,7 +2057,7 @@ async function renderAdmins(isCurrent = () => true) {
         ]);
       }),
     ]),
-    ...[appPeoplePanel(appPeople, admins)].filter(Boolean),
+    ...[appPeoplePanel(appPeople, admins, casesOn)].filter(Boolean),
   );
 }
 
