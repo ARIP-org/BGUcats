@@ -703,6 +703,12 @@ def test_the_scan_walk_reads_the_retry_while_it_is_there():
     seen = scan.index('XCTAssertTrue(retrying.waitForExistence(timeout: patience)')
     read = scan.index("let why = retrying.label")
     assert seen < read < scan.index('expect(app, "scan.progress", "5 of 6 sent")')
+    # What only the retry brings is waited for with the retry's own wait
+    # added: counted from before it, the patience left a slow Mac ten
+    # seconds, and a twelve-second stall failed the walk (2026-11-30).
+    retry = re.search(r"private let retry: TimeInterval = (\d+)", tests)
+    assert retry and int(retry.group(1)) == int(waits.group(1)), "the walk's retry is the stand-in's"
+    assert 'expect(app, "scan.sent", "Sent: 6 photos", within: retry + patience)' in scan
     assert scan.count("retrying.label") == 1
 
 
