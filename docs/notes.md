@@ -638,6 +638,22 @@ an hour that a sentence would have saved.
   walk failed with the app right (#183's Mac check). The wait is now the
   retry's twenty plus the patience, and a test holds the walk's twenty
   to the stand-in's.
+- **The Mac was the factory's slowest step, and the walk was one long
+  queue.** On 2026-11-30 every change to the iPhone app waited 75
+  minutes for its review: 67 of them one Mac walking 13 tests one after
+  another, each starting the app from nothing. Thirty-five such runs in
+  four days. The tests need nothing from each other, so three Macs now
+  walk every third test each (`scripts/ios_walk.py`, twins apart), and
+  a pull request that changes only words walks nothing. GitHub runs
+  about five Macs at once for the account, so three per pull request
+  leaves room for a second one's build. Walking only the screens a
+  change touched was weighed and left: the screens share their models,
+  the server and the queue, and a change to My proposals broke the
+  Blocked people test the same day. Its first run failed on all three
+  Macs in a second: `mapfile` is not in the Macs' bash, which is 3.2
+  (exit 127). A step on a Mac is written for bash 3.2. The first whole
+  run took 41 minutes, not 75: each Mac spends about ten minutes building
+  and waking its simulator before its first test.
 - **A menu's tap is lost like a dialog's.** On 2026-11-30 a slow Mac's
   friends walk tapped a friend's menu while the list still glided after
   the scroll that revealed it; nothing opened, and the walk said "A

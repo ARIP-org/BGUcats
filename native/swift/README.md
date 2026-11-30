@@ -53,13 +53,16 @@ blocked people with Unblock, achievements, signing out and deleting the account)
 
 ## Working on it without a Mac
 
-Swift cannot be compiled on Linux. The `swift` job of
-`.github/workflows/ios.yml` is the compiler and the eyes: on every pull
-request that touches `native/`, a macOS runner builds the app, runs the UI
-tests in an iPhone simulator, and keeps the pictures as the run's
-artifact `ios-swift` (`home-light.png`, `app-info-dark.png`, ...). A
-compile error or a screen that does not open fails the job, and its log
-says where.
+Swift cannot be compiled on Linux. `.github/workflows/ios.yml` is the
+compiler and the eyes: on every pull request that touches `native/` with
+more than words (a change to `*.md` alone builds nothing), the `swift` job
+builds the app on a macOS runner, and the three `walk` jobs each run a
+third of the UI tests in an iPhone simulator at the same time (every
+third test in name order, `scripts/ios_walk.py`) and keep their pictures
+as the run's artifacts `ios-swift-walk-1` to `-3` (`home-light.png`,
+`app-info-dark.png`, ...). A compile error or a screen that does not open
+fails a job, and its log says where. One Mac walked every test, one after
+another, for 67 minutes until 2026-11-30; three take about a third of that.
 
 The same job then **archives the app as the upload will**
 (`scripts/ios_archive.py`): a Release build for a real iPhone, unsigned,
@@ -102,8 +105,8 @@ defined, one iOS version, nothing that signs.
   2026-11-29, ten until 2026-11-30: GitHub's Macs differ by half again
   in speed, and the same test ran 342 seconds on one and 567 on
   another); one that nears half of that is split by launch the same
-  way, in both looks, and the walk's step has room for sixteen tests,
-  so a split needs no change to the workflow. Profile
+  way, in both looks, and the walk has room for sixteen tests (six on
+  a Mac), so a split needs no change to the workflow. Profile
   took the one walk there was past its limit with every step passing
   (#150, 2026-11-27), and the invite with the terms not accepted took
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own

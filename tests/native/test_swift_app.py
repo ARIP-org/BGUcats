@@ -8,16 +8,19 @@ pictures come out under the names the tests gave them, and that the upload
 to TestFlight is this app, archived the way every pull request archived it.
 """
 
+import io
 import json
 import plistlib
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+import pytest
 import yaml
 
 import ios_archive
 import ios_screenshots
+import ios_walk
 import privacy_table
 
 REPO = Path(__file__).resolve().parents[2]
@@ -106,16 +109,19 @@ def workflow():
 
 
 def test_the_swift_job_builds_and_looks_with_no_secret():
-    job = workflow()["jobs"]["swift"]
-    text = yaml.safe_dump(job)
-    assert "secrets." not in text and "environment" not in job
-    # Signed to run locally, as any simulator build: nothing to hold.
-    assert "CODE_SIGN" not in text and "DEVELOPMENT_TEAM" not in text
-    test = next(step for step in job["steps"] if step.get("name") == "walk through every screen")
+    for name in ("swift", "walk"):
+        job = workflow()["jobs"][name]
+        text = yaml.safe_dump(job)
+        assert "secrets." not in text and "environment" not in job, name
+        # Signed to run locally, as any simulator build: nothing to hold.
+        assert "CODE_SIGN" not in text and "DEVELOPMENT_TEAM" not in text, name
+    job = workflow()["jobs"]["walk"]
+    test = next(step for step in job["steps"] if step.get("name") == "walk through its share of the screens")
     assert "xcodebuild test-without-building" in test["run"]
     assert "-scheme BGUCats" in test["run"] and "-resultBundlePath" in test["run"]
+    # Each Mac keeps its own pictures, under a name of its own.
     kept = next(step for step in job["steps"] if step.get("name") == "keep the pictures")
-    assert kept["if"] == "always() && github.event_name == 'pull_request'" and kept["with"]["name"] == "ios-swift"
+    assert kept["if"] == "always()" and kept["with"]["name"] == "ios-swift-walk-${{ matrix.part }}"
 
 
 def test_an_upload_builds_and_archives_without_walking_again():
@@ -127,12 +133,11 @@ def test_an_upload_builds_and_archives_without_walking_again():
     flow = workflow()
     job = flow["jobs"]["swift"]
     steps = {step.get("name"): step for step in job["steps"]}
-    for name in ("wake the simulator", "walk through every screen"):
-        assert steps[name]["if"] == "github.event_name == 'pull_request'", name
-    for name in ("the pictures", "keep the pictures"):
-        assert steps[name]["if"] == "always() && github.event_name == 'pull_request'", name
+    assert set(steps) == {None, "choose a simulator", "build it", "archive it as the upload will"}, steps
     for name in ("choose a simulator", "build it", "archive it as the upload will"):
         assert "if" not in steps[name], name
+    # The walk is its own job, on a pull request alone.
+    assert "github.event_name == 'pull_request'" in flow["jobs"]["walk"]["if"]
     upload = flow["jobs"]["testflight"]
     assert upload["needs"] == "swift"
     assert upload["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
@@ -149,8 +154,8 @@ def test_the_walks_time_limits_hold_every_test_at_its_longest():
     # walks in each look, then Scan a cat's three tests), and the job's
     # holds the step with the warm-up and the build before it and the
     # archive after.
-    job = workflow()["jobs"]["swift"]
-    test = next(step for step in job["steps"] if step.get("name") == "walk through every screen")
+    job = workflow()["jobs"]["walk"]
+    test = next(step for step in job["steps"] if step.get("name") == "walk through its share of the screens")
     assert "-test-timeouts-enabled YES" in test["run"]
     default = int(re.search(r"-default-test-execution-time-allowance (\d+)", test["run"]).group(1))
     most = int(re.search(r"-maximum-test-execution-time-allowance (\d+)", test["run"]).group(1))
@@ -163,10 +168,14 @@ def test_the_walks_time_limits_hold_every_test_at_its_longest():
         r"^    func (test\w+)\(\)", (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text(), flags=re.MULTILINE
     )
     assert {"testAccountInLight", "testAccountInDark", "testEveryScreenInLight", "testEveryScreenInDark"} <= set(walks), walks
-    assert len(walks) * most <= test["timeout-minutes"] * 60, (walks, test["timeout-minutes"])
+    # Three Macs (2026-11-30): each walks every third test, so a step
+    # holds its share at its longest.
+    parts = job["strategy"]["matrix"]["part"]
+    assert parts == list(range(1, job["env"]["PARTS"] + 1)) and len(parts) == 3, parts
+    assert -(-len(walks) // len(parts)) * most <= test["timeout-minutes"] * 60, (walks, test["timeout-minutes"])
     # Room to split a long test without a change to the workflow, which
     # is the owner's: thirteen tests filled the step exactly until then.
-    assert 16 * most <= test["timeout-minutes"] * 60
+    assert -(-16 // len(parts)) * most <= test["timeout-minutes"] * 60
     wake = next(step for step in job["steps"] if step.get("name") == "wake the simulator")
     assert test["timeout-minutes"] + wake["timeout-minutes"] + 20 <= job["timeout-minutes"]
 
@@ -195,15 +204,27 @@ def test_the_simulator_is_woken_before_the_walk_and_that_is_not_counted():
     # second walk passed every time (2026-11-24). So the first thing to
     # run opens and closes the app and is no test: it asserts nothing,
     # its step cannot fail the job, and the walk runs the walk alone.
-    job = workflow()["jobs"]["swift"]
+    job = workflow()["jobs"]["walk"]
     names = [step.get("name") for step in job["steps"]]
-    assert names.index("build it") < names.index("wake the simulator") < names.index("walk through every screen")
+    assert names.index("build it") < names.index("wake the simulator") < names.index("walk through its share of the screens")
     wake = job["steps"][names.index("wake the simulator")]
     assert wake["continue-on-error"] is True and wake["run"].rstrip().endswith("exit 0")
     assert "-only-testing:BGUCatsUITests/WarmUpUITests" in wake["run"]
     assert "-resultBundlePath" not in wake["run"]
-    walk = job["steps"][names.index("walk through every screen")]
-    assert "-only-testing:BGUCatsUITests/ScreensUITests" in walk["run"]
+    walk = job["steps"][names.index("walk through its share of the screens")]
+    # Its share of ScreensUITests, one -only-testing each (scripts/ios_walk.py).
+    assert 'scripts/ios_walk.py share "$PART" "$PARTS"' in walk["run"] and '"${only[@]}"' in walk["run"]
+    # The Macs' bash is 3.2: no mapfile, no readarray (exit 127, 2026-11-30).
+    commands = "\n".join(
+        line
+        for job in workflow()["jobs"].values()
+        for step in job["steps"]
+        for line in step.get("run", "").splitlines()
+        if not line.strip().startswith("#")
+    )
+    for newer in ("mapfile", "readarray", "declare -A"):
+        assert newer not in commands, newer
+    assert ios_walk.TARGET == "BGUCatsUITests/ScreensUITests"
     assert "continue-on-error" not in walk
     warm = (SWIFT / "BGUCatsUITests" / "WarmUpUITests.swift").read_text()
     assert "final class WarmUpUITests: XCTestCase" in warm
@@ -241,14 +262,63 @@ def test_the_upload_to_testflight_is_the_swift_app():
 
 def test_every_pull_request_archives_the_app_as_the_upload_will():
     jobs = workflow()["jobs"]
-    # Before an upload too: the upload needs this job, so it has no `if`.
-    assert "if" not in jobs["swift"]
+    # Before an upload too: the upload needs this job, so its `if` lets
+    # every run but a pull request's through, and a pull request's unless
+    # it changed only words.
+    assert jobs["swift"]["if"].startswith("${{ !cancelled() && (github.event_name != 'pull_request' || ")
     check = next(step for step in jobs["swift"]["steps"] if step.get("name") == "archive it as the upload will")
     assert "scripts/ios_archive.py" in check["run"] and "if" not in check
     assert "scripts/ios_archive.py" in workflow()[True]["pull_request"]["paths"]
     # The packed app is checked on a pull request and uploaded by nothing.
-    assert jobs["simulator"]["if"] == "github.event_name == 'pull_request'"
+    assert "github.event_name == 'pull_request'" in jobs["simulator"]["if"]
     assert "native/swift" not in yaml.safe_dump(jobs["simulator"])
+
+
+def test_three_macs_walk_every_test_once_and_twins_apart():
+    # One Mac walked every test one after another for 67 minutes
+    # (2026-11-30); three walk a third each. Every test is walked, by one
+    # Mac only, and a walk's twins (in light, in dark) are on different
+    # Macs, so no Mac gets both halves of the longest walk.
+    names = ios_walk.tests((SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text())
+    shares = [ios_walk.share(names, part, 3) for part in (1, 2, 3)]
+    walked = [name for share in shares for name in share]
+    assert sorted(walked) == names and len(set(walked)) == len(walked)
+    assert all(shares), shares
+    for share in shares:
+        looks = [name[: -len("InLight")] for name in share if name.endswith("InLight")]
+        assert not any(f"{base}InDark" in share for base in looks), share
+    # As the workflow asks for it: one -only-testing a line.
+    out = io.StringIO()
+    assert ios_walk.main(["", "share", "2", "3"], out=out) == 0
+    assert out.getvalue().splitlines() == [f"-only-testing:BGUCatsUITests/ScreensUITests/{n}" for n in shares[1]]
+    # A share with nothing in it is refused: no -only-testing would walk all.
+    assert ios_walk.share(["a"], 2, 3) == []
+    with pytest.raises(ValueError):
+        ios_walk.share(names, 4, 3)
+
+
+def test_a_change_of_words_alone_walks_nothing():
+    # A README's change took a whole walk on 2026-11-30 (#184).
+    changed = ios_walk.code_changed
+    assert not changed(["native/swift/README.md\n"])
+    assert not changed(["native/swift/README.md", "docs/notes.md", "web/app.js"])
+    assert changed(["native/swift/README.md", "native/swift/BGUCats/FeedView.swift"])
+    assert changed([".github/workflows/ios.yml"]) and changed(["scripts/ios_walk.py"])
+    assert changed(["native/swift/BGUCats.xcodeproj/project.pbxproj"])
+    # The script's paths are the workflow's own.
+    assert list(ios_walk.PATHS) == workflow()[True]["pull_request"]["paths"]
+    # A job that could not tell is not "words alone": the Macs run unless
+    # it said "false".
+    jobs = workflow()["jobs"]
+    for name in ("swift", "walk", "simulator"):
+        assert jobs[name]["needs"] == "changes", name
+        assert jobs[name]["if"].startswith("${{ !cancelled() && "), name
+        assert "needs.changes.outputs.code != 'false'" in jobs[name]["if"], name
+    step = next(s for s in jobs["changes"]["steps"] if s.get("id") == "files")
+    assert "scripts/ios_walk.py changes" in step["run"] and "per_page=100&page=$page" in step["run"]
+    out = io.StringIO()
+    assert ios_walk.main(["", "changes"], stdin=io.StringIO("native/swift/README.md\n"), out=out) == 0
+    assert out.getvalue() == "false\n"
 
 
 def test_the_packed_apps_check_waits_for_the_page_not_for_a_clock():
