@@ -214,6 +214,16 @@ def test_the_simulator_is_woken_before_the_walk_and_that_is_not_counted():
     walk = job["steps"][names.index("walk through its share of the screens")]
     # Its share of ScreensUITests, one -only-testing each (scripts/ios_walk.py).
     assert 'scripts/ios_walk.py share "$PART" "$PARTS"' in walk["run"] and '"${only[@]}"' in walk["run"]
+    # The Macs' bash is 3.2: no mapfile, no readarray (exit 127, 2026-11-30).
+    commands = "\n".join(
+        line
+        for job in workflow()["jobs"].values()
+        for step in job["steps"]
+        for line in step.get("run", "").splitlines()
+        if not line.strip().startswith("#")
+    )
+    for newer in ("mapfile", "readarray", "declare -A"):
+        assert newer not in commands, newer
     assert ios_walk.TARGET == "BGUCatsUITests/ScreensUITests"
     assert "continue-on-error" not in walk
     warm = (SWIFT / "BGUCatsUITests" / "WarmUpUITests.swift").read_text()
