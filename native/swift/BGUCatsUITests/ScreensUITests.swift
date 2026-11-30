@@ -713,9 +713,7 @@ final class ScreensUITests: XCTestCase {
         let photo = app.buttons["profile.photo"].firstMatch
         reveal(photo, in: app)
         XCTAssertEqual(photo.value as? String, "no photo", "The member has a photo to begin with. \(onScreen(app))")
-        photo.tap()
-        let choosePhoto = item(app, "Choose a photo")
-        XCTAssertTrue(choosePhoto.waitForExistence(timeout: patience), "The photo's menu has no \"Choose a photo\". \(onScreen(app))")
+        let choosePhoto = openMenu(photo, in: app, until: "Choose a photo")
         XCTAssertFalse(item(app, "Remove photo").exists, "With no photo, the menu offers to remove one. \(onScreen(app))")
         choosePhoto.tap()
         // Taken: the new photo in place, with the web app's words that it
@@ -729,8 +727,7 @@ final class ScreensUITests: XCTestCase {
         // With a photo the menu also has "Remove photo". A second picture:
         // the stand-in refuses it as the server refuses one it cannot use,
         // said in the web app's words, and the photo from before stays.
-        photo.tap()
-        XCTAssertTrue(item(app, "Remove photo").waitForExistence(timeout: patience), "With a photo, the menu has no \"Remove photo\". \(onScreen(app))")
+        openMenu(photo, in: app, until: "Remove photo")
         XCTAssertTrue(item(app, "Choose a photo").exists, "The menu has no \"Choose a photo\". \(onScreen(app))")
         keep(app, "profile-photo-menu-\(look)")
         item(app, "Choose a photo").tap()
@@ -743,9 +740,7 @@ final class ScreensUITests: XCTestCase {
 
         // "Remove photo": the system's confirmation, then the profile with
         // no photo.
-        photo.tap()
-        let removeItem = item(app, "Remove photo")
-        XCTAssertTrue(removeItem.waitForExistence(timeout: patience), "The menu has no \"Remove photo\". \(onScreen(app))")
+        let removeItem = openMenu(photo, in: app, until: "Remove photo")
         removeItem.tap()
         let removing = app.alerts["Remove your profile photo?"]
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove photo did not ask first. \(onScreen(app))")
@@ -970,6 +965,26 @@ final class ScreensUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label == %@", words)).firstMatch
     }
 
+    /// Opens a menu by its button and answers its item `words`. On a slow
+    /// simulator a tap sent while a list still glides after a scroll can
+    /// be lost, and the menu stays shut: "A friend's menu has no Remove
+    /// from friends", with the friend's button right there (2026-11-30).
+    /// So the button is tapped once it can be, and once more only if the
+    /// item has not come after the walk's patience and the button can
+    /// still be tapped, which it cannot behind an open menu.
+    @discardableResult
+    private func openMenu(_ button: XCUIElement, in app: XCUIApplication, until words: String) -> XCUIElement {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(button) cannot be tapped. \(onScreen(app))")
+        button.tap()
+        let entry = item(app, words)
+        if !entry.waitForExistence(timeout: patience), button.isHittable {
+            button.tap()
+        }
+        XCTAssertTrue(entry.waitForExistence(timeout: patience), "\(button.label)'s menu has no \(words). \(onScreen(app))")
+        return entry
+    }
+
     /// Puts the cursor at the end of a field's text (the end is on the
     /// right: the profile's fields are aligned there), deletes what is
     /// there and types `text` and "done". A text wider than its field (a
@@ -1112,9 +1127,7 @@ final class ScreensUITests: XCTestCase {
         // A friend's menu: Remove from friends, Block, and Report.
         let third = app.buttons["friend.menu.u-c"].firstMatch
         reveal(third, in: app)
-        third.tap()
-        let removeItem = item(app, "Remove from friends")
-        XCTAssertTrue(removeItem.waitForExistence(timeout: patience), "A friend's menu has no Remove from friends. \(onScreen(app))")
+        let removeItem = openMenu(third, in: app, until: "Remove from friends")
         XCTAssertTrue(item(app, "Block").exists, "A friend's menu has no Block. \(onScreen(app))")
         XCTAssertTrue(item(app, "Report").exists, "A friend's menu has no Report. \(onScreen(app))")
         keep(app, "friends-menu-\(look)")
@@ -1128,8 +1141,7 @@ final class ScreensUITests: XCTestCase {
         answer(removing, "Cancel")
         XCTAssertTrue(gone(removing), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-c").exists, "Cancel took the friend off the list. \(onScreen(app))")
-        third.tap()
-        item(app, "Remove from friends").tap()
+        openMenu(third, in: app, until: "Remove from friends").tap()
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove did not ask the second time. \(onScreen(app))")
         answer(removing, "Remove")
         XCTAssertTrue(gone(find(app, "friend.u-c")), "A friend removed is still in the list. \(onScreen(app))")
@@ -1138,17 +1150,13 @@ final class ScreensUITests: XCTestCase {
         // Block: the same, with its own words.
         let second = app.buttons["friend.menu.u-b"].firstMatch
         reveal(second, in: app)
-        second.tap()
-        let blockItem = item(app, "Block")
-        XCTAssertTrue(blockItem.waitForExistence(timeout: patience), "A friend's menu has no Block. \(onScreen(app))")
-        blockItem.tap()
+        openMenu(second, in: app, until: "Block").tap()
         let blocking = app.alerts["Block Second Tester?"]
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
         answer(blocking, "Cancel")
         XCTAssertTrue(gone(blocking), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-b").exists, "Cancel blocked the friend. \(onScreen(app))")
-        second.tap()
-        item(app, "Block").tap()
+        openMenu(second, in: app, until: "Block").tap()
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask the second time. \(onScreen(app))")
         answer(blocking, "Block")
         XCTAssertTrue(gone(find(app, "friend.u-b")), "A friend blocked is still in the list. \(onScreen(app))")
@@ -1156,10 +1164,7 @@ final class ScreensUITests: XCTestCase {
         // Report: the report sheet, for a person.
         let firstMenu = app.buttons["friend.menu.u-a"].firstMatch
         reveal(firstMenu, in: app)
-        firstMenu.tap()
-        let reportItem = item(app, "Report")
-        XCTAssertTrue(reportItem.waitForExistence(timeout: patience), "A friend's menu has no Report. \(onScreen(app))")
-        reportItem.tap()
+        openMenu(firstMenu, in: app, until: "Report").tap()
         XCTAssertTrue(app.navigationBars["Report First Tester"].waitForExistence(timeout: patience), "The report sheet is not about the person. \(onScreen(app))")
         let harassment = find(app, "reason.harassment")
         XCTAssertTrue(harassment.waitForExistence(timeout: patience), "The report sheet has no reasons. \(onScreen(app))")
@@ -1349,10 +1354,7 @@ final class ScreensUITests: XCTestCase {
         author.tap()
         let menu = app.buttons["person.menu"].firstMatch
         XCTAssertTrue(menu.waitForExistence(timeout: patience), "Second Tester's page has no menu. \(onScreen(app))")
-        menu.tap()
-        let blockItem = item(app, "Block")
-        XCTAssertTrue(blockItem.waitForExistence(timeout: patience), "A person's menu has no Block. \(onScreen(app))")
-        blockItem.tap()
+        openMenu(menu, in: app, until: "Block").tap()
         let blocking = app.alerts["Block Second Tester?"]
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
         answer(blocking, "Block")
