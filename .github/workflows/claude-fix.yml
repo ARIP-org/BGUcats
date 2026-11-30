@@ -321,7 +321,8 @@ jobs:
       matrix:
         item: ${{ fromJSON(needs.pick.outputs.rework) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # The builder's time: a pull request sent back can hold three parts.
+    timeout-minutes: 105
     # The issue's own group: never while that issue is being built.
     concurrency:
       group: claude-fix-${{ matrix.item.issue }}
@@ -491,7 +492,7 @@ jobs:
 
       - uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
         # Less than the job's own limit, so the steps after it always run.
-        timeout-minutes: 60
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         with:
