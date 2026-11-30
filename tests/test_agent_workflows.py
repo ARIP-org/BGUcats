@@ -712,6 +712,27 @@ def test_the_reviewer_waits_for_the_other_checks_and_hands_them_to_the_verdict(t
     assert "ended `failure`" not in (tmp_path / "out" / "comment.md").read_text()
 
 
+def test_the_reviewer_sees_this_commits_screens_whichever_run_woke_it():
+    job = load(WORKFLOWS / "claude-review.yml")["jobs"]["review"]
+    run = next(s for s in job["steps"] if s.get("name") == "The pull request, to be read")["run"]
+    # Found by the commit, not by the run that started the review: the Mac
+    # check's run keeps no `screenshots`, and CI's keeps no iPhone pictures.
+    assert "head_sha=$SHA" in run
+    assert "CI_RUN" not in run and "CI_RUN" not in job["env"]
+    assert "run_of ci.yml" in run and "-n screenshots -D .review/screenshots" in run
+    assert "run_of ios.yml" in run and "-n ios-swift" in run
+    # Under the names the two workflows keep them by.
+    ci = load(WORKFLOWS / "ci.yml")
+    assert any(s.get("with", {}).get("name") == "screenshots" for j in ci["jobs"].values() for s in j["steps"])
+    swift = load(WORKFLOWS / "ios.yml")["jobs"]["swift"]
+    assert next(s for s in swift["steps"] if s.get("name") == "keep the pictures")["with"]["name"] == "ios-swift"
+    # Pictures only, and the reviewer is told where they are.
+    assert "-n ios-swift -D .review/screenshots/iphone" in run
+    assert "rm -f .review/screenshots/iphone/*.log" in run
+    prompt = next(s for s in job["steps"] if s.get("id") == "claude")["with"]["prompt"]
+    assert "`.review/screenshots/iphone/`" in prompt
+
+
 def test_the_workflow_hands_the_verdict_the_diff_and_mains_owner_paths(tmp_path):
     job = load(WORKFLOWS / "claude-review.yml")["jobs"]["review"]
     step = next(s for s in job["steps"] if s.get("id") == "verdict")
