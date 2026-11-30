@@ -2552,7 +2552,14 @@ def test_the_trail_marks_achievements_and_never_a_number_of_points():
 def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     walk = tests.split("private func walk(")[1].split("    /// Achievements, from Profile's row")[0]
-    assert "achievements(app, look: look)" in walk and "achievementsFailed(look: look)" in walk
+    # Launches of their own after the invite's, in both looks: the walk
+    # was cut off at ten minutes on a slow Mac (#180).
+    assert "achievements(" not in walk and "achievementsFailed(" not in walk
+    launch = tests.split("private func achievementsLaunch(look: String) {")[1].split("\n    }\n")[0]
+    assert "achievements(app, look: look)" in launch and '"achievements: shown"' in launch
+    for look in ("light", "dark"):
+        pair = tests.split(f"func testInviteBeforeTermsIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        assert f'achievementsLaunch(look: "{look}")' in pair and f'achievementsFailed(look: "{look}")' in pair, look
     # The profile is kept with its row's numbers.
     assert walk.index('"120 points · 2 badges"') < walk.index('keep(app, "profile-\\(look)")')
     for name in ("achievements", "achievements-badge", "achievements-failed"):
@@ -3005,10 +3012,17 @@ def test_the_walk_keeps_my_proposals_in_both_looks():
     none = tests.split("private func myProposalsNone(look: String) {")[1].split("\n    }\n")[0]
     assert 'app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]' in none
     assert 'keep(app, "my-proposals-none-\\(look)")' in none
-    # Steps in Profile's walk and a launch after the account's own: no
-    # fourteenth test (the step's limit is in an owner path).
-    assert "myProposals(app, look: look)" in tests.split("private func profile(")[1].split("\n    }\n")[0]
-    assert "myProposalsNone(look: look)" in tests.split("private func account(look: String) {")[1].split("\n    }\n")[0]
+    # Launches of their own after Scan a cat's, in both looks: no
+    # fourteenth test (the step's limit is in an owner path), and out of
+    # the account's, which neared its ten minutes on a slow Mac.
+    launch = tests.split("private func myProposalsLaunch(look: String) {")[1].split("\n    }\n")[0]
+    assert "myProposals(app, look: look)" in launch and "myProposalsNone(look: look)" in launch
+    assert '"my proposals: 5 listed"' in launch and '$0 == "my proposals"' in launch
+    for look in ("light", "dark"):
+        pair = tests.split(f"func testScanIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        assert f'myProposalsLaunch(look: "{look}")' in pair, look
+    assert "myProposals" not in tests.split("private func profile(")[1].split("\n    }\n")[0]
+    assert "myProposals" not in tests.split("private func account(look: String) {")[1].split("\n    }\n")[0]
     assert '"-noProposals"' in sources()["BGUCatsApp.swift"]
     # The stand-in: one of each status, one it does not know, an unknown place.
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
