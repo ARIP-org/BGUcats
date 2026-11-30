@@ -65,6 +65,13 @@ protocol Backend {
     /// `DELETE /api/v1/cats/{catId}/vote`: taken back.
     func unvote(catId: String) async throws -> Poll
 
+    /// `POST /api/v1/cats/{catId}/feedings` `{feedingId, spotId?}`: the
+    /// member fed this cat, now. Answers the cat's new `lastFedAt`. Needs
+    /// the terms; `too_soon` (one per cat every four hours) and
+    /// `rate_limited` (six a day) refuse it. The same `feedingId` again
+    /// answers as the first time.
+    func logFeeding(catId: String, _ feeding: FeedingBody) async throws -> Date?
+
     // The member's own account (docs/app-plan/04-api.md, "Me").
 
     /// `PATCH /me` `{displayName}`: the account as it is now, the new name
@@ -264,6 +271,23 @@ struct PostBody: Codable, Equatable {
         ]
         if let text, !text.isEmpty {
             body["text"] = text
+        }
+        return body
+    }
+}
+
+/// A feeding as `POST /api/v1/cats/{catId}/feedings` takes it
+/// (docs/app-plan/04-api.md). `feedingId` is made once on the phone, when
+/// the sheet opens, so sending it again is the same feeding. No spot
+/// chosen: none is sent.
+struct FeedingBody: Equatable {
+    let feedingId: String
+    let spotId: String?
+
+    var body: [String: Any] {
+        var body: [String: Any] = ["feedingId": feedingId]
+        if let spotId {
+            body["spotId"] = spotId
         }
         return body
     }
@@ -561,6 +585,24 @@ final class LiveBackend: Backend {
         try LiveBackend.poll(try await call("DELETE", "/cats/\(Auth.encode(catId))/vote", as: "unvote"))
     }
 
+    /// The trail says "api: feeding 200 in … ms", or "api: feeding refused
+    /// (too_soon)" with the server's word: never which cat or which spot.
+    func logFeeding(catId: String, _ feeding: FeedingBody) async throws -> Date? {
+        let began = Date()
+        do {
+            let answer = try await exchange("POST", "/cats/\(Auth.encode(catId))/feedings", body: feeding.body, as: "feeding", quiet: true)
+            trail.mark("api: feeding \(answer.status) in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+            return Read.date(answer.json["lastFedAt"])
+        } catch let refusal as ApiError {
+            if refusal.status == 0 {
+                trail.mark("api: feeding not reached (\(refusal.code ?? "no answer"))")
+            } else {
+                trail.mark("api: feeding refused (\(refusal.code ?? "\(refusal.status)"))")
+            }
+            throw refusal
+        }
+    }
+
     private static func poll(_ json: [String: Any]) throws -> Poll {
         guard let poll = Read.poll(json) else {
             throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
@@ -714,6 +756,10 @@ final class StandInBackend: Backend {
     private var answeredNotReady = false
     /// "-achievementsFail": `GET /achievements` answers 503, every time.
     private let achievementsFail: Bool
+    /// "-feedingOff": the account's `feeding` flag is off.
+    private let feedingOff: Bool
+    /// The feedings logged here, by cat: the cat's new "last fed".
+    private var fed: [String: Date] = [:]
     /// The posts made, newest first: the feed shows them above the rest.
     private var posted: [Post] = []
     private var liked: Set<String> = []
@@ -764,10 +810,12 @@ final class StandInBackend: Backend {
         failsOnce: Bool = false,
         offline: Bool = false,
         notReadyOnce: Bool = false,
-        achievementsFail: Bool = false
+        achievementsFail: Bool = false,
+        feedingOff: Bool = false
     ) {
         self.start = start
         self.achievementsFail = achievementsFail
+        self.feedingOff = feedingOff
         self.gate = gate
         self.ends = ends
         self.accepted = !(termsRequired || termsChanged)
@@ -1192,18 +1240,31 @@ final class StandInBackend: Backend {
 
     /// The campus with its dates, which hang on the stand-in's clock.
     private var dated: [Cat] {
-        StandInBackend.campus.map { cat in
+        let logged = lock.withLock { fed }
+        return StandInBackend.campus.map { cat in
             var cat = cat
             switch cat.id {
             case "c1":
                 cat.lastSeenAt = start.addingTimeInterval(-2 * 3600)
                 cat.firstSeenAt = start.addingTimeInterval(-40 * 86400)
+                cat.lastFedAt = start.addingTimeInterval(-3 * 3600)
             case "c2":
                 cat.lastSeenAt = start.addingTimeInterval(-3 * 86400)
                 cat.firstSeenAt = start.addingTimeInterval(-90 * 86400)
+                // The member fed Shachor a short while ago: another log is
+                // `too_soon`.
+                cat.lastFedAt = start.addingTimeInterval(-1 * 3600)
             default:
-                // Never seen since it was added: no "last seen" is sent.
+                // Never seen since it was added: no "last seen" is sent,
+                // and nobody has fed it: no "last fed".
                 cat.firstSeenAt = start.addingTimeInterval(-5 * 86400)
+            }
+            if let now = logged[cat.id] {
+                cat.lastFedAt = now
+            }
+            if feedingOff {
+                // As `_cat_card` with the flag off: the server sends none.
+                cat.lastFedAt = nil
             }
             return cat
         }
@@ -1419,6 +1480,27 @@ final class StandInBackend: Backend {
         }
     }
 
+    /// Recorded as "feeding c1 at library-steps" or "feeding c1": the
+    /// made-up cat's id and the spot's, never a name. As `_feed`: 404 with
+    /// the flag off, the terms first, Shachor `too_soon` (the member fed him
+    /// a short while ago), and the cat's "last fed" now.
+    func logFeeding(catId: String, _ feeding: FeedingBody) async throws -> Date? {
+        try await reach()
+        if feedingOff {
+            throw ApiError(status: 404, code: nil, message: "not found")
+        }
+        try termsFirst()
+        keep("feeding \(catId)" + (feeding.spotId.map { " at \($0)" } ?? ""))
+        if let spot = feeding.spotId, !Campus.feedingSpots.contains(where: { $0.id == spot }) {
+            throw ApiError(status: 400, code: nil, message: "spotId is not a feeding spot")
+        }
+        if catId == "c2" {
+            throw ApiError(status: 429, code: "too_soon", message: "You logged a feeding for this cat a short while ago.")
+        }
+        lock.withLock { fed[catId] = start }
+        return start
+    }
+
     func catPosts(id: String, cursor: String?) async throws -> FeedPage {
         try await reach()
         guard let name = StandInBackend.campus.first(where: { $0.id == id })?.name else {
@@ -1444,7 +1526,8 @@ final class StandInBackend: Backend {
                 namePending: namePending,
                 avatarPending: avatarPending,
                 inviteCode: StandInBackend.ownCode,
-                achievements: true
+                achievements: true,
+                feeding: !feedingOff
             )
         }
     }

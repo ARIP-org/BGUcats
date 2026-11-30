@@ -1331,7 +1331,7 @@ What landed before the list below is in the roadmap.
   Linux test. The trail says "blocked: opened", "blocked: 1 listed",
   "block: lifted" and "api: blocks 200 in … ms", never a name or an id.
   The privacy manifest gains nothing. The walk, a test pair of its own
-  (`testBlockedIn…`), blocks Second Tester from their page opened from
+  (`testBlockedAndFeedingIn…` since #177), blocks Second Tester from their page opened from
   their post, finds them in the list, unblocks them and finds the post
   in the feed again. Pictured in a simulator only (`blocked`,
   `blocked-lifted`, `blocked-none`): not tried on a phone yet.
@@ -1345,6 +1345,27 @@ What landed before the list below is in the roadmap.
   change to the API; the trail and the privacy manifest gain nothing.
   Pictured in a simulator only (`home-liked` has the first post's area,
   `home` the member's post without one): not tried on a phone yet.
+- **A cat's page: "I fed this cat"** (#177, built 2026-11-30; B7c and
+  E8's "Feed a cat" on the Swift app): `FeedingView.swift`, the web
+  app's `FedCard` and `FeedingSheet` with the system's own controls.
+  While `flags.feeding` is on, a card after what is said of the cat:
+  "Last fed {when}" from `lastFedAt` ("just now" in the first minute,
+  "No feeding logged yet" with none), "Logged by people using the app",
+  and "I fed this cat", which opens a `Form` sheet: "You fed {name}?",
+  the lead, and "Where? · optional" with the feeding spots, the cat's
+  own place's first, at most one chosen. The terms first, then `POST
+  /cats/{catId}/feedings` with a `feedingId` made once when the sheet
+  opens; the card takes the answer's `lastFedAt` and the page thanks.
+  `too_soon`, `rate_limited` and any other refusal are said in the
+  sheet, which stays. The spots are a copy of `feedingSpots` in
+  `web/regions.json` (`Campus.feedingSpots`), and the words `fed.*`,
+  both held by Linux tests. No change to the API; the privacy manifest
+  already has Other User Content. The steps went into the Blocked pair
+  (`testBlockedAndFeedingIn…`), not a pair of their own: the walk's
+  step holds thirteen tests, and raising it is an owner path. Pictured
+  in a simulator only (`cat` with the card, `feeding` with a spot
+  chosen, `cat-fed`, `feeding-too-soon`; and a launch with the flag
+  off finds no card): not tried on a phone yet.
 
 ---
 
