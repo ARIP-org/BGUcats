@@ -216,6 +216,25 @@ def test_a_build_with_no_pull_request_goes_to_the_owner_with_claudes_last_words(
     assert claude(builder(), "fix")["timeout-minutes"] < fix["timeout-minutes"]
 
 
+def test_an_issue_is_a_feature_of_up_to_three_parts():
+    # The owner, 2026-11-30: more work in each pull request, so one review
+    # and one walk of the screens cover several features. The planner cuts
+    # issues of up to three parts; the builder builds every part, with the
+    # time and the turns for it.
+    planner = (REPO / "docs" / "agents" / "planner.md").read_text()
+    assert "## How big an issue is" in planner and "up to three parts" in planner
+    assert "**Part 1**, **Part 2**, **Part 3**" in planner
+    step = claude(builder(), "fix")
+    prompt = step["with"]["prompt"]
+    assert "An issue may name up to three parts (Part 1, Part 2, Part 3)" in prompt
+    assert "build every one" in prompt and "part by part" in prompt
+    # Builds of one part took six to fifteen minutes. The reworker gets the
+    # same: a pull request sent back can hold three parts.
+    assert step["timeout-minutes"] >= 90
+    assert claude(builder(), "rework")["timeout-minutes"] >= 90
+    assert int(re.search(r"--max-turns (\d+)", step["with"]["claude_args"])[1]) >= 250
+
+
 def test_the_builder_cannot_end_its_turn_waiting_for_a_command():
     # A run ends when Claude ends its turn. Three builds put the test suite
     # in the background, said they would wait for it, and were over with

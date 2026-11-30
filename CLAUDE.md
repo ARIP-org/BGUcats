@@ -104,7 +104,11 @@ blocked on someone else.
   (`admin-labeling-tool` → `app-preprod` → `recognition-labeling`) was merged
   into `main` on 2026-10-29 and survives as `rollback/*` tags only.
 - **Work on a short-lived branch**, one change per branch, and open a pull
-  request to `main`. A session opens a new `claude/<topic>` branch for
+  request to `main`. For the builder one change is one issue, which since
+  2026-11-30 is a feature of up to three parts that belong together (the
+  owner: more work in each pull request, one review and one walk of the
+  screens for several features; `docs/agents/planner.md`, "How big an
+  issue is"). A session opens a new `claude/<topic>` branch for
   each change (the owner, 2026-11-26), so one waiting for the owner never
   holds up the next; and no agent edits `docs/ROADMAP.md`, the owner's
   plan, which would hold a whole pull request for the owner

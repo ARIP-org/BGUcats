@@ -98,7 +98,10 @@ jobs:
       matrix:
         issue: ${{ fromJSON(needs.pick.outputs.issues) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # An issue carries up to three parts since 2026-11-30 (the owner: more
+    # work in each pull request). Builds of one part took six to fifteen
+    # minutes; three get an hour and a half.
+    timeout-minutes: 105
     concurrency:
       group: claude-fix-${{ matrix.issue }}
       cancel-in-progress: false
@@ -166,7 +169,7 @@ jobs:
 
       - uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
         # Less than the job's own limit, so the step after it always runs.
-        timeout-minutes: 60
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         with:
@@ -188,10 +191,10 @@ jobs:
           # The model is chosen here, not by the token: the token only says
           # whose Claude plan pays. Without --model the action picks its own
           # default (Sonnet when this was written). Writing code gets the
-          # stronger model.
+          # stronger model. Turns for up to three parts.
           claude_args: >-
             --model claude-opus-5-5
-            --max-turns 150
+            --max-turns 250
             --allowedTools "Read,Edit,Write,Grep,Glob,Bash"
           prompt: |
             Issue #${{ matrix.issue }} in ${{ github.repository }} is yours to build: the owner approved it, or
@@ -214,7 +217,13 @@ jobs:
             did.
 
             Rules, all from CLAUDE.md, which you read first and follow:
-            - One change, on a new branch `claude/issue-${{ matrix.issue }}` from main.
+            - One issue, one pull request, on a new branch `claude/issue-${{ matrix.issue }}` from main.
+              An issue may name up to three parts (Part 1, Part 2, Part 3):
+              build every one, and say in the pull request, part by part,
+              what you built and how it was checked. A part you cannot build
+              (it needs one of the paths below, or a decision) you leave out:
+              build the others, and say in the pull request and on the issue
+              which part and why.
             - Never touch .github/, infra/bootstrap/, infra/org/ or .claude/.
               If the work needs one of them, or a new kind of AWS resource or
               service, stop: comment on the issue saying exactly what the
@@ -312,7 +321,8 @@ jobs:
       matrix:
         item: ${{ fromJSON(needs.pick.outputs.rework) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    # The builder's time: a pull request sent back can hold three parts.
+    timeout-minutes: 105
     # The issue's own group: never while that issue is being built.
     concurrency:
       group: claude-fix-${{ matrix.item.issue }}
@@ -482,7 +492,7 @@ jobs:
 
       - uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
         # Less than the job's own limit, so the steps after it always run.
-        timeout-minutes: 60
+        timeout-minutes: 90
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         with:
@@ -495,7 +505,7 @@ jobs:
                      "BASH_MAX_TIMEOUT_MS": "1500000"}}
           claude_args: >-
             --model claude-opus-5-5
-            --max-turns 150
+            --max-turns 250
             --allowedTools "Read,Edit,Write,Grep,Glob,Bash"
           prompt: |
             Your pull request #${{ matrix.item.pull }} in ${{ github.repository }}, built from issue #${{ matrix.item.issue }}, has
