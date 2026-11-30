@@ -1609,6 +1609,60 @@ def test_my_posts_says_each_state_and_deletes_as_the_feed_does():
     assert made_up.count("mine: true") == 1 and 'state: "pending"' in made_up
 
 
+def test_a_posts_card_shows_the_area_it_knows_and_nothing_for_any_other():
+    # Issue 174: the web card's `post-place` (web/social/feed.js), a pin and
+    # the region's English name from web/regions.json, after the time.
+    code = sources()
+    models = code["Models.swift"]
+    post = models.split("struct Post: Equatable, Identifiable {")[1].split("\n}\n")[0]
+    # The card's `region`, read as the API sends it (src/app/handler.py).
+    assert "region: text(json[\"region\"])" in models
+    assert '"region": p.get("regionId")' in (REPO / "src" / "app" / "handler.py").read_text()
+    # A name only for a place the app's copy of web/regions.json has: an
+    # id it does not know (and "elsewhere", which is no area) is nil.
+    assert "region.flatMap { id in Campus.places.first { $0.id == id }?.name }" in post
+    assert "Campus.elsewhere" not in post
+    feed = code["FeedView.swift"]
+    card = feed.split("struct PostCard: View {")[1]
+    when = card.split("private var when: some View {")[1].split("\n    }\n")[0]
+    # Nothing at all without a name: no gap, no raw id.
+    assert "if let area = post.area {" in when
+    assert "post.region" not in card
+    assert 'Label(area, systemImage: "mappin.and.ellipse")' in when
+    # Text, not a button: there is no map in this app yet.
+    assert "Button" not in when and "onTapGesture" not in when
+    # The time and the place, one element, one phrase.
+    assert ".accessibilityElement(children: .ignore)" in when
+    assert ".accessibilityLabel(Self.spoken(under: under, area: post.area))" in when
+    assert '.accessibilityIdentifier("post.when.\\(post.id)")' in when
+    spoken = card.split("static func spoken(under: String, area: String?) -> String {")[1].split("\n    }\n")[0]
+    assert "guard let area else { return under }" in spoken
+    assert 'return under.isEmpty ? "At \\(area)" : "\\(under), at \\(area)"' in spoken
+    # The stand-in: a post with an area, one without, one with an id that
+    # is not a campus place, all on Home.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    made_up = stand_in.split("private var madeUp: [Post]")[1].split("\n    }\n")[0]
+    regions = re.findall(r'region: "([^"]+)"', made_up)
+    known = {r["id"] for r in json.loads((REPO / "web" / "regions.json").read_text())["regions"]}
+    assert len(regions) == 2 and made_up.count("Post(") == 3
+    assert regions[0] in known and regions[1] not in known
+    # The walk holds all three on Home, and the area out of the trail.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    assert '", at Aranne Library"' in tests
+    assert 'find(app, "post.when.p2")' in tests and 'find(app, "post.when.p3")' in tests
+    assert '"Aranne Library", "old-quad"]' in tests
+    # The README no longer lists it as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "the area" not in missing
+
+
+def test_the_trail_gains_no_place_from_a_posts_card():
+    # The card shows a place the server sent; the trail says nothing of it.
+    feed = sources()["FeedView.swift"]
+    for mark in re.findall(r"trail\.mark\((.*)\)", feed):
+        assert "area" not in mark and "region" not in mark, mark
+
+
 def test_the_profile_is_built_on_the_systems_own_controls():
     profile = sources()["ProfileView.swift"]
     for control in ("List {", "TextField(ProfileWords.namePlaceholder", "TextField(ProfileWords.username", ".alert(ProfileWords.deleteTitle", "NavigationLink {"):
@@ -2151,8 +2205,8 @@ def test_the_trail_marks_blocked_people_and_never_a_name_or_an_id():
 
 def test_the_blocked_walk_is_a_launch_of_its_own_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert 'func testBlockedInLight() {\n        blocked(look: "light")' in tests
-    assert 'func testBlockedInDark() {\n        blocked(look: "dark")' in tests
+    assert 'func testBlockedAndFeedingInLight() {\n        blocked(look: "light")' in tests
+    assert 'func testBlockedAndFeedingInDark() {\n        blocked(look: "dark")' in tests
     walk = tests.split("private func blocked(look: String) {")[1].split("\n    private func ")[0]
     assert 'app.launchArguments = ["-uiTesting", "-look", look]' in walk
     for name in ("blocked", "blocked-lifted", "blocked-none"):
@@ -2627,8 +2681,10 @@ def test_a_posts_author_opens_their_page_except_where_it_is_open():
     assert "if let openAuthor {" in author and author.count("openAuthor(post.author)") == 2
     assert '.accessibilityIdentifier("author.\\(post.id)")' in author
     assert '.accessibilityIdentifier("author.name.\\(post.id)")' in author
-    # "@name · when" is text outside the buttons: a test reads "Just now".
-    assert author.rindex("Text(under)") > author.rindex("} else {")
+    # "@name · when" (and the area, issue 174) is text outside the
+    # buttons: a test reads "Just now".
+    assert author.rindex("\n                when\n") > author.rindex("} else {")
+    assert "Text(under)" in card.split("private var when: some View {")[1].split("\n    }\n")[0]
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     assert words["post.openAuthor"] == "Open {name}'s page"
     assert '.accessibilityLabel("Open \\(post.author.shownName)\'s page")' in author
@@ -2669,3 +2725,164 @@ def test_the_walk_keeps_the_vote_card_and_the_authors_page_in_both_looks():
     assert '("u-a", "laila"), ("u-b", "laila"), ("u-d", "kafe"), ("u-c", "laila")' in stand_in
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "votes on a name" not in missing and "author" not in missing
+
+
+# ------------------------------------------------------------ feeding (#177)
+
+
+def test_the_apps_feeding_spots_are_web_regions_json():
+    # The spots join the app's copy of web/regions.json, under the same
+    # rule: equal to the file, in its order, with its English names.
+    models = sources()["Models.swift"].split("enum Campus")[1].split("struct NameVote")[0]
+    spots = models.split("static let feedingSpots = [")[1].split("\n    ]\n")[0]
+    found = re.findall(r'Spot\(id: "([^"]+)", name: "([^"]+)", regionId: "([^"]+)"\)', spots)
+    regions = json.loads((REPO / "web" / "regions.json").read_text())
+    assert found == [(s["id"], s["names"]["en"], s["regionId"]) for s in regions["feedingSpots"]]
+    # Each spot is in one of the places the app knows.
+    places = {r["id"] for r in regions["regions"]}
+    assert {region for _, _, region in found} <= places
+    # The cat's own place first, then the rest, each in the file's order
+    # (`near` in web/social/feeding.js).
+    near = models.split("static func spots(near regionId: String?) -> [Spot] {")[1].split("\n    }\n")[0]
+    assert "feedingSpots.filter { $0.regionId == regionId } + feedingSpots.filter { $0.regionId != regionId }" in near
+
+
+def test_the_feeding_words_are_the_web_apps():
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    view = sources()["FeedingView.swift"]
+    told = view.split("enum FeedingWords {")[1].split("\n}\n")[0]
+
+    def swift(template, **names):
+        for key, name in names.items():
+            template = template.replace("{" + key + "}", "\\(" + name + ")")
+        return '"' + template + '"'
+
+    plain = {
+        "title": "fed.title",
+        "lastNow": "fed.lastNow",
+        "never": "fed.never",
+        "by": "fed.by",
+        "log": "fed.log",
+        "lead": "fed.lead",
+        "whereTo": "fed.where",
+        "optional": "scan.optional",
+        "send": "fed.send",
+        "tooSoon": "fed.tooSoon",
+        "enoughToday": "fed.enoughToday",
+    }
+    for name, key in plain.items():
+        assert f"static let {name} = {json.dumps(words[key], ensure_ascii=False)}" in told, key
+    assert swift(words["fed.last"], when="when") in told
+    assert swift(words["fed.ask"], name="name") in told
+    assert swift(words["fed.done"], name="name") in told
+    assert swift(words["error.generic"], message="message") in told
+    # Every fed.* sentence of the web app is here (fed.title names the card
+    # to VoiceOver).
+    for key in (k for k in words if k.startswith("fed.")):
+        assert words[key].split("{")[0] in told, key
+    # "Last fed just now" in the first minute, "No feeding logged yet" with
+    # none, and "Logged by people using the app" only under a time.
+    last = told.split("static func lastFed(_ at: Date?, now: Date) -> String {")[1]
+    assert "guard let at else { return never }" in last
+    assert "abs(at.timeIntervalSince(now)) < 60 ? lastNow : last(PostCard.age(of: at, now: now))" in last
+    card = view.split("struct FedCard: View {")[1].split("\nstruct FeedingSheet")[0]
+    assert "if cat.lastFedAt != nil {\n                                Text(FeedingWords.by)" in card
+
+
+def test_the_feeding_card_and_sheet_follow_the_flag_and_the_systems_controls():
+    code = sources()
+    # The flag is GET /me's, read as achievements is.
+    me = code["Models.swift"].split("static func me(")[1].split("\n    }\n")[0]
+    assert '((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false' in me
+    assert 'lastFedAt: date(json["lastFedAt"])' in code["Models.swift"]
+    assert '"lastFedAt": public.get("lastFedAt")' in (REPO / "src" / "app" / "handler.py").read_text()
+    view = code["FeedingView.swift"]
+    card = view.split("struct FedCard: View {")[1].split("\nstruct FeedingSheet")[0]
+    # Nothing at all with the flag off.
+    assert "if session.me?.feeding == true {" in card
+    assert '.accessibilityIdentifier("cat.fed.log")' in card and "GroupBox {" in card
+    sheet = view.split("struct FeedingSheet: View {")[1]
+    # The system's own sheet: a Form, Cancel and the confirmation, and the
+    # terms' dialog the sheet asks itself.
+    for part in ("NavigationStack {", "Form {", ".cancellationAction", ".confirmationAction", ".termsDialog(session, inSheet: true)"):
+        assert part in sheet, part
+    # No spots known: no "Where?". At most one chosen; a second tap takes
+    # it back.
+    assert "if !spots.isEmpty {" in sheet
+    assert "spot = spot == each.id ? nil : each.id" in sheet
+    assert "Campus.spots(near: cat.regionId)" in sheet
+    # The id made once, when the sheet opens; the terms before the write.
+    assert "@State private var feedingId = Ulid.make()" in sheet
+    send = sheet.split("private func send() async {")[1]
+    assert send.index("session.termsFirst(changed: changed)") < send.index("world.backend.logFeeding(")
+    assert "FeedingBody(feedingId: feedingId, spotId: spot)" in send
+    # A refusal: the sheet stays (no dismiss), the card is not told.
+    refused = send.split("} catch {")[2]
+    assert 'case "too_soon":\n                    said = FeedingWords.tooSoon' in refused
+    assert 'case "rate_limited":\n                    said = FeedingWords.enoughToday' in refused
+    assert "said = FeedingWords.failed(refusal.message)" in refused
+    assert "fed(" not in refused
+    # On a cat's page, after what is said of it and before the poll, as in
+    # web/social/cat.js; a feeding sets the card's "last fed" and thanks.
+    page = code["CatView.swift"]
+    body = page.split("case .loaded(let detail):")[1]
+    assert body.index("CatAbout(") < body.index("FedCard(") < body.index("NamePollSection(")
+    fed = page.split("private func fed(_ at: Date) {")[1].split("\n    }\n")[0]
+    assert "cat.lastFedAt = at" in fed and "thanks = FeedingWords.done(title)" in fed
+
+
+def test_a_feeding_goes_by_the_route_of_the_api_and_the_trail_says_no_cat():
+    code = sources()
+    live = code["Backend.swift"].split("final class StandInBackend")[0]
+    api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "| `POST /cats/{catId}/feedings` | `{feedingId, spotId?}`." in api
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '("POST", rf"^/api/v1/cats/(?P<cat_id>{ID})/feedings$", _feed, "user")' in handler
+    call = live.split("func logFeeding(catId: String, _ feeding: FeedingBody) async throws -> Date? {")[1].split("\n    }\n")[0]
+    assert 'exchange("POST", "/cats/\\(Auth.encode(catId))/feedings", body: feeding.body, as: "feeding", quiet: true)' in call
+    assert 'Read.date(answer.json["lastFedAt"])' in call
+    # "api: feeding 200 in … ms", "api: feeding refused (too_soon)".
+    assert 'trail.mark("api: feeding \\(answer.status) in \\(Int(Date().timeIntervalSince(began) * 1000)) ms")' in call
+    assert 'trail.mark("api: feeding refused (\\(refusal.code ?? "\\(refusal.status)"))")' in call
+    body = live.split("struct FeedingBody: Equatable {")[1].split("\n}\n")[0]
+    assert 'var body: [String: Any] = ["feedingId": feedingId]' in body
+    assert 'body["spotId"] = spotId' in body and "if let spotId {" in body
+    # The server's words for the refusals the sheet names.
+    assert 'code="too_soon"' in handler
+    # Never which cat, which spot or who: no line built from them.
+    for name in ("FeedingView.swift", "CatView.swift"):
+        for mark in re.findall(r"trail\.mark\((.*)\)", code[name]):
+            for word in ("cat", "spot", "name", "feedingId"):
+                assert f"\\({word}" not in mark, mark
+    for mark in re.findall(r"trail\.mark\((.*)\)", call):
+        assert "catId" not in mark and "spotId" not in mark, mark
+    # The stand-in: Shachor answers too_soon, the others the clock's now;
+    # 404 with the flag off; the terms first.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    fake = stand_in.split("func logFeeding(catId: String, _ feeding: FeedingBody) async throws -> Date? {")[1].split("\n    }\n")[0]
+    assert 'if catId == "c2" {' in fake and 'code: "too_soon"' in fake
+    assert "if feedingOff {" in fake and "try termsFirst()" in fake
+    assert '"-feedingOff"' in code["BGUCatsApp.swift"]
+
+
+def test_the_feeding_walk_keeps_its_pictures_and_tries_the_flag_off():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    # In the Blocked pair, a launch after its own: the step holds thirteen
+    # tests, and a fourteenth would need its limit raised in an owner path.
+    assert 'blocked(look: "light")\n        feeding(look: "light")' in tests
+    assert 'blocked(look: "dark")\n        feeding(look: "dark")' in tests
+    walk = tests.split("private func feeding(look: String) {")[1].split("\n    }\n")[0]
+    for name in ("feeding", "cat-fed", "feeding-too-soon"):
+        assert f'keep(app, "{name}-\\(look)")' in walk, name
+    assert 'expect(app, "cat.fed.last", "Last fed just now")' in walk
+    assert '"Thanks! Mitzi\'s feeding is logged."' in walk
+    assert '"You logged a feeding for this cat a short while ago."' in walk
+    assert 'off.launchArguments = ["-uiTesting", "-look", look, "-feedingOff"]' in walk
+    # The cat page's picture has the card in it.
+    cats = tests.split("private func cats(_ app: XCUIApplication, look: String) {")[1]
+    assert cats.index('reveal(feedButton, in: app)') < cats.index('keep(app, "cat-\\(look)")')
+    # A sheet dims the page behind it.
+    assert 'name.hasPrefix("feeding-")' in tests
+    # The README no longer lists it as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "Feed a cat" not in missing

@@ -211,6 +211,11 @@ final class ScreensUITests: XCTestCase {
         let first = app.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["By the library steps again, asleep in the sun."].exists, "The first post's words are not on screen. \(onScreen(app))")
+        // The area it was met in, after the time, read with it as one
+        // phrase: the first post has one (`library`).
+        let met = find(app, "post.when.p1")
+        XCTAssertTrue(met.label.hasPrefix("@first.tester · "), "The first post's line does not start with its author. \(met.label)")
+        XCTAssertTrue(met.label.hasSuffix(", at Aranne Library"), "The first post does not say where it was met. \(met.label)")
         // The author first, while the feed is at its top: scrolled back
         // up to it, the first post's author stops under the navigation
         // bar, and a tap there lands on the bar (the light walk,
@@ -248,6 +253,12 @@ final class ScreensUITests: XCTestCase {
         reveal(app.descendants(matching: .any)["menu.p1"].firstMatch, in: app)
         let other = app.descendants(matching: .any)["menu.p3"].firstMatch
         reveal(other, in: app)
+        // The third's area is an id this app does not know: no place, and
+        // never the id.
+        let unknown = find(app, "post.when.p3").label
+        XCTAssertTrue(unknown.hasPrefix("@second.tester · "), "The third post's line is not there. \(onScreen(app))")
+        XCTAssertFalse(unknown.contains(", at ") || unknown.contains("old-quad"), "A post with an unknown area shows one. \(unknown)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "old-quad")).firstMatch.exists, "An area's raw id is on screen. \(onScreen(app))")
         XCTAssertFalse(app.descendants(matching: .any)["like.p2"].firstMatch.exists, "The deleted post came back. \(onScreen(app))")
 
         // On anyone else's: Report, a sheet with the six reasons, and thanks.
@@ -323,7 +334,7 @@ final class ScreensUITests: XCTestCase {
         for line in ["feed: 3 posts, 1 vote card", "poll: voted", "feed: voted", "poll: vote taken back", "feed: vote taken back", "feed: opened an author", "person: opened"] {
             XCTAssertTrue(homeTrail.contains(line), "App info did not keep \"\(line)\".")
         }
-        for word in ["Laila", "laila", "Kafe", "Shachor", "First Tester"] {
+        for word in ["Laila", "laila", "Kafe", "Shachor", "First Tester", "Aranne Library", "old-quad"] {
             XCTAssertFalse(homeTrail.contains(word), "The trail holds \"\(word)\".")
         }
         keep(app, "app-info-\(look)")
@@ -356,6 +367,8 @@ final class ScreensUITests: XCTestCase {
         // Between the posts: below the first, above the second.
         let second = find(app, "menu.p2")
         reveal(second, in: app)
+        // The member's own post has no area: its line is the time alone.
+        XCTAssertFalse(find(app, "post.when.p2").label.contains(", at "), "A post with no area shows one. \(find(app, "post.when.p2").label)")
         XCTAssertLessThan(find(app, "vote.foot.c2").frame.maxY, second.frame.minY, "The vote card is not above the second post. \(onScreen(app))")
         reveal(laila, in: app)
         keep(app, "home-\(look)")
@@ -520,6 +533,15 @@ final class ScreensUITests: XCTestCase {
             XCTAssertTrue(find(app, part).waitForExistence(timeout: patience), "Mitzi's page has no \(part). \(onScreen(app))")
         }
         XCTAssertTrue(app.staticTexts["You met this cat 2 times."].exists, "\"You met\" does not say how often. \(onScreen(app))")
+        // When she was last fed, and "I fed this cat": the `feeding` flag
+        // is on. Scrolled to, so the card is in the picture. The sheet is
+        // the feeding walk's (#177).
+        let feedButton = find(app, "cat.fed.log")
+        XCTAssertTrue(feedButton.waitForExistence(timeout: patience), "Mitzi's page has no feeding card. \(onScreen(app))")
+        reveal(feedButton, in: app)
+        let lastFed = find(app, "cat.fed.last").label
+        XCTAssertTrue(lastFed.hasPrefix("Last fed ") && lastFed != "Last fed just now", "The card does not say when she was last fed. \(lastFed)")
+        XCTAssertTrue(find(app, "cat.fed.by").exists, "The card does not say who logs feedings. \(onScreen(app))")
         keep(app, "cat-\(look)")
 
         // Her post, on the feed's own card: taking the like back and
@@ -1145,13 +1167,18 @@ final class ScreensUITests: XCTestCase {
     }
 
     // A test pair of its own (#172): the friends walk is near its limit
-    // already on a slow Mac.
-    func testBlockedInLight() {
+    // already on a slow Mac. Feeding joined it (#177): the walk's cat page
+    // is long already, both are short launches of their own, and the step's
+    // limit holds thirteen tests, no more (.github/workflows/ios.yml, an
+    // owner path).
+    func testBlockedAndFeedingInLight() {
         blocked(look: "light")
+        feeding(look: "light")
     }
 
-    func testBlockedInDark() {
+    func testBlockedAndFeedingInDark() {
         blocked(look: "dark")
+        feeding(look: "dark")
     }
 
     /// Blocked people, a launch of its own: nobody blocked yet; Second
@@ -1255,6 +1282,120 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Blocked people"].waitForExistence(timeout: patience), "Blocked people did not open. \(onScreen(app))")
     }
 
+    /// "I fed this cat": on Mitzi's page, the sheet with the spots of her
+    /// place first, one chosen, a second tap taking it back and a third
+    /// choosing it again; logged, and the card says "Last fed just now"
+    /// and thanks. On Shachor's, whom the member fed a short while ago:
+    /// refused, said in the sheet, which stays, and the card unchanged.
+    /// What the made-up server was asked, and the trail. Then a launch
+    /// with the `feeding` flag off: no card at all.
+    private func feeding(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        let tab = app.tabBars.buttons["Cats"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        let mitzi = find(app, "gallery.c1")
+        XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
+        mitzi.tap()
+        let log = app.buttons["cat.fed.log"].firstMatch
+        XCTAssertTrue(log.waitForExistence(timeout: patience), "Mitzi's page has no \"I fed this cat\". \(onScreen(app))")
+        XCTAssertEqual(log.label, "I fed this cat")
+        reveal(log, in: app)
+        log.tap()
+
+        // The sheet: the question, the lead, "Where?" with the library's
+        // spot first (she is usually near the library), nothing chosen.
+        let sheet = app.navigationBars["You fed Mitzi?"]
+        XCTAssertTrue(sheet.waitForExistence(timeout: patience), "\"I fed this cat\" did not open the sheet. \(onScreen(app))")
+        expect(app, "feeding.lead", "Log food or water you left out, so everyone can see when this cat last ate.")
+        XCTAssertTrue(find(app, "feeding.where").exists, "The sheet has no \"Where?\". \(onScreen(app))")
+        let steps = app.buttons["feeding.spot.library-steps"].firstMatch
+        let yard = app.buttons["feeding.spot.union-yard"].firstMatch
+        let gate = app.buttons["feeding.spot.dorms-gate"].firstMatch
+        XCTAssertTrue(steps.waitForExistence(timeout: patience) && yard.exists && gate.exists, "The sheet does not list the three spots. \(onScreen(app))")
+        XCTAssertLessThan(steps.frame.minY, yard.frame.minY, "The spot of her own place is not first.")
+        XCTAssertLessThan(yard.frame.minY, gate.frame.minY, "The other spots are not in the file's order.")
+        for spot in [steps, yard, gate] {
+            XCTAssertEqual(spot.value as? String, "not chosen", "\(spot.identifier) is chosen before any tap.")
+        }
+        // At most one: a tap chooses, another spot moves the choice, a
+        // second tap on it takes it back.
+        yard.tap()
+        XCTAssertEqual(yard.value as? String, "chosen", "A spot tapped is not chosen.")
+        steps.tap()
+        XCTAssertEqual(steps.value as? String, "chosen")
+        XCTAssertEqual(yard.value as? String, "not chosen", "Two spots are chosen at once.")
+        steps.tap()
+        XCTAssertEqual(steps.value as? String, "not chosen", "A second tap did not take the choice back.")
+        steps.tap()
+        XCTAssertEqual(steps.value as? String, "chosen")
+        keep(app, "feeding-\(look)")
+
+        // Logged: the sheet closes, the card says just now, and thanks.
+        app.buttons["feeding.send"].firstMatch.tap()
+        XCTAssertTrue(gone(sheet), "The sheet stayed after the feeding was logged. \(onScreen(app))")
+        expect(app, "cat.fed.last", "Last fed just now")
+        let thanks = find(app, "cat.fed.thanks")
+        XCTAssertTrue(thanks.waitForExistence(timeout: patience), "The page does not thank the member. \(onScreen(app))")
+        XCTAssertEqual(thanks.label, "Thanks! Mitzi's feeding is logged.")
+        reveal(thanks, in: app)
+        keep(app, "cat-fed-\(look)")
+
+        // Shachor, fed by the member a short while ago: refused.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let shachor = find(app, "gallery.c2")
+        XCTAssertTrue(shachor.waitForExistence(timeout: patience), "Back did not come to the gallery. \(onScreen(app))")
+        reveal(shachor, in: app)
+        shachor.tap()
+        let again = app.buttons["cat.fed.log"].firstMatch
+        XCTAssertTrue(again.waitForExistence(timeout: patience), "Shachor's page has no \"I fed this cat\". \(onScreen(app))")
+        let before = find(app, "cat.fed.last").label
+        reveal(again, in: app)
+        again.tap()
+        let his = app.navigationBars["You fed Shachor?"]
+        XCTAssertTrue(his.waitForExistence(timeout: patience), "The sheet did not open on Shachor's page. \(onScreen(app))")
+        app.buttons["feeding.send"].firstMatch.tap()
+        expect(app, "feeding.said", "You logged a feeding for this cat a short while ago.")
+        XCTAssertTrue(his.exists, "The sheet closed on a refusal. \(onScreen(app))")
+        keep(app, "feeding-too-soon-\(look)")
+        app.buttons["feeding.cancel"].firstMatch.tap()
+        XCTAssertTrue(gone(his), "Cancel did not close the sheet. \(onScreen(app))")
+        XCTAssertEqual(find(app, "cat.fed.last").label, before, "A refused feeding changed the card.")
+        XCTAssertFalse(find(app, "cat.fed.thanks").exists, "A refused feeding was thanked for. \(onScreen(app))")
+
+        // What the made-up server was asked, and what the trail kept:
+        // never who, which cat or which spot.
+        let shown = appInfo(app)
+        XCTAssertEqual(served(shown).filter { $0.hasPrefix("feeding") }, ["feeding c1 at library-steps", "feeding c2"], "Not one feeding each, with the spot chosen: \(served(shown))")
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["feeding: logged", "feeding: refused (too_soon)"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Mitzi", "Shachor", "Library steps", "library-steps"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+
+        // The `feeding` flag off: a cat's page has no card at all.
+        let off = XCUIApplication()
+        off.launchArguments = ["-uiTesting", "-look", look, "-feedingOff"]
+        off.launch()
+        let offTab = off.tabBars.buttons["Cats"]
+        XCTAssertTrue(offTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(off))")
+        offTab.tap()
+        let offCat = find(off, "gallery.c1")
+        XCTAssertTrue(offCat.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(off))")
+        offCat.tap()
+        XCTAssertTrue(find(off, "cat.met").waitForExistence(timeout: patience), "Mitzi's page did not open. \(onScreen(off))")
+        for part in ["cat.fed", "cat.fed.log", "cat.fed.last"] {
+            XCTAssertFalse(find(off, part).exists, "With the feeding flag off, the page shows \(part). \(onScreen(off))")
+        }
+        XCTAssertFalse(off.buttons["I fed this cat"].exists, "With the feeding flag off, the page has \"I fed this cat\". \(onScreen(off))")
+        off.terminate()
+    }
+
     func testScanInLight() {
         scan(look: "light")
     }
@@ -1354,9 +1495,11 @@ final class ScreensUITests: XCTestCase {
         let older = app.staticTexts["By the library steps again, asleep in the sun."].firstMatch
         XCTAssertTrue(!older.exists || mine.frame.minY < older.frame.minY, "The new post is not first. \(onScreen(app))")
         // Made a moment ago: "Just now", never "in 0s".
-        let fresh = app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", " · Just now")).firstMatch
+        // The line under the name is one element (the time and the area,
+        // read together), not a static text.
+        let fresh = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", " · Just now")).firstMatch
         XCTAssertTrue(fresh.exists, "The new post does not say \"Just now\". \(onScreen(app))")
-        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
         keep(app, "home-after-post-\(look)")
 
         // A second encounter, of a cat that isn't here: one photo, the
@@ -1700,7 +1843,7 @@ final class ScreensUITests: XCTestCase {
         let dimmed = name.hasPrefix("terms-") || name.hasPrefix("delete-account-") || name.hasPrefix("profile-photo-menu-")
             || name.hasPrefix("friends-menu-") || name.hasPrefix("friends-remove-")
             // A sheet leaves a dimmed strip of the page above it.
-            || name.hasPrefix("invite-")
+            || name.hasPrefix("invite-") || name.hasPrefix("feeding-")
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.

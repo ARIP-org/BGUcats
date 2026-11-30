@@ -5,12 +5,12 @@ TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
 the phone as it lands. Built so far: the frame (four tabs of the system's
 own controls, so the glass is iOS's), signing in, Home with the feed
-(posts, their photos, a like, the terms asked before the first like,
+(posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
-gallery and a cat's page with its name poll), Profile (the photo, the
+gallery and a cat's page with its name poll and "I fed this cat"), Profile (the photo, the
 name, the username, my posts, friends, the invite and a person's page,
 blocked people with Unblock, achievements, signing out and deleting the account), and "App info".
 
@@ -34,6 +34,7 @@ blocked people with Unblock, achievements, signing out and deleting the account)
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
+| `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
 | `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
 | `ScanFlow.swift` | where the member is in Scan a cat after "Send", kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
@@ -92,7 +93,8 @@ defined, one iOS version, nothing that signs.
   (#150, 2026-11-27), and the invite with the terms not accepted took
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
   (`testInviteBeforeTermsIn…`), and so is Blocked people
-  (`testBlockedIn…`, #172). The step holds thirteen tests at their
+  (`testBlockedAndFeedingIn…`, #172; a cat's feeding joined it in #177,
+  a launch after Blocked people's, rather than a fourteenth test). The step holds thirteen tests at their
   longest, thirteen now; past that its limit is raised in
   `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
@@ -128,7 +130,8 @@ defined, one iOS version, nothing that signs.
   `-offline` reaches nothing, `-postNotReadyOnce` answers the first
   post `not_ready`, and `-flowBroken` leaves a kept flow that reads as
   one and is not whole (the new-cat form with a coat the server does not
-  take), and `-achievementsFail` answers every `GET /achievements` 503. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  take), `-achievementsFail` answers every `GET /achievements` 503, and
+  `-feedingOff` turns the account's `feeding` flag off. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -205,6 +208,18 @@ defined, one iOS version, nothing that signs.
   the same thank you. Neither asks for the terms: the API does not. The
   trail says "post: deleted" and "report: sent (spam)", never which post
   or what the note said.
+- **A post's card says where the cat was met** (the web card's
+  `post-place` in `web/social/feed.js`). When the card from the API
+  carries `region` (the server sends it to the author and their friends
+  alone), the line under the name reads "@name · when", the system's
+  pin and the area's name from `Campus.places` (the copy of
+  `web/regions.json`), in English. No `region`, or an id this app does
+  not know: nothing at all, never the raw id (`Post.area`). It is text,
+  not a button: there is no map here yet. The line is one element, read
+  "@name · when, at {area}" (`PostCard.spoken`), under
+  `post.when.{postId}`. The stand-in's first post has one, the second
+  none, the third an id that is not a place; the walk holds all three.
+  The trail gains nothing, and neither does the privacy manifest.
 - **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
   app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
   `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
@@ -523,7 +538,7 @@ defined, one iOS version, nothing that signs.
   neither a name nor a username, is skipped (`Read.blocks`). The
   stand-in keeps whom the member blocked, newest first, and records
   "list blocks" and "unblock u-b"; the walk, a launch and a test pair of
-  their own (`testBlockedIn…`), blocks Second Tester from their page
+  their own (`testBlockedAndFeedingIn…`), blocks Second Tester from their page
   (opened from their post in the feed), finds them in the list, unblocks
   them and finds their post in the feed again. The trail says "blocked:
   opened", "blocked: 1 listed", "blocked: not loaded (503)", "block:
@@ -602,13 +617,50 @@ defined, one iOS version, nothing that signs.
   achievements 200 in … ms", never a number of points. The page reads
   the member's own counters and sends nothing: the privacy manifest
   gains no line.
+- **"I fed this cat", on a cat's page** (`FeedingView.swift`; the web
+  app's `FedCard` and `FeedingSheet` in `web/social/feeding.js`, and its
+  `fed.*` words, held to `web/i18n/en.json` by a Linux test). While `GET
+  /me`'s `flags.feeding` is on (`Me.feeding`), a card after what is said
+  of the cat and before the name poll, as in the web app: "Last fed
+  {when}" from the cat's `lastFedAt` ("Last fed just now" in the first
+  minute, "No feeding logged yet" with none), "Logged by people using
+  the app" under a time, and the button "I fed this cat". With the flag
+  off there is nothing of it at all. **The sheet** is the system's own
+  (`Form`, Cancel and "Log feeding" in its toolbar), titled "You fed
+  {name}?", with the lead and "Where? · optional": the campus's feeding
+  spots, those of the cat's own place first, then the rest in the file's
+  order (`Campus.spots(near:)`), at most one chosen, a second tap taking
+  it back; no spots known, no "Where?". The spots are `Campus.
+  feedingSpots`, a copy of `feedingSpots` in `web/regions.json` held to
+  it by a Linux test, as the places are. **Sending**: the terms first,
+  in the sheet's own dialog; then `POST /cats/{catId}/feedings` with
+  `{feedingId, spotId?}`, the `feedingId` a ULID made once when the sheet
+  opens, so a retry is the same feeding. On the answer the sheet closes,
+  the card shows the new `lastFedAt` and the page says "Thanks! {name}'s
+  feeding is logged." under the button, as the web app's toast. **A
+  refusal** is said in the sheet, which stays, and the card changes
+  nothing: `too_soon` "You logged a feeding for this cat a short while
+  ago.", `rate_limited` "That's enough feedings logged for today.",
+  anything else "Something went wrong: …". Achievements need nothing
+  new: the page shows "Cats fed" when the server sends it and reads
+  again each time it opens. The stand-in's Mitzi was fed three hours
+  ago, Shachor an hour ago and answers `too_soon`, the cat with no name
+  never; it records "feeding c1 at library-steps", made-up ids only.
+  The walk pictures the card (`cat`); the Blocked pair
+  (`testBlockedAndFeedingIn…`), in launches after its own, pictures the sheet with a spot chosen (`feeding`), the page after
+  (`cat-fed`) and the refusal (`feeding-too-soon`), then opens a cat's
+  page under `-feedingOff` and finds no card. The trail says "feeding:
+  logged", "feeding: refused (too_soon)", "api: feeding 200 in … ms" and
+  "api: feeding refused (too_soon)", never who, which cat or which spot.
+  A feeding is Other User Content, already in the privacy manifest: it
+  gains no line.
 
 ## Not here yet
 
-In the feed: the area, and a page with the full terms (the
+In the feed: a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
 guesses, "My proposals" (`GET /me/proposals`), video, and uploading
-while the app is closed. On a cat's page: the map, and "Feed a cat".
+while the app is closed. On a cat's page: the map.
 In Profile: taking the profile photo with the camera, "My proposals", and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is

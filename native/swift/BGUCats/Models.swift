@@ -29,6 +29,9 @@ struct Me: Equatable {
     /// The account's `achievements` flag (`GET /me`'s `flags`): Profile
     /// has its Achievements row only while it is on, as the web app's card.
     var achievements: Bool = false
+    /// The account's `feeding` flag (`GET /me`'s `flags`): a cat's page
+    /// has "I fed this cat" only while it is on, as the web app's card.
+    var feeding: Bool = false
 }
 
 /// `GET /achievements` (docs/app-plan/04-api.md): the member's points and
@@ -138,6 +141,16 @@ struct Post: Equatable, Identifiable {
     /// Its author alone is told: it names a new cat an admin has not
     /// confirmed yet (the proposal is still open), so nobody else sees it.
     var heldForNewCat: Bool = false
+    /// The campus area it was met in, a place's id (`region` on the card;
+    /// the server sends it to the author and their friends alone).
+    var region: String? = nil
+
+    /// The area's name in the web app's words (web/regions.json), if it is
+    /// a campus place this app knows; nil otherwise, and the card shows
+    /// nothing, never the raw id.
+    var area: String? {
+        region.flatMap { id in Campus.places.first { $0.id == id }?.name }
+    }
 
     /// Its state in the web app's words (`post.state.*`,
     /// `post.waitingNewCat`), when it is not simply public; nil when it is.
@@ -179,6 +192,9 @@ struct Cat: Equatable, Identifiable {
     var likes: Int? = nil
     var lastSeenAt: Date? = nil
     var firstSeenAt: Date? = nil
+    /// When someone using the app last logged a feeding of it; nil when
+    /// nobody has (or the `feeding` flag is off).
+    var lastFedAt: Date? = nil
 
     /// The web app's words for a cat with no name yet (`cat.noName`).
     static let noName = "A cat with no name yet"
@@ -305,6 +321,27 @@ enum Campus {
         Choice(id: "lawn", name: "Sports lawn"),
     ]
     static let elsewhere = Choice(id: "elsewhere", name: "Somewhere else")
+
+    /// A feeding spot (`feedingSpots` in web/regions.json): the campus's
+    /// set places to leave food or water, each in one of the places.
+    struct Spot: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let regionId: String
+    }
+
+    /// "Where?" on the feeding sheet, in the file's order.
+    static let feedingSpots = [
+        Spot(id: "library-steps", name: "Library steps", regionId: "library"),
+        Spot(id: "union-yard", name: "Student Union yard", regionId: "union"),
+        Spot(id: "dorms-gate", name: "Dorms gate", regionId: "dorms"),
+    ]
+
+    /// The spots of the cat's own place first, then the rest, each in the
+    /// file's order (`near` in web/social/feeding.js).
+    static func spots(near regionId: String?) -> [Spot] {
+        feedingSpots.filter { $0.regionId == regionId } + feedingSpots.filter { $0.regionId != regionId }
+    }
 }
 
 /// Friends' votes on one cat's name, as the feed sends them (`type:
@@ -438,7 +475,8 @@ enum Read {
             namePending: (json["namePending"] as? Bool) ?? false,
             avatarPending: (json["avatarPending"] as? Bool) ?? false,
             inviteCode: text(json["inviteCode"]),
-            achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false
+            achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false,
+            feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false
         )
     }
 
@@ -500,7 +538,8 @@ enum Read {
             createdAt: date(json["createdAt"]),
             mine: (json["mine"] as? Bool) ?? false,
             state: text(json["state"]),
-            heldForNewCat: text((json["proposal"] as? [String: Any])?["status"]) == "open"
+            heldForNewCat: text((json["proposal"] as? [String: Any])?["status"]) == "open",
+            region: text(json["region"])
         )
     }
 
@@ -536,7 +575,8 @@ enum Read {
             posts: number(json["posts"]),
             likes: number(json["likes"]),
             lastSeenAt: date(json["lastSeenAt"]),
-            firstSeenAt: date(json["firstSeenAt"])
+            firstSeenAt: date(json["firstSeenAt"]),
+            lastFedAt: date(json["lastFedAt"])
         )
     }
 
