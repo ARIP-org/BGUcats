@@ -770,8 +770,7 @@ final class ScreensUITests: XCTestCase {
         let older = find(app, "menu.p4")
         reveal(older, in: app)
         XCTAssertFalse(find(app, "post.state.p4").exists, "A public post is marked. \(onScreen(app))")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        back(app, to: "Profile")
 
         // Delete account, last: the system's confirmation with the plan's
         // sentence. Cancel sends nothing.
@@ -2083,6 +2082,24 @@ final class ScreensUITests: XCTestCase {
         if !gone(dialog), button.exists {
             button.tap()
         }
+    }
+
+    /// Back, to the screen titled `title`. On a slow simulator a tap on
+    /// Back sent just after the swipes that reveal something can be lost:
+    /// My posts stayed up with its Back button on screen (the account
+    /// walk, 2026-11-30, a run that touched no screen of it). So Back is
+    /// tapped once it can be, and once more only if the screen has not
+    /// come after the walk's patience; then it must have come.
+    private func back(_ app: XCUIApplication, to title: String) {
+        let button = app.navigationBars.buttons.element(boundBy: 0)
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "Back cannot be tapped. \(onScreen(app))")
+        button.tap()
+        let bar = app.navigationBars[title]
+        if !bar.waitForExistence(timeout: patience), button.exists {
+            button.tap()
+        }
+        XCTAssertTrue(bar.waitForExistence(timeout: patience), "Back did not come to \(title). \(onScreen(app))")
     }
 
     private func keep(_ app: XCUIApplication, _ name: String) {
