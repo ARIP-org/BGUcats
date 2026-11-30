@@ -59,7 +59,7 @@ A session ticks its row in the pull request that finishes it.
 | L1 | Gate: internal beta | |
 | L2 | Gate: external TestFlight | |
 | L3 | Gate: production on | |
-| H0–H5 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29. **None starts before the owner answers CA1–CA11** |
+| H0–H5 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations). **H1 may start.** H0 is the owner's step O21, needed before the drill (H5) |
 | T0–T5 | Lost animals (`10-lost.md`) | proposed 2026-11-29. **None starts before the owner answers LA1–LA9** |
 
 ## The order
@@ -1420,9 +1420,15 @@ Strangers. Apple reviews the build.
 Two features the owner raised on 2026-11-29, each in a file of its own
 with its milestones: **cases** for a cat that is hurt or sick
 (`09-cases.md`, H0–H5) and **lost animals** (`10-lost.md`, T0–T5).
-Every one of their milestones needs answers that are not in
-`DECISIONS.md` yet (CA1–CA11, LA1–LA9), so none is the next milestone,
-for a session or for the planner, until they are.
+
+- **Cases:** the owner answered CA1–CA11 on 2026-11-30, so H1 (the
+  backend, behind the `cases` flag) may start, then H2 and H3 (the
+  iPhone app's two sides). H4 waits for N2 and O7, as push does. The
+  drill (H5) waits for the owner's step O21. Everything is off in
+  production, as every flag is.
+- **Lost animals:** every milestone needs LA1–LA9, which are not
+  answered, so none of them is the next milestone, for a session or for
+  the planner.
 
 ## After this plan
 
