@@ -228,8 +228,10 @@ def test_an_issue_is_a_feature_of_up_to_three_parts():
     prompt = step["with"]["prompt"]
     assert "An issue may name up to three parts (Part 1, Part 2, Part 3)" in prompt
     assert "build every one" in prompt and "part by part" in prompt
-    # Builds of one part took six to fifteen minutes.
+    # Builds of one part took six to fifteen minutes. The reworker gets the
+    # same: a pull request sent back can hold three parts.
     assert step["timeout-minutes"] >= 90
+    assert claude(builder(), "rework")["timeout-minutes"] >= 90
     assert int(re.search(r"--max-turns (\d+)", step["with"]["claude_args"])[1]) >= 250
 
 
