@@ -815,6 +815,24 @@ def test_a_dialogs_button_is_tapped_once_it_can_be_and_again_if_the_tap_was_lost
     assert not tapped, f"a dialog's button tapped without answer: {tapped}"
 
 
+def test_a_menu_is_opened_once_it_can_be_and_again_if_the_tap_was_lost():
+    # On a slow Mac a tap on a friend's menu, sent while the list still
+    # glided after a scroll, was lost: "A friend's menu has no Remove from
+    # friends", the button right there (2026-11-30). Every menu is opened
+    # through `openMenu`: once the button can be tapped, and once more only
+    # if its item has not come after the walk's patience and the button can
+    # still be tapped, which it cannot behind an open menu.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    helper = tests.split("private func openMenu(_ button: XCUIElement, in app: XCUIApplication, until words: String) -> XCUIElement {")[1].split("\n    }\n")[0]
+    assert 'NSPredicate(format: "hittable == true")' in helper and "timeout: patience" in helper
+    assert helper.count("button.tap()") == 2
+    assert helper.index("button.tap()") < helper.index("if !entry.waitForExistence(timeout: patience), button.isHittable {")
+    # The menus the walk opens: a friend's, a person's, the profile photo's.
+    for button in ("third", "second", "firstMenu", "menu", "photo"):
+        assert f"openMenu({button}, in: app, until: " in tests, button
+        assert f"        {button}.tap()\n" not in tests, f"{button} tapped bare"
+
+
 def test_the_walk_waits_with_one_patience_for_what_it_expects():
     # A wait is for "never", not for "slowly". The first walk runs on a
     # simulator still busy starting up: one question to it took nine
