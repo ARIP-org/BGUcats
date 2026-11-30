@@ -6,14 +6,18 @@ name: iOS
 # (native/), still checked here until it is removed. GitHub's macOS runners
 # stand in for the Mac nobody here owns.
 #
-# - swift: builds the Swift app, walks its UI tests through every screen in
-#   a simulator, in light and dark, keeping a picture of each, and archives
-#   it as the upload will. Swift cannot be compiled on Linux, so this is
-#   where anyone sees a screen before it is merged. No secrets, no signing,
-#   nothing uploaded. Runs on a pull request, and before every upload; for
-#   an upload it builds and archives only, since every change walked every
-#   screen on its own pull request (the reviewer passes none whose walk
-#   failed).
+# - changes: on a pull request, whether it changes anything the Macs build
+#   from. One that changes only words (a README) is not built or walked.
+# - swift: builds the Swift app and archives it as the upload will. Swift
+#   cannot be compiled on Linux, so this is where a change learns whether
+#   it builds. No secrets, no signing, nothing uploaded. Runs on a pull
+#   request, and before every upload.
+# - walk: on a pull request, three Macs at once walk the Swift app's UI
+#   tests through every screen in a simulator, in light and dark, each a
+#   third of the tests, keeping a picture of each screen. This is where
+#   anyone sees a screen before it is merged. An upload walks nothing:
+#   every change walked every screen on its own pull request (the reviewer
+#   passes none whose walk failed).
 # - simulator: builds the packed app unsigned and starts it in an iPhone
 #   simulator. No secrets. On a pull request only.
 # - testflight: archives the Swift app, signs it and uploads to TestFlight.
@@ -31,6 +35,7 @@ on:
       - "scripts/native_bundle.py"
       - "scripts/ios_screenshots.py"
       - "scripts/ios_archive.py"
+      - "scripts/ios_walk.py"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -50,9 +55,47 @@ env:
   BUNDLE_ID: org.arip.bgucats
 
 jobs:
+  # Whether the pull request changes anything the Macs build from. A
+  # README's change took a whole walk, seventy minutes, on 2026-11-30
+  # (#184): a pull request that changes only words (`*.md`) builds and
+  # walks nothing. No answer is not "only words": the jobs below run
+  # unless this said "false" (scripts/ios_walk.py).
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: which files it changes
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          : >"$RUNNER_TEMP/files"
+          for page in $(seq 1 30); do
+            got=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100&page=$page" --jq '.[].filename')
+            [ -n "$got" ] || break
+            printf '%s\n' "$got" >>"$RUNNER_TEMP/files"
+          done
+          cat "$RUNNER_TEMP/files"
+          code=$(python3 scripts/ios_walk.py changes <"$RUNNER_TEMP/files")
+          echo "Something the Macs build from: $code"
+          echo "code=$code" >>"$GITHUB_OUTPUT"
+
   simulator:
     # The packed app is no longer uploaded: its check is for a pull request.
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     runs-on: macos-26
     timeout-minutes: 30
     steps:
@@ -157,13 +200,80 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # The Swift app. One job builds it, runs it and looks at it: the Mac is
-  # the compiler, so a pull request learns here whether it even builds.
+  # The Swift app, built and archived: the Mac is the compiler, so a pull
+  # request learns here whether it even builds. Before an upload too, which
+  # needs it: so it runs unless a pull request changed only words.
   swift:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.changes.outputs.code != 'false') }}
     runs-on: macos-26
-    timeout-minutes: 280
+    timeout-minutes: 45
     env:
       PROJECT: native/swift/BGUCats.xcodeproj
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: choose a simulator
+        run: |
+          xcodebuild -version
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          runtimes = json.load(sys.stdin)["devices"]
+          phones = [
+              device["udid"]
+              for runtime in sorted(runtimes)
+              if ".iOS-" in runtime
+              for device in runtimes[runtime]
+              if device["name"].startswith("iPhone")
+          ]
+          print(phones[-1] if phones else "")
+          ')
+          if [ -z "$udid" ]; then
+            echo "::error::This runner has no iPhone simulator."
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcrun simctl list devices available | grep "$udid"
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+
+      # Signed "to run locally", as Xcode signs any simulator build: no
+      # team, no certificate, no profile.
+      - name: build it
+        run: |
+          xcodebuild -list -project "$PROJECT"
+          xcodebuild build-for-testing -quiet \
+            -project "$PROJECT" -scheme BGUCats \
+            -destination "id=$UDID" \
+            -derivedDataPath "$RUNNER_TEMP/derived-swift"
+
+      # The upload's own archive: a Release build for a real iPhone,
+      # unsigned, and a look at what is in it. A simulator build can pass
+      # while this fails; without it, the owner's upload would find out.
+      - name: archive it as the upload will
+        run: python3 scripts/ios_archive.py "$RUNNER_TEMP/check.xcarchive" --build 1
+
+  # Every screen, walked by three Macs at once: a third of the tests each,
+  # on a pull request only. One Mac walked them one after another for 67
+  # minutes (2026-11-30), and every change to the iPhone app waited that
+  # long for its review. Each test starts the app from nothing, so a test
+  # can run on any Mac. GitHub runs about five Macs at once for this
+  # account: three walking leave room for the other checks.
+  walk:
+    needs: changes
+    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
+    runs-on: macos-26
+    timeout-minutes: 130
+    strategy:
+      # Every Mac says how its share went, whatever another's did.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    env:
+      PROJECT: native/swift/BGUCats.xcodeproj
+      PART: ${{ matrix.part }}
+      PARTS: 3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -210,7 +320,6 @@ jobs:
       # the same road the walk takes, until that is quick. Its result is
       # not counted, and nor is its time limit; the walk decides.
       - name: wake the simulator
-        if: github.event_name == 'pull_request'
         timeout-minutes: 15
         continue-on-error: true
         run: |
@@ -241,29 +350,27 @@ jobs:
       # (#150, 2026-11-27), so the walk is now cut by launch into tests of
       # their own (ScreensUITests). Each line "Test Case ... passed (N
       # seconds)" below says how long a test takes now. The step's own
-      # limit holds every test of ScreensUITests at its longest, so a hang
-      # is reported by the test that hung and not cut off by the step:
-      # sixteen tests, fifteen minutes each (tests/native/test_swift_app.py).
-      # Ten, not eight, since 2026-11-29: GitHub's Macs differ by half again
-      # in speed, and on a slow one two walks with every step passing ran
-      # nine minutes. Fifteen, not ten, since 2026-11-30: the same test took
-      # 342 seconds on one Mac and 567 on another, and every screen's walk
-      # in light ran past ten minutes with its dark twin passing in 456
-      # seconds (#182). Thirteen tests filled the old step exactly, so the
-      # builder could not split a long test either; there is room for three
-      # more now. A run where nothing hangs takes under an hour and a half,
-      # on a slow Mac.
-      # The whole of xcodebuild's output is kept with the pictures; the
-      # log here shows the lines that say what happened.
-      # Not before an upload: every change walked every screen on its own
-      # pull request, and on 2026-11-29 a TestFlight build failed after an
-      # hour, the app right, because a slow Mac took one test past its
-      # eight minutes.
-      - name: walk through every screen
-        if: github.event_name == 'pull_request'
-        timeout-minutes: 240
+      # limit holds every test of its share at its longest, so a hang is
+      # reported by the test that hung and not cut off by the step: with
+      # room for sixteen tests, six on one Mac, fifteen minutes each
+      # (tests/native/test_swift_app.py). Ten, not eight, since 2026-11-29:
+      # GitHub's Macs differ by half again in speed, and on a slow one two
+      # walks with every step passing ran nine minutes. Fifteen, not ten,
+      # since 2026-11-30: the same test took 342 seconds on one Mac and 567
+      # on another, and every screen's walk in light ran past ten minutes
+      # with its dark twin passing in 456 seconds (#182).
+      # Its share: every third test in name order (scripts/ios_walk.py), so
+      # a walk's twins, in light and in dark, are on different Macs. The
+      # whole of xcodebuild's output is kept with the pictures; the log
+      # here shows the lines that say what happened.
+      - name: walk through its share of the screens
+        timeout-minutes: 90
         run: |
           mkdir -p build/ios-swift
+          python3 scripts/ios_walk.py share "$PART" "$PARTS" >"$RUNNER_TEMP/share"
+          echo "This Mac walks part $PART of $PARTS:"
+          cat "$RUNNER_TEMP/share"
+          mapfile -t only <"$RUNNER_TEMP/share"
           xcrun simctl bootstatus "$UDID" -b
           set +e
           xcodebuild test-without-building \
@@ -271,7 +378,7 @@ jobs:
             -destination "id=$UDID" \
             -derivedDataPath "$RUNNER_TEMP/derived-swift" \
             -resultBundlePath "$RUNNER_TEMP/swift.xcresult" \
-            -only-testing:BGUCatsUITests/ScreensUITests \
+            "${only[@]}" \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 900 \
             -maximum-test-execution-time-allowance 900 \
@@ -281,23 +388,17 @@ jobs:
           echo "xcodebuild ended with $status"
           exit "$status"
 
-      # The upload's own archive: a Release build for a real iPhone,
-      # unsigned, and a look at what is in it. A simulator build can pass
-      # while this fails; without it, the owner's upload would find out.
-      - name: archive it as the upload will
-        run: python3 scripts/ios_archive.py "$RUNNER_TEMP/check.xcarchive" --build 1
-
       - name: the pictures
-        if: always() && github.event_name == 'pull_request'
+        if: always()
         run: |
           [ -d "$RUNNER_TEMP/swift.xcresult" ] || { echo "No result: the build did not get as far as the tests."; exit 0; }
           python3 scripts/ios_screenshots.py "$RUNNER_TEMP/swift.xcresult" build/ios-swift
 
       - name: keep the pictures
-        if: always() && github.event_name == 'pull_request'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-swift
+          name: ios-swift-walk-${{ matrix.part }}
           path: build/ios-swift/
           if-no-files-found: ignore
           retention-days: 14
