@@ -11,7 +11,7 @@ author opening their page, and friends' votes on a cat's name), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll and "I fed this cat"), Profile (the photo, the
-name, the username, my posts, friends, the invite and a person's page,
+name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
 blocked people with Unblock, achievements, signing out and deleting the account), and "App info".
 
 | File | |
@@ -24,7 +24,8 @@ blocked people with Unblock, achievements, signing out and deleting the account)
 | `Session.swift` | who is signed in, whether the app has started, and the terms first |
 | `Terms.swift` | the terms' words and their dialog |
 | `RootView.swift` | the first screen by state, and the tabs |
-| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, Achievements, My posts, App info, Friends, Sign out, Delete account; and the member's own posts |
+| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters, Achievements, My posts, App info, My proposals, Friends, Sign out, Delete account; and the member's own posts |
+| `MyProposalsView.swift` | My proposals: the new cats the member added and what became of each, and its words |
 | `FriendsView.swift`, `PersonView.swift` | Friends: the podium and the list, a friend's menu (remove, block, report); and a person's page |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
@@ -94,7 +95,12 @@ defined, one iOS version, nothing that signs.
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
   (`testInviteBeforeTermsIn…`), and so is Blocked people
   (`testBlockedAndFeedingIn…`, #172; a cat's feeding joined it in #177,
-  a launch after Blocked people's, rather than a fourteenth test). The step holds thirteen tests at their
+  a launch after Blocked people's, rather than a fourteenth test).
+  On a slow Mac the every-screen walk ran 9 min 50 s and the account's
+  9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
+  launches after the invite's (`achievementsLaunch`,
+  `achievementsFailed`), and My proposals launches after Scan a cat's
+  (`myProposalsLaunch`): the two shortest pairs. The step holds thirteen tests at their
   longest, thirteen now; past that its limit is raised in
   `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
@@ -131,7 +137,8 @@ defined, one iOS version, nothing that signs.
   post `not_ready`, and `-flowBroken` leaves a kept flow that reads as
   one and is not whole (the new-cat form with a coat the server does not
   take), `-achievementsFail` answers every `GET /achievements` 503, and
-  `-feedingOff` turns the account's `feeding` flag off. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  `-feedingOff` turns the account's `feeding` flag off, and
+  `-noProposals` leaves out the made-up member's earlier proposals. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -654,14 +661,51 @@ defined, one iOS version, nothing that signs.
   "api: feeding refused (too_soon)", never who, which cat or which spot.
   A feeding is Other User Content, already in the privacy manifest: it
   gains no line.
+- **My proposals** (`MyProposalsView.swift`; `GET /me/proposals`, B6
+  of `docs/app-plan/08-milestones.md`). The web app has no such page:
+  its words are the planner's draft (#180), all in `MyProposalsWords`,
+  so the owner changes them in one edit. A "My proposals" row in
+  Profile, after App info (one place only: Scan a cat has none), opens
+  a system `List` that reads the list each time it opens, newest first
+  as the server sends it; coming back from a cat it opened does not
+  read it again (`.task` runs on every appearance, so it is guarded),
+  and a pull does. A row: the name idea, or "No name idea"; "Sent
+  {when}" and the place when `regionId` is one of `Campus.places`
+  (never the raw id); and what became of it by `status`: `open`
+  "Waiting for an admin to look", `approved` "Added as a new cat",
+  `merged` "It is a cat we already know", `rejected` "Not added". **A
+  status this app does not know draws the row with no status line**,
+  never the word; `Proposal.statuses` is held to `STATUSES` in
+  `src/common/proposals.py` by a Linux test, so a status added on the
+  server is red until it has words here. An approved or merged one with
+  a `catId` opens that cat's page (`CatView`) and names the cat: the
+  page reads `GET /cats` once for the names when a row has a cat (no
+  cache of cats is shared between screens yet), and a failure of that
+  read leaves the names out and nothing else. Other rows open nothing.
+  "You have not added a new cat yet. Scan a cat that isn't here to add
+  one." when there are none; "Your proposals could not be loaded." with
+  Try again; loading; pull to refresh. A field left out is drawn with
+  what there is (`Read.proposals`): one with no id is known by its place
+  in the list. The stand-in answers the proposals made in the run, then
+  one of each status (the approved one became the cat with no name, the
+  merged one is Shachor, the rejected one's place is an id the app does
+  not know) and one with a status it does not know and nothing else; it
+  records "my proposals". A launch after Scan a cat's pictures the list
+  (`my-proposals`) and the cat opened from the approved one
+  (`cat-from-proposal`); another, under `-noProposals`, pictures
+  `my-proposals-none`. The trail says "my
+  proposals: opened", "my proposals: 5 listed", "my proposals: opened a
+  cat", "my proposals: not loaded (503)" and "api: my proposals 200 in …
+  ms", never a name idea, a place or an id. The page reads what the
+  member already sent: the privacy manifest gains no line.
 
 ## Not here yet
 
 In the feed: a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
-guesses, "My proposals" (`GET /me/proposals`), video, and uploading
+guesses, video, and uploading
 while the app is closed. On a cat's page: the map.
-In Profile: taking the profile photo with the camera, "My proposals", and the language, theme and notification
+In Profile: taking the profile photo with the camera, and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is
 its own issue, in the plan's order.

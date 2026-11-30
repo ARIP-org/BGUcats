@@ -1368,6 +1368,23 @@ What landed before the list below is in the roadmap.
   in a simulator only (`cat` with the card, `feeding` with a spot
   chosen, `cat-fed`, `feeding-too-soon`; and a launch with the flag
   off finds no card): not tried on a phone yet.
+- **Profile: "My proposals"** (#180, built 2026-11-30; B6's `GET
+  /me/proposals` on the Swift app): `MyProposalsView.swift`, a row in
+  Profile after App info, a system `List` read each time it opens. A row
+  per proposal, newest first: the name idea or "No name idea", "Sent
+  {when}", the place when it is a campus place the app knows, and what
+  became of it (`open` "Waiting for an admin to look", `approved` "Added
+  as a new cat", `merged` "It is a cat we already know", `rejected` "Not
+  added"); a status the app does not know has no status line, and a
+  Linux test holds the app's statuses to `STATUSES` in
+  `src/common/proposals.py`. Approved and merged ones with a `catId`
+  open that cat's page and name it (the page reads `GET /cats` for the
+  names); the others open nothing. The web app has no such page: the
+  words are the planner's draft, all in `MyProposalsWords`. No change
+  to the API; the privacy manifest gains nothing. Two launches
+  after Scan a cat's (one under `-noProposals`), not a fourteenth
+  test. Pictured in a simulator only (`my-proposals`,
+  `my-proposals-none`, `cat-from-proposal`): not tried on a phone yet.
 
 ---
 

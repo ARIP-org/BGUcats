@@ -284,6 +284,41 @@ struct Poll: Equatable {
     let locked: String?
 }
 
+/// One of the member's new-cat proposals as `GET /me/proposals` answers it
+/// (`proposal_view` in src/app/handler.py), as My proposals shows it. A
+/// field the server left out is empty or nil here, and the row is drawn
+/// with what there is.
+struct Proposal: Equatable, Identifiable {
+    /// `proposalId`; one with none gets its place in the list instead.
+    let id: String
+    /// "" when the member gave none.
+    let nameIdea: String
+    /// A campus place's id, "elsewhere", or nil.
+    let regionId: String?
+    /// `open`, `approved`, `merged` or `rejected` (`STATUSES` in
+    /// src/common/proposals.py); nil when not sent.
+    let status: String?
+    /// The cat it became (approved) or was found to be (merged).
+    let catId: String?
+    let createdAt: Date?
+
+    /// The statuses this app has words for, in `STATUSES`' order. A Linux
+    /// test holds them to src/common/proposals.py.
+    static let statuses = ["open", "approved", "merged", "rejected"]
+
+    /// The place's name in the web app's words, if it is a campus place
+    /// this app knows; nil otherwise, never the raw id.
+    var area: String? {
+        regionId.flatMap { id in Campus.places.first { $0.id == id }?.name }
+    }
+
+    /// The cat the row opens: only once an admin made it one, or found it
+    /// to be one already known.
+    var opensCat: String? {
+        status == "approved" || status == "merged" ? catId : nil
+    }
+}
+
 /// What a new-cat proposal is chosen from (`POST /proposals`): the server's
 /// fixed lists (src/common/proposals.py) and the campus places
 /// (web/regions.json), each with the web app's words (web/i18n/en.json).
@@ -655,6 +690,22 @@ enum Read {
             guard text(row["userId"]) != nil else { return nil }
             let shown = person(row)
             return shown.shownName.isEmpty ? nil : shown
+        }
+    }
+
+    /// `GET /me/proposals`: the member's proposals in the server's order
+    /// (newest first). Every one is kept, whatever it left out: one with no
+    /// id is known by its place in the list.
+    static func proposals(_ json: [String: Any]) -> [Proposal] {
+        (json["proposals"] as? [[String: Any]] ?? []).enumerated().map { index, row in
+            Proposal(
+                id: text(row["proposalId"]) ?? "proposal-\(index)",
+                nameIdea: text(row["nameIdea"]) ?? "",
+                regionId: text(row["regionId"]),
+                status: text(row["status"]),
+                catId: text(row["catId"]),
+                createdAt: date(row["createdAt"])
+            )
         }
     }
 
