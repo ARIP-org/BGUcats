@@ -560,6 +560,10 @@ final class ScreensUITests: XCTestCase {
         let lastFed = find(app, "cat.fed.last").label
         XCTAssertTrue(lastFed.hasPrefix("Last fed ") && lastFed != "Last fed just now", "The card does not say when she was last fed. \(lastFed)")
         XCTAssertTrue(find(app, "cat.fed.by").exists, "The card does not say who logs feedings. \(onScreen(app))")
+        // "Show on map" in the toolbar (#188); the map is the map walk's.
+        let toMap = app.buttons["cat.map"].firstMatch
+        XCTAssertTrue(toMap.exists, "Mitzi's page has no \"Show on map\". \(onScreen(app))")
+        XCTAssertEqual(toMap.label, "Show on map")
         keep(app, "cat-\(look)")
 
         // Her post, on the feed's own card: taking the like back and
@@ -1308,15 +1312,18 @@ final class ScreensUITests: XCTestCase {
     // already on a slow Mac. Feeding joined it (#177): the walk's cat page
     // is long already, both are short launches of their own, and the step's
     // limit holds thirteen tests, no more (.github/workflows/ios.yml, an
-    // owner path).
+    // owner path). The map joined it too (#188), a launch after the
+    // feeding's, rather than a fourteenth test.
     func testBlockedAndFeedingInLight() {
         blocked(look: "light")
         feeding(look: "light")
+        mapLaunch(look: "light")
     }
 
     func testBlockedAndFeedingInDark() {
         blocked(look: "dark")
         feeding(look: "dark")
+        mapLaunch(look: "dark")
     }
 
     /// Blocked people, a launch of its own: nobody blocked yet; Second
@@ -1535,6 +1542,104 @@ final class ScreensUITests: XCTestCase {
         }
         XCTAssertFalse(off.buttons["I fed this cat"].exists, "With the feeding flag off, the page has \"I fed this cat\". \(onScreen(off))")
         off.terminate()
+    }
+
+    /// The map, a launch of its own (#188). Every assertion is on the
+    /// sheet below the map and the page's own words, never on the map's
+    /// tiles: a simulator on a runner may draw them blank. From the Cats
+    /// tab's button, the whole campus with the placeholder line; the
+    /// library, where Mitzi lives alone; the Student Union, where nobody
+    /// does; the engineering building, whose Shachor opens his page with
+    /// no "Show on map" (the map is in the stack already). Then Mitzi's
+    /// own "Show on map", which opens on her place, its sheet up. The
+    /// cat with no place is in no habitat. And the trail, which says the
+    /// map opened and a habitat was chosen, never which nor whose.
+    private func mapLaunch(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        let tab = app.tabBars.buttons["Cats"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        XCTAssertTrue(find(app, "gallery.c1").waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
+        let button = app.buttons["cats.map"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: patience), "The Cats tab has no map button. \(onScreen(app))")
+        XCTAssertEqual(button.label, "Campus map")
+        button.tap()
+
+        // The whole campus: the places to choose, and the quiet line.
+        XCTAssertTrue(app.navigationBars["BGU campus"].waitForExistence(timeout: patience), "The map did not open. \(onScreen(app))")
+        expect(app, "map.placeholder", "These places are stand-ins until the real ones are set.")
+        expect(app, "map.hint", "Tap a place to see who lives there")
+        for place in ["engineering", "library", "union", "dorms", "lawn"] {
+            XCTAssertTrue(app.buttons["map.habitat.\(place)"].firstMatch.waitForExistence(timeout: patience), "The map's sheet has no \(place). \(onScreen(app))")
+        }
+        XCTAssertFalse(find(app, "map.habitat.name").exists, "A habitat is chosen before any tap. \(onScreen(app))")
+        keep(app, "map-\(look)")
+
+        // The library: Mitzi, with her grade; nobody else.
+        app.buttons["map.habitat.library"].firstMatch.tap()
+        expect(app, "map.habitat.name", "Aranne Library")
+        expect(app, "map.count", "1 cat lives here")
+        let mitzi = app.buttons["map.cat.c1"].firstMatch
+        XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The library's sheet does not list Mitzi. \(onScreen(app))")
+        XCTAssertTrue(mitzi.label.contains("Mitzi") && mitzi.label.contains("GPA 4.0"), "Mitzi's row says \(mitzi.label).")
+        for other in ["c2", "c3"] {
+            XCTAssertFalse(find(app, "map.cat.\(other)").exists, "The library's sheet lists \(other). \(onScreen(app))")
+        }
+        expect(app, "map.placeholder", "These places are stand-ins until the real ones are set.")
+        keep(app, "map-habitat-\(look)")
+
+        // Back to the campus, then the Student Union: nobody lives there.
+        app.buttons["map.close"].firstMatch.tap()
+        let union = app.buttons["map.habitat.union"].firstMatch
+        XCTAssertTrue(union.waitForExistence(timeout: patience), "The close button did not bring the places back. \(onScreen(app))")
+        union.tap()
+        expect(app, "map.habitat.name", "Student Union")
+        expect(app, "map.nobody", "No named cats here yet. Spotted one? Scan it.")
+        XCTAssertFalse(find(app, "map.count").exists, "An empty habitat counts cats. \(onScreen(app))")
+        keep(app, "map-empty-habitat-\(look)")
+
+        // The engineering building: Shachor, whose page opens from it,
+        // with no way to the map again.
+        app.buttons["map.close"].firstMatch.tap()
+        let engineering = app.buttons["map.habitat.engineering"].firstMatch
+        XCTAssertTrue(engineering.waitForExistence(timeout: patience), "The close button did not bring the places back. \(onScreen(app))")
+        engineering.tap()
+        expect(app, "map.count", "1 cat lives here")
+        let shachor = app.buttons["map.cat.c2"].firstMatch
+        XCTAssertTrue(shachor.waitForExistence(timeout: patience), "The engineering sheet does not list Shachor. \(onScreen(app))")
+        shachor.tap()
+        expect(app, "cat.name", "Shachor")
+        XCTAssertFalse(app.buttons["cat.map"].firstMatch.exists, "A cat's page opened from the map offers the map again. \(onScreen(app))")
+
+        // Mitzi's own "Show on map": her place, its sheet up.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["BGU campus"].waitForExistence(timeout: patience), "Back from Shachor did not come to the map. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "Back from the map did not come to the gallery. \(onScreen(app))")
+        let tile = find(app, "gallery.c1")
+        XCTAssertTrue(tile.waitForExistence(timeout: patience), "The Cats tab did not come back to the gallery. \(onScreen(app))")
+        reveal(tile, in: app)
+        tile.tap()
+        let show = app.buttons["cat.map"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: patience), "Mitzi's page has no \"Show on map\". \(onScreen(app))")
+        show.tap()
+        XCTAssertTrue(app.navigationBars["BGU campus"].waitForExistence(timeout: patience), "\"Show on map\" did not open the map. \(onScreen(app))")
+        expect(app, "map.habitat.name", "Aranne Library")
+        XCTAssertTrue(app.buttons["map.cat.c1"].firstMatch.waitForExistence(timeout: patience), "The map opened on her place does not list her. \(onScreen(app))")
+
+        // The trail: that the map opened and a habitat was chosen; no
+        // cat, no place.
+        let shown = appInfo(app)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["map: opened", "map: a habitat", "map: opened a cat"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Mitzi", "Shachor", "Aranne", "Student Union", "library", "engineering"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
     }
 
     // My proposals follows, launches of its own, beside the scan that
@@ -1999,9 +2104,13 @@ final class ScreensUITests: XCTestCase {
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.
         let photos = name.hasPrefix("my-posts-") || name.hasPrefix("person-")
-        let light = dimmed ? 0.52 : photos ? 0.58 : 0.65
+        // The map is Apple's tiles, which a simulator may draw or leave
+        // blank, under the sheet: both looks are kept a little further
+        // from the middle's grey than a screen of the app's own.
+        let map = name.hasPrefix("map-")
+        let light = map ? 0.5 : dimmed ? 0.52 : photos ? 0.58 : 0.65
         if name.hasSuffix("-dark") {
-            XCTAssertLessThan(bright, 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
+            XCTAssertLessThan(bright, map ? 0.42 : 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
         } else {
             XCTAssertGreaterThan(bright, light, "\(name) is not light: the screen's brightness is \(bright).")
         }
