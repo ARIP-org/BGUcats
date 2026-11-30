@@ -84,6 +84,11 @@ struct FedCard: View {
                         Label(thanks, systemImage: "checkmark.circle.fill")
                             .font(.subheadline)
                             .foregroundStyle(.green)
+                            // One element that says the sentence: left
+                            // alone, the checkmark is its own element
+                            // first, read as "Selected".
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(thanks)
                             .accessibilityIdentifier("cat.fed.thanks")
                     }
                 }
