@@ -197,13 +197,12 @@ final class ScreensUITests: XCTestCase {
         // above. It ends with the account deleted.
         profile(naming, look: look)
         naming.terminate()
-        // My proposals with none yet: a short launch of its own, here
-        // rather than a fourteenth test.
-        myProposalsNone(look: look)
     }
 
     /// Signed in, with the terms accepted: Home and a post's menus, Profile
-    /// and App info, then Cats. One launch, in this order.
+    /// and App info, then Cats. One launch, in this order. Achievements
+    /// are a launch of their own, in the invite's test (#180: on a slow
+    /// Mac this walk alone ran 9 min 50 s of its ten).
     private func walk(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
@@ -310,8 +309,6 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Test Member"].exists || app.descendants(matching: .any)["profile.me"].firstMatch.exists, "Profile does not say who is signed in.")
         XCTAssertTrue(signOutBelow(app), "Profile has no way to sign out.")
 
-        achievements(app, look: look)
-
         // Profile, then "App info".
         let row = app.descendants(matching: .any)["row.app-info"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
@@ -326,8 +323,6 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(shown.contains("feed: 3 posts"), "App info did not keep that the feed was read.")
         XCTAssertTrue(shown.contains("post: deleted"), "App info did not keep that a post was deleted.")
         XCTAssertTrue(shown.contains("report: sent (spam)"), "App info did not keep that a report was sent.")
-        XCTAssertTrue(shown.contains("achievements: opened"), "App info did not keep that Achievements opened.")
-        XCTAssertTrue(shown.contains("achievements: shown"), "App info did not keep that Achievements were read.")
         XCTAssertFalse(shown.contains("p2") || shown.contains("p3"), "App info names a post.")
         // The vote card's vote and the vote taken back, and the author
         // opened: what happened, never which cat, which name or whose page.
@@ -348,7 +343,6 @@ final class ScreensUITests: XCTestCase {
 
         cats(app, look: look)
         app.terminate()
-        achievementsFailed(look: look)
     }
 
     /// Friends' votes on Shachor's name, the card between the first post
@@ -470,6 +464,23 @@ final class ScreensUITests: XCTestCase {
 
         app.navigationBars["Achievements"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+    }
+
+    /// Achievements, a launch of its own (out of the every-screen walk,
+    /// #180): the page from Profile's row, and what App info kept of it.
+    private func achievementsLaunch(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        XCTAssertTrue(app.buttons["row.achievements"].firstMatch.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
+        achievements(app, look: look)
+        let shown = appInfo(app)
+        XCTAssertTrue(shown.contains("achievements: opened"), "App info did not keep that Achievements opened.")
+        XCTAssertTrue(shown.contains("achievements: shown"), "App info did not keep that Achievements were read.")
+        app.terminate()
     }
 
     /// A launch of its own, where `GET /achievements` always fails: the
@@ -754,8 +765,6 @@ final class ScreensUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
 
-        myProposals(app, look: look)
-
         // Delete account, last: the system's confirmation with the plan's
         // sentence. Cancel sends nothing.
         let deleteRow = app.buttons["profile.delete-account"].firstMatch
@@ -831,16 +840,39 @@ final class ScreensUITests: XCTestCase {
             "avatar: made ready, ",
             "avatar: refused (bad_photo)",
             "avatar: removed",
-            "my proposals: opened",
-            "my proposals: 5 listed",
-            "my proposals: opened a cat",
         ] {
             XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
         }
-        for word in ["Tess", "first.tester", "Tofu", "Pecan", "Biscuit", "Crumb", "01JC"] {
+        for word in ["Tess", "first.tester"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+    }
+
+    /// My proposals, a launch of its own after Scan a cat's (out of the
+    /// account's test, #180: on a slow Mac it ran 9 min 30 s of its ten):
+    /// the list from Profile, then what App info kept and the server was
+    /// asked; then the launch with none.
+    private func myProposalsLaunch(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        myProposals(app, look: look)
+        let shown = appInfo(app)
+        let asks = served(shown)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["my proposals: opened", "my proposals: 5 listed", "my proposals: opened a cat"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Tofu", "Pecan", "Biscuit", "Crumb", "01JC"] {
             XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
         }
         XCTAssertEqual(asks.filter { $0 == "my proposals" }.count, 1, "My proposals was not read once: \(asks)")
+        app.terminate()
+        myProposalsNone(look: look)
     }
 
     /// My proposals, from Profile: the made-up member's five, newest first,
@@ -967,12 +999,19 @@ final class ScreensUITests: XCTestCase {
     // A test of its own since 2026-11-29: in the friends walk it took that
     // test past its eight minutes on a slow Mac, and the TestFlight build
     // of that morning failed with every step passing.
+    // Achievements and their failure follow, launches of their own: the
+    // every-screen walk was cut off at ten minutes on a slow Mac (#180),
+    // and this test was the shortest, under two.
     func testInviteBeforeTermsInLight() {
         inviteBeforeTerms(look: "light")
+        achievementsLaunch(look: "light")
+        achievementsFailed(look: "light")
     }
 
     func testInviteBeforeTermsInDark() {
         inviteBeforeTerms(look: "dark")
+        achievementsLaunch(look: "dark")
+        achievementsFailed(look: "dark")
     }
 
     /// The usual first invite of a new tester, a launch and a test of its
@@ -1494,12 +1533,17 @@ final class ScreensUITests: XCTestCase {
         off.terminate()
     }
 
+    // My proposals follows, launches of its own, beside the scan that
+    // proposes a new cat (#180; out of the account's test, which neared
+    // its ten minutes on a slow Mac).
     func testScanInLight() {
         scan(look: "light")
+        myProposalsLaunch(look: "light")
     }
 
     func testScanInDark() {
         scan(look: "dark")
+        myProposalsLaunch(look: "dark")
     }
 
     /// Scan a cat: six photos, two of them from the gallery, sent as one
