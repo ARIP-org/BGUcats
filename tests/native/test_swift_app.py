@@ -155,7 +155,7 @@ def test_the_walks_time_limits_hold_every_test_at_its_longest():
     default = int(re.search(r"-default-test-execution-time-allowance (\d+)", test["run"]).group(1))
     most = int(re.search(r"-maximum-test-execution-time-allowance (\d+)", test["run"]).group(1))
     assert 420 <= default <= most
-    # Fifteen minutes (2026-11-30): the same test ran 385 seconds on one
+    # Fifteen minutes (2026-11-30): the same test ran 342 seconds on one
     # Mac and 567 on another, and every screen's walk passed ten on a slow
     # one with its twin at 456 (#182).
     assert most >= 900
