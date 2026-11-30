@@ -3,8 +3,9 @@ import SwiftUI
 /// A cat's page, pushed on the Cats tab's stack (`GET /cats/{catId}`, the
 /// web app's `web/social/cat.js`): its photos in a paged strip, its name
 /// and what named it, its place and coat, the description, the numbers the
-/// server sent, "You met" when the member has, the name poll
-/// (`NamePoll.swift`), and below them the cat's posts (`GET /cats/{catId}/posts`) on the feed's own card, like and menu
+/// server sent, "You met" when the member has, when it was last fed and
+/// "I fed this cat" (`FeedingView.swift`, with the `feeding` flag on), the
+/// name poll (`NamePoll.swift`), and below them the cat's posts (`GET /cats/{catId}/posts`) on the feed's own card, like and menu
 /// and all, and an author opens their page. What the server leaves out is left out here.
 struct CatView: View {
     let world: World
@@ -12,6 +13,10 @@ struct CatView: View {
     let catId: String
     /// The person whose page is open, from a post's author.
     @State private var author: Person?
+    /// The cat the feeding sheet is up for.
+    @State private var feeding: Cat?
+    /// "Thanks! …", once a feeding from this page went.
+    @State private var thanks: String?
     @State private var phase: Phase = .loading
     @StateObject private var posts: FeedModel
     @StateObject private var poll: PollModel
@@ -37,6 +42,11 @@ struct CatView: View {
             .postActions(posts, world: world)
             .navigationDestination(item: $author) { person in
                 PersonView(world: world, session: session, person: person)
+            }
+            .sheet(item: $feeding) { cat in
+                FeedingSheet(world: world, session: session, cat: cat, name: title) { at in
+                    fed(at)
+                }
             }
             .task {
                 if case .loading = phase {
@@ -84,6 +94,11 @@ struct CatView: View {
                     CatPhotos(detail: detail, photos: world.photos)
                     CatAbout(detail: detail, poll: poll.poll, now: world.now())
                         .padding(.horizontal)
+                    FedCard(session: session, cat: detail.cat, now: world.now(), thanks: thanks) {
+                        thanks = nil
+                        feeding = detail.cat
+                    }
+                    .padding(.horizontal)
                     NamePollSection(model: poll)
                     postsSection
                 }
@@ -141,6 +156,16 @@ struct CatView: View {
                 }
             }
         }
+    }
+
+    /// The feeding went: the card shows the cat's new "last fed", and the
+    /// page thanks the member, as the web app's toast does.
+    private func fed(_ at: Date) {
+        guard case .loaded(let detail) = phase else { return }
+        var cat = detail.cat
+        cat.lastFedAt = at
+        phase = .loaded(CatDetail(cat: cat, bio: detail.bio, met: detail.met, photos: detail.photos))
+        thanks = FeedingWords.done(title)
     }
 
     private func load() async {
