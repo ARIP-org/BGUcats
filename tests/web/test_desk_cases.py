@@ -70,3 +70,47 @@ def test_with_the_flag_off_the_list_has_no_switches(app, open_app):
     panel.locator(".row.person", has_text="@collaborator").wait_for()
     assert panel.get_by_role("switch").count() == 0
     assert panel.locator(".cases-switch").count() == 0
+
+
+def number_panel(open_app):
+    page = open_app(ADMIN)
+    go(page, "admins", "Only these Google accounts can sign in.")
+    panel = page.locator(".cases-number")
+    panel.wait_for()
+    return page, panel
+
+
+def test_an_admin_sets_and_clears_the_number_to_call(app, open_app, shot, cases_on):
+    """Cases (H1, 2): the number a reporter is shown to call (CA4), on the
+    People screen while the `cases` flag is on. None set: a line says that
+    no case can be opened. The number is made up (555)."""
+    page, panel = number_panel(open_app)
+    assert "cases cannot be opened until one is" in panel.inner_text()
+    panel.scroll_into_view_if_needed()
+    shot(page, "people-cases-no-number")
+
+    panel.get_by_role("textbox", name="Number to call").fill("+1 (555) 010-0199")
+    panel.get_by_role("textbox", name="Who answers the number").fill("The campus vet, made up")
+    panel.get_by_role("button", name="Save").click()
+    page.wait_for_selector(".toast:has-text('The number to call is set')")
+    panel = page.locator(".cases-number")
+    panel.locator(".cases-number-now").wait_for()
+    assert "+1 (555) 010-0199 · The campus vet, made up" in panel.inner_text()
+    assert app.api("GET", "/api/cases/settings")[1]["number"] == "+1 (555) 010-0199"
+    me = app.api("GET", "/api/v1/cases/info", email=ADMIN)[1]
+    assert me == {"ready": True, "number": "+1 (555) 010-0199", "label": "The campus vet, made up"}
+    panel.scroll_into_view_if_needed()
+    shot(page, "people-cases-number")
+
+    panel.get_by_role("textbox", name="Number to call").fill("")
+    panel.get_by_role("button", name="Save").click()
+    page.wait_for_selector(".toast:has-text('The number to call is cleared')")
+    page.locator(".cases-number-none").wait_for()
+    assert app.api("GET", "/api/cases/settings")[1]["number"] == ""
+
+
+def test_with_the_flag_off_there_is_no_number_panel(app, open_app):
+    page = open_app(ADMIN)
+    go(page, "admins", "Only these Google accounts can sign in.")
+    page.locator(".app-people").wait_for()
+    assert page.locator(".cases-number").count() == 0
