@@ -360,7 +360,7 @@ in its file; the workflows above check the same thing by permission.
 
 | Agent | Runs | Does | Its whole job is in |
 |---|---|---|---|
-| **Planner** | every three hours, 05:45 to 20:45 in Israel (since 2026-11-27; once a day before, which left the builder idle from a dawn merge to the next morning) | turns the owner's feedback, failures and the plan's next milestone into at most three small issues labeled `ready` | `docs/agents/planner.md` |
+| **Planner** | every three hours, 05:45 to 20:45 in Israel (since 2026-11-27; once a day before, which left the builder idle from a dawn merge to the next morning) | turns the owner's feedback, failures and the plan's next milestone into at most three issues labeled `ready`, each a feature of up to three parts (since 2026-11-30: one review, one walk for several features) | `docs/agents/planner.md` |
 | **Digest** | once a day, in the morning | one comment on the "Daily digest" issue: what needs the owner, what is broken, what merged, what is next | `docs/agents/digest.md` |
 
 Each is told one thing, every time it wakes: update to `main`, read its
