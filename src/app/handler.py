@@ -36,6 +36,7 @@ from common import (
     achievements,
     admission,
     api,
+    cases,
     encounters,
     ids,
     limits,
@@ -264,6 +265,12 @@ def _me_payload(user, role):
             "required": user.get("termsVersion") != TERMS_VERSION,
         },
         "flags": FLAGS,
+        # What the person may do with cases (09-cases.md, H1): both false
+        # while the account's `cases` flag is off. Only ever their own.
+        "cases": {
+            "member": cases.may_open(user, role, FLAGS),
+            "responder": cases.may_act(user, role, FLAGS),
+        },
     }
 
 

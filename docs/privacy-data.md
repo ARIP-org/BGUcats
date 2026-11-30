@@ -126,7 +126,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `POST#` | a post: its author, text and photos | Other User Content, Photos or Videos |
 | `PREDICTION` | the model's guess for a session | Nothing |
 | `PREDICTION#` | the model's guess for a session | Nothing |
-| `PROFILE` | the account: email, username, display name, profile photo, settings | Email Address, Name, User ID, Photos or Videos |
+| `PROFILE` | the account: email, username, display name, profile photo, settings, and the two cases marks an admin sets (may open a case, responder; H1), never sent to another member | Email Address, Name, User ID, Photos or Videos |
 | `PROPOSAL#` | a new-cat proposal, and who made it | Other User Content |
 | `PROPOSALS#` | an index: proposals by state | Nothing |
 | `PROPOSER#` | an index: a person's own proposals | User ID |

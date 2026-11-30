@@ -44,6 +44,8 @@ def test_the_desk_lists_everyone_who_has_opened_the_app(world):  # noqa: F811
         "createdAt",
         "bannedAt",
         "bannedBy",
+        "casesMember",
+        "casesResponder",
     }
     assert (one["status"], one["bannedAt"]) == ("active", None)
     assert desk_call("GET", "/api/people", email=HELPER)[0] == 403
@@ -145,7 +147,7 @@ def test_who_cannot_be_banned_and_who_cannot_ban(world, monkeypatch):  # noqa: F
     # With the app closed on the account there is nobody to ban.
     monkeypatch.setattr(desk, "SOCIAL", False)
     assert ban(world, FOURTH)[0] == 404
-    assert desk_call("GET", "/api/people")[1] == {"people": []}
+    assert desk_call("GET", "/api/people")[1] == {"people": [], "casesOn": False}
 
 
 def test_a_post_written_just_before_a_ban_is_never_shown(world):  # noqa: F811

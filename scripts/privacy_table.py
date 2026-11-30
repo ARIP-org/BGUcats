@@ -184,7 +184,7 @@ KEYS = {
     "META": ((), "the main item of whatever its partition is"),
     # ---- bgucats-social: people
     "USER#": ((USER_ID,), "everything of one account, under its id"),
-    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings"),
+    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, and the two cases marks an admin sets (may open a case, responder; H1), never sent to another member"),
     "IDENTITY#": ((EMAIL, USER_ID), "sign-in: from an email to its account"),
     "USERNAME#": ((USER_ID,), "from a username to its account"),
     "INVITE#": ((USER_ID,), "from an invite code to its account"),
