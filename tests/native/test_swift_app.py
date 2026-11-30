@@ -2970,7 +2970,11 @@ def test_my_proposals_is_a_row_in_profile_and_a_list_read_each_time_it_opens():
     # One place only: not a second entry in Scan a cat.
     assert [name for name, text in code.items() if "MyProposalsView(" in text and name != "MyProposalsView.swift"] == ["ProfileView.swift"]
     page = code["MyProposalsView.swift"]
-    assert '.task {\n            world.trail.mark("my proposals: opened")\n            await model.load()' in page
+    assert '.task {\n            guard !opened else { return }\n            opened = true\n            world.trail.mark("my proposals: opened")\n            await model.load()' in page
+    # Once a page: coming back from a cat it opened does not read it again
+    # (the walk counts one GET /me/proposals), and a pull does.
+    assert "@State private var opened = false" in page
+    assert ".refreshable {\n            await model.load()" in page
     assert "List {" in page and '"my-proposals.retry"' in page and '"my-proposals.loading"' in page
     # A row with a cat opens CatView; the others open nothing.
     assert "if let catId = proposal.opensCat {\n                            NavigationLink {" in page
