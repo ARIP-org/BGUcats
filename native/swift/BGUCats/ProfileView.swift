@@ -4,7 +4,7 @@ import SwiftUI
 /// Profile (the web app's `Profile` in web/social/home.js, and its words):
 /// who is signed in, with the profile photo chosen, replaced or removed
 /// from a menu on it; the display name and the username changed in their
-/// rows, the counters, My posts, App info, Sign out, and Delete account
+/// rows, the counters, My posts, My proposals, App info, Sign out, and Delete account
 /// last. The system's own `List`, fields, menu, picker and alerts.
 struct ProfileView: View {
     let world: World
@@ -94,6 +94,14 @@ struct ProfileView: View {
                         Label("App info", systemImage: "info.circle")
                     }
                     .accessibilityIdentifier("row.app-info")
+                    // After App info, so the rows above stay where the
+                    // walks find them.
+                    NavigationLink {
+                        MyProposalsView(world: world, session: session)
+                    } label: {
+                        Label(MyProposalsWords.title, systemImage: "pawprint")
+                    }
+                    .accessibilityIdentifier("row.my-proposals")
                 }
 
                 // A section of its own, below the two rows above, so they

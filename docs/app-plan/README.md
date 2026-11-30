@@ -17,6 +17,15 @@ frozen copy; the owner said none is needed (O2): the canvas as it is when
 a milestone reads it is the reference, and that milestone names the
 version it read. E0 read `1794482957-a6b5`.
 
+**A new design is coming** (the owner, 2026-11-30). The owner is drawing
+the app again in Figma: the prototype's ideas, native to iOS. When it is
+ready the owner says so, a session reads it through the Figma connector,
+and the Swift app's screens are restyled from it, fast. Until then the
+prototype stays the reference for what a screen shows and does, the
+Swift app keeps the system's own look (`native/swift/README.md`), and
+no work goes into making a Swift screen look more like the prototype
+than its system controls already do.
+
 ## The files
 
 | File | What it holds | Read it when |
@@ -31,6 +40,8 @@ version it read. E0 read `1794482957-a6b5`.
 | `06-moderation.md` | the moderation layer on Decision 1 | milestones C1–C4 |
 | `07-rerank.md` | the re-ranking layer on Decision 1 | milestones R0–R3 |
 | `08-milestones.md` | the work, in order, one pull request each | choosing what to do next |
+| `09-cases.md` | cases for a cat that is hurt or sick: proposed 2026-11-29, the owner's answers 2026-11-30 | building H1–H5 |
+| `10-lost.md` | a proposal (2026-11-29): lost animals | after the owner answers LA1–LA9 |
 
 ## The plan in thirteen lines
 

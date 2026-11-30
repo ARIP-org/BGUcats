@@ -629,6 +629,15 @@ an hour that a sentence would have saved.
   that follows. `tests/web/test_outbox_order.py` stores the first photo
   after each of the pass's reads in turn; it fails on the old order.
   "It passes when I run it again" was the report of a real bug here.
+- **A wait for what comes after a deliberate delay counts the delay.**
+  The scan walk's stand-in fails one upload and retries it twenty
+  seconds later, on purpose, so the "retrying" line can be read. The
+  walk then waited its usual thirty seconds for "Sent: 6 photos",
+  counted from before the retry: ten seconds for the rest. On
+  2026-11-30 the simulator stalled twelve seconds at the retry and the
+  walk failed with the app right (#183's Mac check). The wait is now the
+  retry's twenty plus the patience, and a test holds the walk's twenty
+  to the stand-in's.
 
 ## Agents and sessions
 

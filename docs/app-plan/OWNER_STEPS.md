@@ -24,9 +24,9 @@ set its row here to done with the date.
 | O2 | Freeze the design | E0 | the prototype | **not needed** (the owner, 2026-11-12): the current design is the reference; missing parts are built close to its style and the owner adjusts later |
 | O3 | The first production promote | L3 (was: F1) | GitHub, a `v*` tag | **postponed by the owner, 2026-11-12.** Blocks nothing until production is wanted |
 | O4 | Apply the guardrail changes | F3 deploys; B3c's smoke test | AWS: staging now, production with its first promote | **staging done 2026-11-12** (`docs/MANUAL_STEPS.md`, step 17); production before its first promote. B3c's staging-only one, step 18 (the smoke role calling the member API): **done 2026-11-12** |
-| O5 | Google: a Gemini API key per account | C1, R0 | Google AI Studio / Cloud | |
+| O5 | Google: a Gemini API key per account | C1, R0 | Google AI Studio / Cloud | **later** (the owner, 2026-11-30): moderation is among the last things before the app opens; nothing waits on it now |
 | O6 | Google: sign-in open to more than test users | F4 on production | Google Cloud console | |
-| O7 | Apple: push | N2 | Apple Developer | |
+| O7 | Apple: push | N2; the cases drill (H5), since responders hear of a case by push | Apple Developer | **later** (the owner, 2026-11-30) |
 | O8 | Apple: Sign in with Apple | N6 | Apple Developer, Cognito | |
 | O9 | A domain, its DNS, its certificate | buying: now (A6). Wiring: N4 | AWS, the management account, from a codespace | **registered by the owner by hand, 2026-11-12.** No DNS yet, on purpose: N4. In the management account (the owner, 2026-11-12); its name is read at N4's start (`docs/MANUAL_STEPS.md`, step 16) |
 | O10 | Privacy policy, terms, a support address | L1 (draft), L2 (final) | the landing site | |
@@ -40,6 +40,7 @@ set its row here to done with the date.
 | O18 | Approve, merge, tag, flip flags | always | GitHub | |
 | O19 | The daily desk after launch | L2 onward | the labeling desk | |
 | O20 | Photos for the re-rank experiment | R0 | a codespace | |
+| O21 | Cases: the first responders and the number to call | H5, the drill (not the code) | in person; then the desk | |
 
 ---
 
@@ -390,3 +391,24 @@ that is in `.gitignore`; setting the research key in the shell without it
 entering the history; the one command that runs the experiment and
 roughly what it will cost; where the result lands and which numbers to
 bring back; deleting the photos from the codespace afterwards.
+
+## O21. Cases: the first responders and the number to call
+
+Cases (`09-cases.md`) promise that a person looks. Before the drill on
+staging (H5), and long before any real case:
+
+- **The first responders.** A few people who already care for the
+  campus cats, who agree to look at cases and to be woken by a push
+  for one. Once H1 is built an admin marks each of them in the app's
+  people list. **Their names never go into the repository,** an issue
+  or a pull request: it is public.
+- **The number to call** when a cat needs help faster than volunteers
+  can give it: a vet, a rescue line, the city. It is set as a setting
+  of the account from the desk (H1 builds the place for it), never in
+  the code, since it may be a person's phone. Without it the form does
+  not open.
+
+**The brief must cover** (when H1 is built): where in the desk the
+responders are marked and the number is set; how to see that a test
+case reached every responder's phone; what to say to a responder about
+what they are agreeing to (CA4's two hours, CA10's numbers).

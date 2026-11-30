@@ -1,0 +1,208 @@
+# Cases: a cat that needs help
+
+Written 2026-11-29 from what the owner said that day. **The owner
+answered CA1–CA11 on 2026-11-30 by taking every recommendation,** so
+what this file recommends is now the plan. Nothing is built yet. What is
+still the owner's is a step, not a decision (O21: the first responders
+and the number to call); it comes before the drill, not before the code.
+
+## What the owner asked for
+
+- Someone who meets a cat and photographs it is offered to open a
+  **case** when the cat is hurt or sick.
+- A case can also be opened **on its own,** without an encounter: where
+  the cat is, photos, what is wrong.
+- **Moderation** is part of it.
+- A case goes to people who can act, and in the end to **the
+  authorities** who are told about injured animals.
+- It is a **beta for a very small circle,** for a long while, and does
+  not reach production fast. "This particular function has to be
+  reliable. People have to see the result when they do this."
+
+## The one thing to understand
+
+**A case is a promise.** Opening one tells a person that someone will
+look. If nobody does, the app has taught them it is useless for the one
+thing that matters most, and a hurt cat waits while its reporter
+believes help is coming. That is worse than no feature.
+
+So the feature is built around the loop being closed, not around the
+form:
+
+1. **The reporter always sees where their case is:** sent → seen by a
+   person → someone is going → closed, and how it ended.
+2. **Every case is seen by a person within a stated time,** or the app
+   says plainly that nobody has, and tells the reporter what to do
+   instead (a number to call, CA4).
+3. **It widens only when its numbers say the loop closes** (CA10): how
+   long until a person looks, and how many cases end with an outcome.
+
+The app never says "help is on the way" unless a person said it.
+
+## Who acts: responders
+
+A **responder** is a person on a list the owner keeps, who has agreed to
+look at cases: to begin with, the people who already feed and care for
+the campus cats. Later, perhaps a rescue group; later still, the city's
+veterinary service. (No names here: the repository is public. The list
+lives in the table, kept by an admin.)
+
+Two roles exist, `user` and `admin` (R1), and a responder needs neither
+more nor less than to see and act on cases. Recommended (CA1): a
+responder is a **mark on a user,** like the beta circle below, that
+opens the cases list and nothing else. An admin sees cases too.
+
+**Outside bodies come later** (CA6). An unannounced stream of reports
+from an unknown app is worse than none: it trains whoever receives it to
+ignore the sender. A body is added only after someone there has agreed
+to receive cases, in a form they chose. In the beta, a responder
+forwards a case by hand when it needs one; the app forwards nothing by
+itself.
+
+**The app is not an emergency service,** and the form says so, with the
+number to call when it is one (CA4). The number is a setting of the
+account, kept in the table and set from the desk, never in the code or
+the repository (it may be a person's phone). With no number set, the
+form does not open: the flag stays off until O21 is done.
+
+## Where a case starts
+
+- **From an encounter.** On the result screen after "Done" (and after a
+  scan), one quiet line: "Does this cat look hurt or sick?" It opens the
+  form with the encounter's photos and place already in. Recommended
+  (CA2): a line, not a question asked after every encounter. Almost
+  every cat is well, and a question asked every time is soon dismissed
+  without being read, which is exactly when it matters.
+- **On its own.** "A cat needs help" beside "Scan a cat". The
+  same form, with the camera and the phone's location.
+- **From a post the model held.** Moderation already asks of every
+  photo whether it shows a serious injury (`graphic`,
+  `06-moderation.md`), and says that answer is something the people who
+  care for the cats want to know. When it holds a post for that, the
+  poster is offered a case.
+
+A case **always has an encounter behind it** (recommended, CA3). One
+started on its own opens an encounter first, through the same outbox,
+in the same write order as Capture. So its photos reach the dataset like
+any other, labeled later like any other, and none of Capture's
+guarantees (IDs minted on the phone, retries, nothing lost offline) has
+to be built twice. The member API still never writes `bgucats-data`
+(`README.md`, rule 7): the encounter goes through the existing API, as
+the scan flow's do, and the case is an item of its own in
+`bgucats-social` that points at it.
+
+## What a case holds
+
+| What | Why | Who sees it |
+|---|---|---|
+| Photos, one to six | a responder must recognise the cat and judge how bad it is | reporter, responders, admins |
+| **The exact place,** with its accuracy, from the phone at that moment | 100 m is a football field; the cat is under one bush | responders and admins, **while the case is open** (CA3) |
+| What is wrong: hurt or bleeding, limping, eyes or nose, very thin, not moving, a kitten alone, other; and up to 280 characters | a responder decides what to bring | reporter, responders, admins |
+| How urgent, in the reporter's eyes: now, today, can wait | the order of the list | the same |
+| Whether the reporter can stay with the cat, or come back | a responder may need them to point | the same |
+| Which cat, if known: the encounter's guess or the reporter's pick, an admin's label above both | its history; "this one again" | the same |
+| Who reported it | to reply; to stop abuse | responders and admins, never the public |
+| Every change of status, with who and when | the reporter's view, and the numbers | the same |
+| How it ended: taken to a vet, treated on the spot, not found, already cared for, not needed, a false report | the loop is closed only with an outcome | the same |
+
+**The exact place is new.** `CLAUDE.md` rounds every stored location to
+about 100 m so that it cannot reveal where a contributor stood. A case
+needs the spot itself. Recommended (CA3): the **encounter keeps its
+rounded place,** as every encounter does, and only the case item holds
+the exact one, seen only by responders and admins, and **rounded like
+any other when the case closes.** The pull request that builds it edits
+that rule in `CLAUDE.md` in the same change (P3).
+
+Not collected: the reporter's phone number. A responder and a reporter
+talk through short messages on the case (CA5); nobody's number is
+shown to anyone.
+
+## Who sees a case
+
+The reporter, the responders and the admins. Not the feed, not other
+users, not the public (CA7). A cat's page might later say "under care",
+or keep a health history; that is a decision for after the beta.
+
+## Moderation
+
+A case is not public, so the dangers are not a post's. They are false or
+prank reports, responders' time worn away, someone lured to a place,
+and photos of people. Recommended (CA8):
+
+- **Only people in the circle** can open a case, and only signed in.
+- **Three cases a day per person.**
+- A responder can close a case as **a false report.** Two from one
+  person stop that person's cases until an admin looks.
+- **A bleeding cat is the point here, not a reason to hold.** The
+  `graphic` question that holds a post from the feed must never hold a
+  case.
+- **Nothing leaves the circle unchecked.** Before a case goes to an
+  outside body, a person reads it, and its photos pass the check for a
+  person's face (M4).
+
+## The small circle
+
+Flags today are per account (`02-architecture.md`, "Flags"). A circle of
+a few people inside one account is new. Recommended (CA11): a `cases`
+flag per account **and** a mark per person, set by an admin in the
+people list; the member API answers 404 to anyone without both, as it
+does for `social`. Responders are a second mark of the same kind.
+
+## Where it runs
+
+**Staging breaks by design.** Every merge deploys it, and nothing there
+is promised to stay up. A drill can run on staging; a real hurt cat
+should not depend on it. Real cases need production, whose first
+promote (O3) the owner postponed to L3, and the iPhone app, which is
+built against staging today (`native/swift/BGUCats/Site.swift`).
+
+Recommended (CA9):
+
+1. **Drills on staging:** made-up cases, the responders practising,
+   the loop timed. No real cat depends on them.
+2. **Real cases in production,** for the circle only, once production
+   has had its first promote and the iPhone app has a build that talks
+   to it. That moves part of L3 earlier, for this one feature, with
+   `signup_policy = allowlist` still keeping everyone else out.
+
+## Telling the responders
+
+A case nobody hears about is a case nobody sees. Recommended: **push**
+to every responder (B9 is built; the phone's half is N2, and Apple's key
+is O7, neither done), and the open cases at the top of the responders'
+list. Then:
+
+- no responder has opened a new case within **30 minutes:** push them
+  all again, and the admins;
+- nobody within **two hours:** the reporter is told plainly, with the
+  number to call (CA4).
+
+Email or SMS would be a new kind of AWS resource (SES, or SMS through
+SNS): the owner's decision, and not needed for the beta. Push costs
+nothing.
+
+## What it costs
+
+A few items in the existing table and photos in the existing bucket;
+push is free. **No new kind of AWS resource** in the beta.
+
+## The numbers that let it widen
+
+Over the beta's real cases (CA10 sets them; recommended):
+
+- **how long until a person looks:** under an hour, in nine cases out
+  of ten;
+- **how many end with an outcome:** all of them, within a week;
+- **at least twenty real cases** before the circle grows.
+
+## Milestones (CA1–CA11 answered 2026-11-30)
+
+| ID | What | Needs |
+|---|---|---|
+| H0 | **The owner's part** (O21): the first responders agree; the number to call | before H5, not before the code |
+| H1 | **The backend:** cases, the circle and responder marks, status changes, outcomes, limits, messages, the number as a setting; the exact place rounded at close. Edits the location rule in `CLAUDE.md`, so that part is in the owner's lane | CA1–CA11 (answered) |
+| H2 | **The reporter's side** in the iPhone app: the form, from an encounter and on its own; a case's page with its status | H1 |
+| H3 | **The responders' side:** the list, a case's page with the exact place (opens in Maps), status and outcome | H1 |
+| H4 | **Push and the reminders** | H3; B9 on; N2; O7 |
+| H5 | **The drill on staging,** timed, then the owner's call on production | H2–H4; O21 |
+| later | outside bodies; a cat's health history; "under care" on a cat's page | the beta's numbers |

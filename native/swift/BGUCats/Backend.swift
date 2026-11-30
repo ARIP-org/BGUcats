@@ -138,6 +138,10 @@ protocol Backend {
     /// and the rules. Read each time the page opens, and by Profile's row.
     func achievements() async throws -> Achievements
 
+    /// `GET /me/proposals`: the new cats the member proposed, newest first,
+    /// each with what became of it. Read each time My proposals opens.
+    func myProposals() async throws -> [Proposal]
+
     /// The author removes their own post.
     func deletePost(postId: String) async throws
     /// Reports a thing. `reportId` is made once on the phone, so a retry is
@@ -394,6 +398,10 @@ final class LiveBackend: Backend {
 
     func achievements() async throws -> Achievements {
         Read.achievements(try await call("GET", "/achievements", as: "achievements"))
+    }
+
+    func myProposals() async throws -> [Proposal] {
+        Read.proposals(try await call("GET", "/me/proposals", as: "my proposals"))
     }
 
     func rename(_ displayName: String) async throws -> Me {
@@ -758,6 +766,8 @@ final class StandInBackend: Backend {
     private let achievementsFail: Bool
     /// "-feedingOff": the account's `feeding` flag is off.
     private let feedingOff: Bool
+    /// "-noProposals": the member has proposed no new cat before this run.
+    private let noProposals: Bool
     /// The feedings logged here, by cat: the cat's new "last fed".
     private var fed: [String: Date] = [:]
     /// The posts made, newest first: the feed shows them above the rest.
@@ -776,6 +786,9 @@ final class StandInBackend: Backend {
     private var numbers: [String: Int] = [:]
     /// Proposals likewise, and the encounter each is for.
     private var proposals: [String: (number: Int, sessionId: String)] = [:]
+    /// The proposals made in this run, newest first, as `proposal_view`
+    /// writes them: My proposals lists them above the made-up ones.
+    private var proposed: [[String: Any]] = []
     private var kept: [String] = []
     private var deleted: Set<String> = []
     /// What was reported, for a test that wants to know.
@@ -811,11 +824,13 @@ final class StandInBackend: Backend {
         offline: Bool = false,
         notReadyOnce: Bool = false,
         achievementsFail: Bool = false,
-        feedingOff: Bool = false
+        feedingOff: Bool = false,
+        noProposals: Bool = false
     ) {
         self.start = start
         self.achievementsFail = achievementsFail
         self.feedingOff = feedingOff
+        self.noProposals = noProposals
         self.gate = gate
         self.ends = ends
         self.accepted = !(termsRequired || termsChanged)
@@ -1045,6 +1060,49 @@ final class StandInBackend: Backend {
                 ["id": "grade", "points": 1],
             ] as [[String: Any]],
         ]
+    }
+
+    /// The member's earlier proposals as `proposal_view` writes them,
+    /// newest first: one of each status, then one with a status this app
+    /// does not know and every other field left out. The approved one
+    /// became the cat with no name yet (`c3`; on the server its id would
+    /// be the proposal's own); the merged one is Shachor. The rejected
+    /// one's place is an id this app does not know.
+    static var madeUpProposals: [[String: Any]] {
+        [
+            [
+                "proposalId": "01JC0000000000000000000PR4", "sessionId": "01JC0000000000000000000SE4",
+                "nameIdea": "Tofu", "coat": "ginger", "regionId": "union", "traits": ["friendly"],
+                "status": "open", "catId": NSNull(), "createdAt": "2026-11-16T10:00:00.000000Z",
+            ],
+            [
+                "proposalId": "01JC0000000000000000000PR3", "sessionId": "01JC0000000000000000000SE3",
+                "nameIdea": "", "coat": "white", "regionId": "dorms", "traits": [String](),
+                "status": "approved", "catId": "c3", "createdAt": "2026-11-10T10:00:00.000000Z",
+            ],
+            [
+                "proposalId": "01JC0000000000000000000PR2", "sessionId": "01JC0000000000000000000SE2",
+                "nameIdea": "Pecan", "coat": "black", "regionId": "engineering", "traits": [String](),
+                "status": "merged", "catId": "c2", "createdAt": "2026-11-03T10:00:00.000000Z",
+            ],
+            [
+                "proposalId": "01JC0000000000000000000PR1", "sessionId": "01JC0000000000000000000SE1",
+                "nameIdea": "Biscuit", "coat": NSNull(), "regionId": "old-quad", "traits": [String](),
+                "status": "rejected", "catId": NSNull(), "createdAt": "2026-10-28T10:00:00.000000Z",
+            ],
+            ["nameIdea": "Crumb", "status": "withdrawn"],
+        ]
+    }
+
+    /// Recorded as "my proposals": those made in this run, newest first,
+    /// then the made-up ones ("-noProposals": none of them).
+    func myProposals() async throws -> [Proposal] {
+        try await reach()
+        let made = lock.withLock { () -> [[String: Any]] in
+            kept.append("my proposals")
+            return proposed
+        }
+        return Read.proposals(["proposals": made + (noProposals ? [] : StandInBackend.madeUpProposals)])
     }
 
     /// Recorded as "achievements", or "achievements 503" under
@@ -1393,6 +1451,17 @@ final class StandInBackend: Backend {
             }
             let made = proposals.count + 1
             proposals[proposal.proposalId] = (made, proposal.sessionId)
+            proposed.insert([
+                "proposalId": proposal.proposalId,
+                "sessionId": proposal.sessionId,
+                "nameIdea": proposal.nameIdea ?? "",
+                "coat": proposal.coat.map { $0 as Any } ?? NSNull(),
+                "regionId": proposal.regionId.map { $0 as Any } ?? NSNull(),
+                "traits": proposal.traits,
+                "status": "open",
+                "catId": NSNull(),
+                "createdAt": ISO8601DateFormatter().string(from: start),
+            ], at: 0)
             return made
         }
         let name = (proposal.nameIdea ?? "").isEmpty ? "no-name" : "name"

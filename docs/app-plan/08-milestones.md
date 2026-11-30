@@ -43,7 +43,7 @@ A session ticks its row in the pull request that finishes it.
 | E2 | The feed | merged 2026-11-12 |
 | E3 | The capture flow | merged 2026-11-12; every page drawn as the prototype draws it, merged 2026-11-14 |
 | E4 | The gallery, a cat's page, the poll | E4a (gallery and cat page) merged 2026-11-13; the poll on the cat's page merged the same day with B4a |
-| E5 | The map | E5a (the drawn campus, dragging, the habitats and their sheet) merged 2026-11-13; feeding spots wait for the design (G6), the real places for O12 |
+| E5 | The map | E5a (the drawn campus, dragging, the habitats and their sheet) merged 2026-11-13; feeding spots wait for the design (G6), the real places for O12. In the Swift app: Apple's map, the owner's answer of 2026-11-30 (below) |
 | E6 | Home, profile, settings | E6a (the screens) merged 2026-11-13; the name is edited since B1a, the photo since B1b |
 | E7 | Friends | E7a (Home's card, the friends page, the invite, a person's page) merged 2026-11-13 with B5a; Block in a friend's menu since B8a, Report since B8b |
 | E8 | Achievements | E8a (Home's card and the sheet) merged 2026-11-13 with B7a; "Cats fed", Snack Giver and "Feed a cat" with B7c |
@@ -59,6 +59,8 @@ A session ticks its row in the pull request that finishes it.
 | L1 | Gate: internal beta | |
 | L2 | Gate: external TestFlight | |
 | L3 | Gate: production on | |
+| H0–H5 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations). **H1 may start.** H0 is the owner's step O21, needed before the drill (H5) |
+| T0–T5 | Lost animals (`10-lost.md`) | proposed 2026-11-29. **None starts before the owner answers LA1–LA9** |
 
 ## The order
 
@@ -897,6 +899,18 @@ English file.
   - **Mine:** "Scan a cat" in the sheet of a habitat with no cats, where
     the prototype has the sentence alone.
   - **Not built:** feeding spots (G6); the map's opening animation.
+- **In the Swift app: Apple's map** (the owner, 2026-11-30, in answer
+  to the planner's question in #181). MapKit, with each region of
+  `web/regions.json` drawn at its `lat`/`lon` and `radiusM`, up to three
+  of its cats as round photos, and the habitat's sheet as the web app
+  has it. It never shows where the phone is, so it asks for no
+  permission and changes no privacy answer. The coordinates are
+  placeholders until O12, and the map says so. **Later, a map of the
+  app's own design, on the real places,** replaces it: "in future we'll
+  have to design our own map. It's going to be a very good feature for
+  the app. And it will have to be real." So the map's data (the regions,
+  which cats are where) is kept apart from how it is drawn, and the
+  drawing can change without the rest.
 
 ### E6. Home, profile, settings
 
@@ -1366,6 +1380,23 @@ What landed before the list below is in the roadmap.
   in a simulator only (`cat` with the card, `feeding` with a spot
   chosen, `cat-fed`, `feeding-too-soon`; and a launch with the flag
   off finds no card): not tried on a phone yet.
+- **Profile: "My proposals"** (#180, built 2026-11-30; B6's `GET
+  /me/proposals` on the Swift app): `MyProposalsView.swift`, a row in
+  Profile after App info, a system `List` read each time it opens. A row
+  per proposal, newest first: the name idea or "No name idea", "Sent
+  {when}", the place when it is a campus place the app knows, and what
+  became of it (`open` "Waiting for an admin to look", `approved` "Added
+  as a new cat", `merged` "It is a cat we already know", `rejected` "Not
+  added"); a status the app does not know has no status line, and a
+  Linux test holds the app's statuses to `STATUSES` in
+  `src/common/proposals.py`. Approved and merged ones with a `catId`
+  open that cat's page and name it (the page reads `GET /cats` for the
+  names); the others open nothing. The web app has no such page: the
+  words are the planner's draft, all in `MyProposalsWords`. No change
+  to the API; the privacy manifest gains nothing. Two launches
+  after Scan a cat's (one under `-noProposals`), not a fourteenth
+  test. Pictured in a simulator only (`my-proposals`,
+  `my-proposals-none`, `cat-from-proposal`): not tried on a phone yet.
 
 ---
 
@@ -1412,6 +1443,21 @@ Strangers. Apple reviews the build.
 - `social` on, `frontDoor = app`, by pull requests, promoted by tag.
 - Today's collaborators, now users, can still do everything they did.
 - Rollback is the flag, then `git revert`.
+
+## Proposals
+
+Two features the owner raised on 2026-11-29, each in a file of its own
+with its milestones: **cases** for a cat that is hurt or sick
+(`09-cases.md`, H0–H5) and **lost animals** (`10-lost.md`, T0–T5).
+
+- **Cases:** the owner answered CA1–CA11 on 2026-11-30, so H1 (the
+  backend, behind the `cases` flag) may start, then H2 and H3 (the
+  iPhone app's two sides). H4 waits for N2 and O7, as push does. The
+  drill (H5) waits for the owner's step O21. Everything is off in
+  production, as every flag is.
+- **Lost animals:** every milestone needs LA1–LA9, which are not
+  answered, so none of them is the next milestone, for a session or for
+  the planner.
 
 ## After this plan
 
