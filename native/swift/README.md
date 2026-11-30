@@ -86,9 +86,12 @@ defined, one iOS version, nothing that signs.
   an earlier one: the account's launches (`testAccountIn…`: signed out,
   a sign-in that ends, the terms), every screen signed in
   (`testEveryScreenIn…`), Scan a cat's, each in light and in dark. A
-  test may take ten minutes on the Mac, for a hang (eight until
-  2026-11-29: GitHub's Macs differ by half again in speed); one that
-  nears half of that is split by launch the same way, in both looks. Profile
+  test may take fifteen minutes on the Mac, for a hang (eight until
+  2026-11-29, ten until 2026-11-30: GitHub's Macs differ by half again
+  in speed, and the same test ran 385 seconds on one and 567 on
+  another); one that nears half of that is split by launch the same
+  way, in both looks, and the walk's step has room for sixteen tests,
+  so a split needs no change to the workflow. Profile
   took the one walk there was past its limit with every step passing
   (#150, 2026-11-27), and the invite with the terms not accepted took
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
