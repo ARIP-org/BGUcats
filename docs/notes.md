@@ -334,7 +334,8 @@ an hour that a sentence would have saved.
   without changing a workflow, which is the owner's. On 2026-11-30 every
   screen's walk in light ran past ten minutes on a slow Mac while its
   dark twin passed in 456 seconds, in the builder's rework of #182, and
-  the same Account test took 385 seconds on one Mac and 567 on another.
+  the same Account test, in dark, took 342 seconds on one Mac and 567
+  on another.
   Each test now has fifteen minutes, and the step has room for sixteen.
   A limit is there for a hang, so it is set over the slowest Mac seen,
   not the usual one.
