@@ -370,7 +370,10 @@ jobs:
           python3 scripts/ios_walk.py share "$PART" "$PARTS" >"$RUNNER_TEMP/share"
           echo "This Mac walks part $PART of $PARTS:"
           cat "$RUNNER_TEMP/share"
-          mapfile -t only <"$RUNNER_TEMP/share"
+          # A loop, not mapfile: the Macs' bash is 3.2, which has none
+          # (exit 127 on the first run, 2026-11-30).
+          only=()
+          while IFS= read -r line; do only+=("$line"); done <"$RUNNER_TEMP/share"
           xcrun simctl bootstatus "$UDID" -b
           set +e
           xcodebuild test-without-building \
