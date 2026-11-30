@@ -1,8 +1,10 @@
 # Cases: a cat that needs help
 
-Written 2026-11-29 from what the owner said that day. **It is a
-proposal. Nothing in it is built, and no milestone below starts until the
-owner has answered CA1–CA11 in `DECISIONS.md`.**
+Written 2026-11-29 from what the owner said that day. **The owner
+answered CA1–CA11 on 2026-11-30 by taking every recommendation,** so
+what this file recommends is now the plan. Nothing is built yet. What is
+still the owner's is a step, not a decision (O21: the first responders
+and the number to call); it comes before the drill, not before the code.
 
 ## What the owner asked for
 
@@ -58,7 +60,10 @@ forwards a case by hand when it needs one; the app forwards nothing by
 itself.
 
 **The app is not an emergency service,** and the form says so, with the
-number to call when it is one (CA4).
+number to call when it is one (CA4). The number is a setting of the
+account, kept in the table and set from the desk, never in the code or
+the repository (it may be a person's phone). With no number set, the
+form does not open: the flag stays off until O21 is done.
 
 ## Where a case starts
 
@@ -190,14 +195,14 @@ Over the beta's real cases (CA10 sets them; recommended):
 - **how many end with an outcome:** all of them, within a week;
 - **at least twenty real cases** before the circle grows.
 
-## Milestones (proposed; none starts before CA1–CA11)
+## Milestones (CA1–CA11 answered 2026-11-30)
 
 | ID | What | Needs |
 |---|---|---|
-| H0 | **On paper first:** the responders agree; the words on the form; the number to call | the owner (CA1, CA4) |
-| H1 | **The backend:** cases, the circle and responder marks, status changes, outcomes, limits, messages; the exact place rounded at close | H0; CA2–CA11 |
+| H0 | **The owner's part** (O21): the first responders agree; the number to call | before H5, not before the code |
+| H1 | **The backend:** cases, the circle and responder marks, status changes, outcomes, limits, messages, the number as a setting; the exact place rounded at close. Edits the location rule in `CLAUDE.md`, so that part is in the owner's lane | CA1–CA11 (answered) |
 | H2 | **The reporter's side** in the iPhone app: the form, from an encounter and on its own; a case's page with its status | H1 |
 | H3 | **The responders' side:** the list, a case's page with the exact place (opens in Maps), status and outcome | H1 |
 | H4 | **Push and the reminders** | H3; B9 on; N2; O7 |
-| H5 | **The drill on staging,** timed, then the owner's call on production | H2–H4 |
+| H5 | **The drill on staging,** timed, then the owner's call on production | H2–H4; O21 |
 | later | outside bodies; a cat's health history; "under care" on a cat's page | the beta's numbers |
