@@ -179,7 +179,7 @@ everyone.
 
 | Agent | Starts when | Acts as | Can | Cannot |
 |---|---|---|---|---|
-| **Review** (`claude-review.yml`) | CI passes on a pull request, or its iPhone app's checks end; it reviews once the last of the commit's checks has ended | GitHub's job token for reading and for its one comment and status; Claude's App only to ask for auto-merge | read the change, the tree and CI's screenshots; write one comment and the `review` status | run the pull request's code, write a file, run a command, approve, merge past `main`'s rules, reach AWS |
+| **Review** (`claude-review.yml`) | CI passes on a pull request, or its iPhone app's checks end; it reviews once the last of the commit's checks has ended | GitHub's job token for reading and for its one comment and status; Claude's App only to ask for auto-merge | read the change, the tree, CI's screenshots and the Mac check's pictures of the iPhone app; write one comment and the `review` status | run the pull request's code, write a file, run a command, approve, merge past `main`'s rules, reach AWS |
 
 It runs `main`'s copy of itself (`workflow_run`), so a pull request
 cannot change the reviewer that reviews it. Claude gets `Read`, `Grep`
