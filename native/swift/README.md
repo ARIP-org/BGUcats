@@ -95,7 +95,12 @@ defined, one iOS version, nothing that signs.
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
   (`testInviteBeforeTermsIn…`), and so is Blocked people
   (`testBlockedAndFeedingIn…`, #172; a cat's feeding joined it in #177,
-  a launch after Blocked people's, rather than a fourteenth test). The step holds thirteen tests at their
+  a launch after Blocked people's, rather than a fourteenth test).
+  On a slow Mac the every-screen walk ran 9 min 50 s and the account's
+  9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
+  launches after the invite's (`achievementsLaunch`,
+  `achievementsFailed`), and My proposals launches after Scan a cat's
+  (`myProposalsLaunch`): the two shortest pairs. The step holds thirteen tests at their
   longest, thirteen now; past that its limit is raised in
   `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
@@ -685,10 +690,10 @@ defined, one iOS version, nothing that signs.
   one of each status (the approved one became the cat with no name, the
   merged one is Shachor, the rejected one's place is an id the app does
   not know) and one with a status it does not know and nothing else; it
-  records "my proposals". Profile's walk pictures the list
+  records "my proposals". A launch after Scan a cat's pictures the list
   (`my-proposals`) and the cat opened from the approved one
-  (`cat-from-proposal`); a launch after the account's own, under
-  `-noProposals`, pictures `my-proposals-none`. The trail says "my
+  (`cat-from-proposal`); another, under `-noProposals`, pictures
+  `my-proposals-none`. The trail says "my
   proposals: opened", "my proposals: 5 listed", "my proposals: opened a
   cat", "my proposals: not loaded (503)" and "api: my proposals 200 in …
   ms", never a name idea, a place or an id. The page reads what the
