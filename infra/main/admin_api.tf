@@ -149,6 +149,10 @@ resource "aws_lambda_function" "admin" {
       SIGNUP_DOMAINS    = join(",", local.signup_domains)
       SOCIAL            = local.settings.social ? "on" : "off"
       SOCIAL_TABLE_NAME = aws_dynamodb_table.social.name
+      # The account's flags, the same value the member API's Lambda gets
+      # (app_api.tf): the desk's People screen shows the cases switches
+      # only when `cases` is on (src/admin/handler.py, FLAGS).
+      FLAGS = jsonencode(local.app_flags)
     }
   }
 }

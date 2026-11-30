@@ -212,9 +212,9 @@ Over the beta's real cases (CA10 sets them; recommended):
 desk's People screen (`PUT /api/people/{id}/cases`), `cases: {member,
 responder}` in `GET /api/v1/me`, and `src/common/cases.py`, which every
 later cases route asks. The desk's Lambda reads the `cases` flag from a
-`FLAGS` variable that Terraform does not give it yet (`infra/main`, the
-owner's lane): until it does, the desk shows no switches even with the
-flag on.
+`FLAGS` variable, which Terraform gives it since #192
+(`infra/main/admin_api.tf`, the same value as the member API's): with the
+flag on, as in staging, the People screen shows the switches.
 
 H1, second piece (2026-11-30, #193): **a person in the circle opens a
 case and sees where it is.** The number to call is one item
@@ -227,10 +227,10 @@ its photos, stores no place, starts `sent` with a history of one entry,
 is refused (`not_ready`) while no number is set, and three a day is the
 limit. Moderation asks nothing of it. Deleting an account treats a case
 as a report: it stays, with the reporter cut out of it. Its stream
-change reaches no Lambda. Two things in `infra/main` (the owner's lane)
-stand between this and staging: the desk's Lambda has no `FLAGS` (above),
-so the number's panel is not shown; and the desk's role does not reach
+change reaches no Lambda. One thing in `infra/main` (the owner's lane)
+still stands between this and staging, now that the desk's Lambda has
+`FLAGS` (#192, above): the desk's role does not reach
 `SETTINGS#*` (`infra/main/admin_api.tf`, held by
 `tests/admin/test_admin_role.py`), so setting the number is refused by
-DynamoDB. Until both, `GET /cases/info` says not ready, and no case can
+DynamoDB. Until it does, `GET /cases/info` says not ready, and no case can
 be opened on staging. Next: the responders' side.
