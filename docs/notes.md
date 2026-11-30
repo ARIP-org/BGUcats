@@ -649,7 +649,9 @@ an hour that a sentence would have saved.
   leaves room for a second one's build. Walking only the screens a
   change touched was weighed and left: the screens share their models,
   the server and the queue, and a change to My proposals broke the
-  Blocked people test the same day.
+  Blocked people test the same day. Its first run failed on all three
+  Macs in a second: `mapfile` is not in the Macs' bash, which is 3.2
+  (exit 127). A step on a Mac is written for bash 3.2.
 
 ## Agents and sessions
 
