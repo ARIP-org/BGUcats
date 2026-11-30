@@ -79,6 +79,17 @@ defined, one iOS version, nothing that signs.
   tab bar: `TabView`, `NavigationStack`, `List`, the system's button
   styles. They follow the phone's settings for transparency, contrast and
   text size by themselves.
+- **The look waits for the owner's new design.** The owner is drawing
+  the app again in Figma, native to iOS (2026-11-30). Until it arrives a
+  screen keeps the system's look and is not polished toward the old
+  prototype; when it arrives every screen is restyled from it, quickly.
+  So a screen's look stays in its view, apart from what it loads and
+  does, and the walk's pictures of every screen, light and dark, are the
+  "before" to compare with.
+- **The map is Apple's** (the owner, 2026-11-30): MapKit, the regions as
+  circles, never the phone's own place. A map of the app's own design,
+  on real places, replaces it later (`docs/app-plan/08-milestones.md`,
+  E5), so its data stays apart from its drawing.
 - **No screen without a picture.** A screen comes with its step in
   `ScreensUITests`, which keeps its picture in both looks.
 - **A walk is cut by launch, and each part is a test of its own.** A
