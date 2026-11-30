@@ -88,7 +88,7 @@ defined, one iOS version, nothing that signs.
   (`testEveryScreenIn…`), Scan a cat's, each in light and in dark. A
   test may take fifteen minutes on the Mac, for a hang (eight until
   2026-11-29, ten until 2026-11-30: GitHub's Macs differ by half again
-  in speed, and the same test ran 385 seconds on one and 567 on
+  in speed, and the same test ran 342 seconds on one and 567 on
   another); one that nears half of that is split by launch the same
   way, in both looks, and the walk's step has room for sixteen tests,
   so a split needs no change to the workflow. Profile
