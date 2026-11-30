@@ -197,6 +197,9 @@ final class ScreensUITests: XCTestCase {
         // above. It ends with the account deleted.
         profile(naming, look: look)
         naming.terminate()
+        // My proposals with none yet: a short launch of its own, here
+        // rather than a fourteenth test.
+        myProposalsNone(look: look)
     }
 
     /// Signed in, with the terms accepted: Home and a post's menus, Profile
@@ -751,6 +754,8 @@ final class ScreensUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
 
+        myProposals(app, look: look)
+
         // Delete account, last: the system's confirmation with the plan's
         // sentence. Cancel sends nothing.
         let deleteRow = app.buttons["profile.delete-account"].firstMatch
@@ -826,12 +831,102 @@ final class ScreensUITests: XCTestCase {
             "avatar: made ready, ",
             "avatar: refused (bad_photo)",
             "avatar: removed",
+            "my proposals: opened",
+            "my proposals: 5 listed",
+            "my proposals: opened a cat",
         ] {
             XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
         }
-        for word in ["Tess", "first.tester"] {
+        for word in ["Tess", "first.tester", "Tofu", "Pecan", "Biscuit", "Crumb", "01JC"] {
             XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
         }
+        XCTAssertEqual(asks.filter { $0 == "my proposals" }.count, 1, "My proposals was not read once: \(asks)")
+    }
+
+    /// My proposals, from Profile: the made-up member's five, newest first,
+    /// each with its name idea (or "No name idea"), when it was sent, the
+    /// place when this app knows it, and its status in the planner's words;
+    /// the status this app does not know has no status line. The merged
+    /// one names Shachor; the approved one opens the cat it became, and
+    /// the rejected one opens nothing.
+    private func myProposals(_ app: XCUIApplication, look: String) {
+        let row = find(app, "row.my-proposals")
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no My proposals row. \(onScreen(app))")
+        reveal(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["My proposals"].waitForExistence(timeout: patience), "My proposals did not open. \(onScreen(app))")
+        let open = find(app, "proposal.01JC0000000000000000000PR4")
+        let approved = find(app, "proposal.01JC0000000000000000000PR3")
+        let merged = find(app, "proposal.01JC0000000000000000000PR2")
+        let rejected = find(app, "proposal.01JC0000000000000000000PR1")
+        let unknown = find(app, "proposal.proposal-4")
+        XCTAssertTrue(open.waitForExistence(timeout: patience), "My proposals does not list the open one. \(onScreen(app))")
+        for (part, says) in [
+            (open, ["Tofu", "Sent ", "Student Union", "Waiting for an admin to look"]),
+            (approved, ["No name idea", "Dorms", "Added as a new cat"]),
+            (merged, ["Pecan", "Building 96 · Engineering", "It is a cat we already know"]),
+            (rejected, ["Biscuit", "Not added"]),
+        ] {
+            for words in says {
+                XCTAssertTrue(part.label.contains(words), "\(part.identifier) does not say \"\(words)\": \(part.label)")
+            }
+        }
+        // The merged one names the cat it is, once the cats are read.
+        let named = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Shachor"), object: merged)
+        XCTAssertEqual(XCTWaiter().wait(for: [named], timeout: patience), .completed, "The merged one does not name its cat. \(merged.label)")
+        // An unknown place and an unknown status: nothing, never the word.
+        XCTAssertFalse(rejected.label.contains("old-quad"), "A place this app does not know is shown: \(rejected.label)")
+        reveal(unknown, in: app)
+        XCTAssertTrue(unknown.label.hasPrefix("Crumb"), "The proposal with a status this app does not know is not drawn. \(onScreen(app))")
+        XCTAssertFalse(unknown.label.contains("withdrawn") || unknown.label.contains("Sent"), "A status or a time the server did not give is shown: \(unknown.label)")
+        for words in ["Waiting for an admin to look", "Added as a new cat", "It is a cat we already know", "Not added"] {
+            XCTAssertFalse(unknown.label.contains(words), "A status this app does not know is said as one it knows: \(unknown.label)")
+        }
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "withdrawn")).firstMatch.exists, "A status's raw word is on screen. \(onScreen(app))")
+        // Newest first.
+        reveal(open, in: app)
+        let tops = [open, approved, merged, rejected].map(\.frame.minY)
+        XCTAssertEqual(tops, tops.sorted(), "The proposals are not newest first.")
+        keep(app, "my-proposals-\(look)")
+
+        // The rejected one opens nothing.
+        rejected.tap()
+        XCTAssertTrue(app.navigationBars["My proposals"].exists, "A rejected proposal opened a page. \(onScreen(app))")
+        XCTAssertFalse(find(app, "cat.name").exists, "A rejected proposal opened a cat. \(onScreen(app))")
+
+        // The approved one opens the cat it became.
+        approved.tap()
+        let name = find(app, "cat.name")
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "The approved proposal did not open its cat. \(onScreen(app))")
+        XCTAssertEqual(name.label, "A cat with no name yet")
+        keep(app, "cat-from-proposal-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["My proposals"].waitForExistence(timeout: patience), "Back did not come to My proposals. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+    }
+
+    /// A launch of its own under "-noProposals": My proposals says the
+    /// member has added none yet, and how to.
+    private func myProposalsNone(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        let row = find(app, "row.my-proposals")
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no My proposals row. \(onScreen(app))")
+        reveal(row, in: app)
+        row.tap()
+        expect(app, "my-proposals.none", "You have not added a new cat yet. Scan a cat that isn't here to add one.")
+        XCTAssertFalse(find(app, "proposal.01JC0000000000000000000PR4").exists, "A member with no proposals has one listed. \(onScreen(app))")
+        keep(app, "my-proposals-none-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        let trail = appInfo(app)
+        XCTAssertTrue(trail.contains("my proposals: 0 listed"), "App info did not keep \"my proposals: 0 listed\".")
+        app.terminate()
     }
 
     /// An item of an open menu, found by its words.
