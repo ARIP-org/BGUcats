@@ -212,6 +212,6 @@ Over the beta's real cases (CA10 sets them; recommended):
 desk's People screen (`PUT /api/people/{id}/cases`), `cases: {member,
 responder}` in `GET /api/v1/me`, and `src/common/cases.py`, which every
 later cases route asks. The desk's Lambda reads the `cases` flag from a
-`FLAGS` variable that Terraform does not give it yet (`infra/main`, the
-owner's lane): until it does, the desk shows no switches even with the
-flag on.
+`FLAGS` variable, which Terraform gives it since #192
+(`infra/main/admin_api.tf`, the same value as the member API's): with the
+flag on, as in staging, the People screen shows the switches.
