@@ -23,6 +23,10 @@ final class ScreensUITests: XCTestCase {
     /// look showed the post gone (2026-11-24). The one short wait left is
     /// for something that must not come.
     private let patience: TimeInterval = 30
+    /// How long the stand-in's queue waits before it tries a failed
+    /// upload again (`waits: [20]` in BGUCatsApp.swift's stand-in). A wait
+    /// for what only the retry brings is this plus the patience.
+    private let retry: TimeInterval = 20
 
     override func setUp() {
         continueAfterFailure = false
@@ -1596,7 +1600,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(retrying.exists, "Five were sent only once the second was retried: the others were held up. \(onScreen(app))")
         keep(app, "scan-retrying-\(look)")
 
-        expect(app, "scan.sent", "Sent: 6 photos")
+        // The sixth comes only with the retry, which waits twenty seconds
+        // on purpose: the patience counts from after it. Counted from
+        // before, it left the slow Mac ten seconds, and a twelve-second
+        // stall of the simulator at the retry failed the walk with the
+        // app right (2026-11-30).
+        expect(app, "scan.sent", "Sent: 6 photos", within: retry + patience)
         XCTAssertFalse(find(app, "scan.retrying").exists, "Sent, and still retrying. \(onScreen(app))")
         keep(app, "scan-sent-\(look)")
 
@@ -1888,10 +1897,10 @@ final class ScreensUITests: XCTestCase {
 
     /// Waits for an element to say exactly `label`, with the walk's one
     /// patience.
-    private func expect(_ app: XCUIApplication, _ id: String, _ label: String) {
+    private func expect(_ app: XCUIApplication, _ id: String, _ label: String, within: TimeInterval? = nil) {
         let element = find(app, id)
         let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: element)
-        XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: patience), .completed, "\(id) does not say \"\(label)\". \(onScreen(app))")
+        XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: within ?? patience), .completed, "\(id) does not say \"\(label)\". \(onScreen(app))")
     }
 
     /// Profile, then App info: its whole text.
