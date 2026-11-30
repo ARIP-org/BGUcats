@@ -39,6 +39,9 @@ locals {
       languages = ["en"]
       # Notifications (B9). Off until the app opens.
       push = false
+      # Cases for a cat that is hurt or sick (docs/app-plan/09-cases.md).
+      # Off until the owner's call after the drill (H5, CA9).
+      cases = false
       # Which page the site opens on: "desk" (the labeling desk and
       # Capture, index.html) or "app" (the member app, app.html). The
       # desk until L3 (docs/app-plan/05-client.md).
@@ -56,6 +59,10 @@ locals {
       # On, and nothing is sent until a phone registers (N2) and Apple's
       # key is set (O7).
       push = true
+      # Cases for a cat that is hurt or sick (docs/app-plan/09-cases.md).
+      # On, and only a person with the per-person mark sees them (CA11);
+      # production stays off until the owner's call after the drill (H5, CA9).
+      cases = true
       # The member app since 2026-11-13 (the owner: the installed staging
       # app opened on the desk, and the new screens only in a browser
       # tab). The desk is one tap away (the profile, or `?desk`).
@@ -88,6 +95,9 @@ locals {
     languages = local.settings.languages
     # Notifications (B9): whether the phone offers its switch (N2).
     push = local.settings.push
+    # Cases (09-cases.md): the small circle of CA11 needs this and a mark
+    # per person; nothing reads it yet (H1).
+    cases = local.settings.cases
   }
 
   # Apple's push (B9, src/events/push.py). The key itself is a secret, set
