@@ -328,6 +328,17 @@ an hour that a sentence would have saved.
   now read the moment the line appears, and the retry waits twenty. Read
   a timing failure next to the run's other tests' times: when they are
   all slow, it is the Mac.
+- **A step that holds exactly its tests leaves no room to grow.** The
+  walk's step held thirteen tests of ten minutes, and there were
+  thirteen, so the builder could neither add a test nor split a long one
+  without changing a workflow, which is the owner's. On 2026-11-30 every
+  screen's walk in light ran past ten minutes on a slow Mac while its
+  dark twin passed in 456 seconds, in the builder's rework of #182, and
+  the same Account test, in dark, took 342 seconds on one Mac and 567
+  on another.
+  Each test now has fifteen minutes, and the step has room for sixteen.
+  A limit is there for a hang, so it is set over the slowest Mac seen,
+  not the usual one.
 - **A gate that runs again before a release fails the release for
   what the change already passed.** The TestFlight build ran the whole
   Mac walk before uploading. By 2026-11-29 the walk was nine tests and

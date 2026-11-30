@@ -161,7 +161,7 @@ jobs:
   # the compiler, so a pull request learns here whether it even builds.
   swift:
     runs-on: macos-26
-    timeout-minutes: 165
+    timeout-minutes: 280
     env:
       PROJECT: native/swift/BGUCats.xcodeproj
     steps:
@@ -243,11 +243,16 @@ jobs:
       # seconds)" below says how long a test takes now. The step's own
       # limit holds every test of ScreensUITests at its longest, so a hang
       # is reported by the test that hung and not cut off by the step:
-      # eleven tests, ten minutes each, and room for two more
-      # (tests/native/test_swift_app.py). Ten, not eight, since 2026-11-29:
-      # GitHub's Macs differ by half again in speed, and on a slow one two
-      # walks with every step passing ran nine minutes. A run where nothing
-      # hangs takes under an hour, on a slow Mac.
+      # sixteen tests, fifteen minutes each (tests/native/test_swift_app.py).
+      # Ten, not eight, since 2026-11-29: GitHub's Macs differ by half again
+      # in speed, and on a slow one two walks with every step passing ran
+      # nine minutes. Fifteen, not ten, since 2026-11-30: the same test took
+      # 342 seconds on one Mac and 567 on another, and every screen's walk
+      # in light ran past ten minutes with its dark twin passing in 456
+      # seconds (#182). Thirteen tests filled the old step exactly, so the
+      # builder could not split a long test either; there is room for three
+      # more now. A run where nothing hangs takes under an hour and a half,
+      # on a slow Mac.
       # The whole of xcodebuild's output is kept with the pictures; the
       # log here shows the lines that say what happened.
       # Not before an upload: every change walked every screen on its own
@@ -256,7 +261,7 @@ jobs:
       # eight minutes.
       - name: walk through every screen
         if: github.event_name == 'pull_request'
-        timeout-minutes: 130
+        timeout-minutes: 240
         run: |
           mkdir -p build/ios-swift
           xcrun simctl bootstatus "$UDID" -b
@@ -268,8 +273,8 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/swift.xcresult" \
             -only-testing:BGUCatsUITests/ScreensUITests \
             -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 600 \
-            -maximum-test-execution-time-allowance 600 \
+            -default-test-execution-time-allowance 900 \
+            -maximum-test-execution-time-allowance 900 \
             2>&1 | tee build/ios-swift/xcodebuild.log |
             grep --line-buffered -E "Test (Case|Suite)|error|rror:|XCTAssert|failed|\*\* TEST|Timed out|hung|crash"
           status=${PIPESTATUS[0]}

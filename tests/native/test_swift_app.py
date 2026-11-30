@@ -155,11 +155,18 @@ def test_the_walks_time_limits_hold_every_test_at_its_longest():
     default = int(re.search(r"-default-test-execution-time-allowance (\d+)", test["run"]).group(1))
     most = int(re.search(r"-maximum-test-execution-time-allowance (\d+)", test["run"]).group(1))
     assert 420 <= default <= most
+    # Fifteen minutes (2026-11-30): the same test ran 342 seconds on one
+    # Mac and 567 on another, and every screen's walk passed ten on a slow
+    # one with its twin at 456 (#182).
+    assert most >= 900
     walks = re.findall(
         r"^    func (test\w+)\(\)", (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text(), flags=re.MULTILINE
     )
     assert {"testAccountInLight", "testAccountInDark", "testEveryScreenInLight", "testEveryScreenInDark"} <= set(walks), walks
     assert len(walks) * most <= test["timeout-minutes"] * 60, (walks, test["timeout-minutes"])
+    # Room to split a long test without a change to the workflow, which
+    # is the owner's: thirteen tests filled the step exactly until then.
+    assert 16 * most <= test["timeout-minutes"] * 60
     wake = next(step for step in job["steps"] if step.get("name") == "wake the simulator")
     assert test["timeout-minutes"] + wake["timeout-minutes"] + 20 <= job["timeout-minutes"]
 
