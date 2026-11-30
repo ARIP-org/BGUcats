@@ -638,6 +638,15 @@ an hour that a sentence would have saved.
   not finish" (2026-11-23). It failed closed: nothing merged. Each agent
   workflow now names the App in `allowed_bots`. Two halves that each work
   were never run together until the day they had to.
+- **The reviewer never saw an iPhone screen.** It fetched pictures from
+  the run that woke it, by CI's artifact name, `screenshots`. The Mac
+  check keeps the iPhone app's under `ios-swift`, and nothing asked for
+  them, so every Swift screen since the first (2026-11-23) passed review
+  unseen. Once the Mac check's end also woke the review (2026-11-28), a
+  review it woke had no picture at all, and said so only in passing ("no
+  screenshots came with this review", #178, 2026-11-30). Both runs are
+  now found by the commit. A check that says "no screenshots" and passes
+  anyway is a check of a thing nobody looked at.
 - **A green run can have done nothing.** Two builds ended "success" with
   no branch, no pull request and no comment, at a dollar and three
   dollars of the plan. The action hides Claude's output, and the step
