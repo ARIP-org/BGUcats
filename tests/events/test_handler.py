@@ -128,3 +128,54 @@ def test_records_as_the_stream_gives_them(social, caplog, monkeypatch):
     records = streams.get_records(ShardIterator=iterator)["Records"]
     assert handler.handler({"Records": records}, None) == {"batchItemFailures": []}
     assert summary(caplog)["kinds"] == {"post:INSERT": 1, "post:MODIFY": 1}
+
+
+def test_a_new_case_passes_through_and_changes_nothing(social, caplog, monkeypatch):
+    """Cases (H1, 2) are items this Lambda has never seen: a case and the
+    number to call. The stream's filter does not admit them, and one that
+    reached the Lambda anyway is skipped, writes nothing, fails nothing and
+    is logged by its kind of key alone (the number may be a phone)."""
+    from tests.events.test_filters import admitted
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(handler, "social_table", social)
+    case = {
+        "PK": "CASE#01JD0000000000000000000CS1",
+        "SK": "META",
+        "caseId": "01JD0000000000000000000CS1",
+        "reporterId": "01JD0000000000000000000US1",
+        "sessionId": "01JD0000000000000000000SE1",
+        "photoIds": ["01JD0000000000000000000PH1"],
+        "kinds": ["limping"],
+        "urgency": "today",
+        "canStay": "back",
+        "status": "sent",
+        "history": [{"status": "sent", "at": "2026-11-30T10:00:00Z", "by": "u"}],
+        "createdAt": "2026-11-30T10:00:00Z",
+        "GSI1PK": "CASESBY#01JD0000000000000000000US1",
+        "GSI1SK": "2026-11-30T10:00:00Z",
+        "GSI2PK": "CASES#sent",
+        "GSI2SK": "2026-11-30T10:00:00Z",
+    }
+    settings = {"PK": "SETTINGS#cases", "SK": "META", "number": "+1 555 0100"}
+    for item in (case, settings):
+        assert not admitted(item["PK"], item["SK"])
+        assert handler.kind_of(item["PK"], item["SK"]) is None
+        social.put_item(Item=item)
+    before = social.scan()["Items"]
+
+    streams = boto3.client("dynamodbstreams", region_name="us-east-1")
+    shard = streams.describe_stream(StreamArn=social.latest_stream_arn)[
+        "StreamDescription"
+    ]["Shards"][0]["ShardId"]
+    iterator = streams.get_shard_iterator(
+        StreamArn=social.latest_stream_arn,
+        ShardId=shard,
+        ShardIteratorType="TRIM_HORIZON",
+    )["ShardIterator"]
+    records = streams.get_records(ShardIterator=iterator)["Records"]
+    assert len(records) == 2
+    assert handler.handler({"Records": records}, None) == {"batchItemFailures": []}
+    assert summary(caplog) == {"records": 2, "kinds": {"unexpected": 2}, "failed": 0}
+    assert social.scan()["Items"] == before
+    assert "555" not in caplog.text and "01JD" not in caplog.text
