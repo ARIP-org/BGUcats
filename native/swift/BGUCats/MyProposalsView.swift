@@ -12,6 +12,9 @@ struct MyProposalsView: View {
     let world: World
     let session: Session
     @StateObject private var model: MyProposalsModel
+    /// Read once a page: coming back from a cat it opened shows the list
+    /// as it was, and pulling reads it again.
+    @State private var opened = false
 
     init(world: World, session: Session) {
         self.world = world
@@ -29,6 +32,8 @@ struct MyProposalsView: View {
             await model.load()
         }
         .task {
+            guard !opened else { return }
+            opened = true
             world.trail.mark("my proposals: opened")
             await model.load()
         }
