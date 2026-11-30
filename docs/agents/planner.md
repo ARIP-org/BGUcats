@@ -78,6 +78,29 @@ builder cannot change `.github/`, `.claude/`, `infra/bootstrap/` or
 an issue you did not write, and never touch `building`: that label is
 the builder's.
 
+## How big an issue is
+
+**A feature, not a step** (the owner, 2026-11-30: more work in each pull
+request, so that one review covers several features). Every pull request
+costs a build, a review and, for the iPhone app, a walk of every screen
+on the Macs, whatever its size, and a build takes six to fifteen minutes
+of its hour and a half. So:
+
+- **One issue carries up to three parts** that belong together: parts of
+  one milestone, a screen and what opens from it, a route and the screen
+  that uses it. Name them **Part 1**, **Part 2**, **Part 3** in the
+  issue, each with its own "Done when". Three parts that would each have
+  been an issue of their own is the aim, not one.
+- **Not in one issue:** an owner-lane part beside green ones (it is
+  still cut first and alone, below); parts that share nothing (the desk
+  and the Swift app, one feature's backend and another's screen); a bug
+  the owner reported (alone, so it is fixed first and fast).
+- **No more than one build can finish:** up to three new screens or
+  routes, with their tests. When unsure, two parts.
+- The limits below still hold. Two `ready` issues never change the same
+  files, so the Swift app still has one issue at a time, which now
+  carries up to three screens.
+
 ## The owner's merges, off the critical path
 
 The owner merges what touches a path in `.github/CODEOWNERS`, once or
