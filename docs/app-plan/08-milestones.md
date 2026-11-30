@@ -1379,9 +1379,9 @@ What landed before the list below is in the roadmap.
   open that cat's page and name it (the page reads `GET /cats` for the
   names); the others open nothing. The web app has no such page: the
   words are the planner's draft, all in `MyProposalsWords`. No change
-  to the API; the privacy manifest gains nothing. Steps in Profile's
-  walk and a launch after the account's own (`-noProposals`), not a
-  fourteenth test. Pictured in a simulator only (`my-proposals`,
+  to the API; the privacy manifest gains nothing. Two launches
+  after Scan a cat's (one under `-noProposals`), not a fourteenth
+  test. Pictured in a simulator only (`my-proposals`,
   `my-proposals-none`, `cat-from-proposal`): not tried on a phone yet.
 
 ---
