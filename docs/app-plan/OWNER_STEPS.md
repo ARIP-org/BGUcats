@@ -24,9 +24,9 @@ set its row here to done with the date.
 | O2 | Freeze the design | E0 | the prototype | **not needed** (the owner, 2026-11-12): the current design is the reference; missing parts are built close to its style and the owner adjusts later |
 | O3 | The first production promote | L3 (was: F1) | GitHub, a `v*` tag | **postponed by the owner, 2026-11-12.** Blocks nothing until production is wanted |
 | O4 | Apply the guardrail changes | F3 deploys; B3c's smoke test | AWS: staging now, production with its first promote | **staging done 2026-11-12** (`docs/MANUAL_STEPS.md`, step 17); production before its first promote. B3c's staging-only one, step 18 (the smoke role calling the member API): **done 2026-11-12** |
-| O5 | Google: a Gemini API key per account | C1, R0 | Google AI Studio / Cloud | |
+| O5 | Google: a Gemini API key per account | C1, R0 | Google AI Studio / Cloud | **later** (the owner, 2026-11-30): moderation is among the last things before the app opens; nothing waits on it now |
 | O6 | Google: sign-in open to more than test users | F4 on production | Google Cloud console | |
-| O7 | Apple: push | N2 | Apple Developer | |
+| O7 | Apple: push | N2; the cases drill (H5), since responders hear of a case by push | Apple Developer | **later** (the owner, 2026-11-30) |
 | O8 | Apple: Sign in with Apple | N6 | Apple Developer, Cognito | |
 | O9 | A domain, its DNS, its certificate | buying: now (A6). Wiring: N4 | AWS, the management account, from a codespace | **registered by the owner by hand, 2026-11-12.** No DNS yet, on purpose: N4. In the management account (the owner, 2026-11-12); its name is read at N4's start (`docs/MANUAL_STEPS.md`, step 16) |
 | O10 | Privacy policy, terms, a support address | L1 (draft), L2 (final) | the landing site | |

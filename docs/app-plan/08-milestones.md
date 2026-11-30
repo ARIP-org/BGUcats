@@ -43,7 +43,7 @@ A session ticks its row in the pull request that finishes it.
 | E2 | The feed | merged 2026-11-12 |
 | E3 | The capture flow | merged 2026-11-12; every page drawn as the prototype draws it, merged 2026-11-14 |
 | E4 | The gallery, a cat's page, the poll | E4a (gallery and cat page) merged 2026-11-13; the poll on the cat's page merged the same day with B4a |
-| E5 | The map | E5a (the drawn campus, dragging, the habitats and their sheet) merged 2026-11-13; feeding spots wait for the design (G6), the real places for O12 |
+| E5 | The map | E5a (the drawn campus, dragging, the habitats and their sheet) merged 2026-11-13; feeding spots wait for the design (G6), the real places for O12. In the Swift app: Apple's map, the owner's answer of 2026-11-30 (below) |
 | E6 | Home, profile, settings | E6a (the screens) merged 2026-11-13; the name is edited since B1a, the photo since B1b |
 | E7 | Friends | E7a (Home's card, the friends page, the invite, a person's page) merged 2026-11-13 with B5a; Block in a friend's menu since B8a, Report since B8b |
 | E8 | Achievements | E8a (Home's card and the sheet) merged 2026-11-13 with B7a; "Cats fed", Snack Giver and "Feed a cat" with B7c |
@@ -899,6 +899,18 @@ English file.
   - **Mine:** "Scan a cat" in the sheet of a habitat with no cats, where
     the prototype has the sentence alone.
   - **Not built:** feeding spots (G6); the map's opening animation.
+- **In the Swift app: Apple's map** (the owner, 2026-11-30, in answer
+  to the planner's question in #181). MapKit, with each region of
+  `web/regions.json` drawn at its `lat`/`lon` and `radiusM`, up to three
+  of its cats as round photos, and the habitat's sheet as the web app
+  has it. It never shows where the phone is, so it asks for no
+  permission and changes no privacy answer. The coordinates are
+  placeholders until O12, and the map says so. **Later, a map of the
+  app's own design, on the real places,** replaces it: "in future we'll
+  have to design our own map. It's going to be a very good feature for
+  the app. And it will have to be real." So the map's data (the regions,
+  which cats are where) is kept apart from how it is drawn, and the
+  drawing can change without the rest.
 
 ### E6. Home, profile, settings
 

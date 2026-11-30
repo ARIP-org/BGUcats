@@ -17,6 +17,15 @@ frozen copy; the owner said none is needed (O2): the canvas as it is when
 a milestone reads it is the reference, and that milestone names the
 version it read. E0 read `1794482957-a6b5`.
 
+**A new design is coming** (the owner, 2026-11-30). The owner is drawing
+the app again in Figma: the prototype's ideas, native to iOS. When it is
+ready the owner says so, a session reads it through the Figma connector,
+and the Swift app's screens are restyled from it, fast. Until then the
+prototype stays the reference for what a screen shows and does, the
+Swift app keeps the system's own look (`native/swift/README.md`), and
+no work goes into making a Swift screen look more like the prototype
+than its system controls already do.
+
 ## The files
 
 | File | What it holds | Read it when |
