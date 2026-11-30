@@ -720,15 +720,16 @@ def test_the_reviewer_sees_this_commits_screens_whichever_run_woke_it():
     assert "head_sha=$SHA" in run
     assert "CI_RUN" not in run and "CI_RUN" not in job["env"]
     assert "run_of ci.yml" in run and "-n screenshots -D .review/screenshots" in run
-    assert "run_of ios.yml" in run and "-n ios-swift" in run
+    assert "run_of ios.yml" in run and "-p 'ios-swift*'" in run
     # Under the names the two workflows keep them by.
     ci = load(WORKFLOWS / "ci.yml")
     assert any(s.get("with", {}).get("name") == "screenshots" for j in ci["jobs"].values() for s in j["steps"])
-    swift = load(WORKFLOWS / "ios.yml")["jobs"]["swift"]
-    assert next(s for s in swift["steps"] if s.get("name") == "keep the pictures")["with"]["name"] == "ios-swift"
+    # Each Mac that walks keeps its own; the pattern takes them all.
+    walk = load(WORKFLOWS / "ios.yml")["jobs"]["walk"]
+    assert next(s for s in walk["steps"] if s.get("name") == "keep the pictures")["with"]["name"].startswith("ios-swift")
     # Pictures only, and the reviewer is told where they are.
-    assert "-n ios-swift -D .review/screenshots/iphone" in run
-    assert "rm -f .review/screenshots/iphone/*.log" in run
+    assert "-p 'ios-swift*' -D .review/screenshots/iphone" in run
+    assert "rm -f .review/screenshots/iphone/*/*.log" in run
     prompt = next(s for s in job["steps"] if s.get("id") == "claude")["with"]["prompt"]
     assert "`.review/screenshots/iphone/`" in prompt
 
@@ -773,6 +774,7 @@ def test_what_an_agent_may_not_change_by_itself_is_the_owners():
         "/scripts/ci_plan.sh",
         "/scripts/review_verdict.py",
         "/scripts/builder_queue.py",
+        "/scripts/ios_walk.py",
         "/requirements.txt",
         "/src/*/requirements.txt",
         "/web/vendor/",
