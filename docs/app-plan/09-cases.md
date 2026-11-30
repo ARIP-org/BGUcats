@@ -206,3 +206,12 @@ Over the beta's real cases (CA10 sets them; recommended):
 | H4 | **Push and the reminders** | H3; B9 on; N2; O7 |
 | H5 | **The drill on staging,** timed, then the owner's call on production | H2–H4; O21 |
 | later | outside bodies; a cat's health history; "under care" on a cat's page | the beta's numbers |
+
+**Progress.** H1, first piece (2026-11-30, #187): the two marks
+(`casesMember`, `casesResponder`) on a person's profile, set from the
+desk's People screen (`PUT /api/people/{id}/cases`), `cases: {member,
+responder}` in `GET /api/v1/me`, and `src/common/cases.py`, which every
+later cases route asks. The desk's Lambda reads the `cases` flag from a
+`FLAGS` variable that Terraform does not give it yet (`infra/main`, the
+owner's lane): until it does, the desk shows no switches even with the
+flag on.
