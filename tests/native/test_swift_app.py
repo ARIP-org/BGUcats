@@ -1004,8 +1004,9 @@ def test_the_new_cats_choices_are_the_servers_with_the_web_apps_words():
     places = models.split("static let places")[1].split("static let elsewhere")[0]
     assert swift_strings(coats, "Choice") == [(c, words[f"coat.{c}"]) for c in proposals.COATS]
     assert swift_strings(traits, "Choice") == [(t, words[f"trait.{t}"]) for t in proposals.TRAITS]
-    regions = json.loads((REPO / "web" / "regions.json").read_text())["regions"]
-    assert swift_strings(places, "Choice") == [(r["id"], r["names"]["en"]) for r in regions]
+    # The places are the regions' copy (held to the file by
+    # test_the_apps_regions_are_web_regions_json), as choices.
+    assert places.strip() == "= regions.map { Choice(id: $0.id, name: $0.name) }"
     assert f'static let elsewhere = Choice(id: "{proposals.ELSEWHERE}", name: "{words["scan.elsewhere"]}")' in models
 
 
@@ -3039,3 +3040,150 @@ def test_the_walk_keeps_my_proposals_in_both_looks():
     # The README no longer lists it as missing.
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "My proposals" not in missing
+
+
+# ------------------------------------------------------------ the map (#188)
+
+
+def map_sources():
+    code = sources()
+    return code["CampusMap.swift"], code["MapView.swift"]
+
+
+def test_the_apps_regions_are_web_regions_json():
+    # The map draws each place at its middle with its radius: the app's
+    # copy carries them, equal to the file, in its order, with its English
+    # names, and the file's `placeholder`.
+    models = sources()["Models.swift"].split("enum Campus")[1].split("struct NameVote")[0]
+    copy = models.split("static let regions = [")[1].split("\n    ]\n")[0]
+    found = re.findall(
+        r'Region\(id: "([^"]+)", name: "([^"]+)", lat: ([\d.]+), lon: ([\d.]+), radiusM: ([\d.]+)\)', copy
+    )
+    data = json.loads((REPO / "web" / "regions.json").read_text())
+    assert [(i, n, float(a), float(o), float(r)) for i, n, a, o, r in found] == [
+        (r["id"], r["names"]["en"], float(r["lat"]), float(r["lon"]), float(r["radiusM"])) for r in data["regions"]
+    ]
+    assert len(found) == copy.count("Region(")
+    assert f"static let placeholder = {'true' if data.get('placeholder') else 'false'}" in models
+
+
+def test_the_maps_words_are_the_web_apps():
+    model, view = map_sources()
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    said = dict(re.findall(r'static let (\w+) = "([^"]*)"', model.split("enum MapWords")[1]))
+    assert said["title"] == words["map.title"]
+    assert said["habitat"] == words["map.habitat"]
+    assert said["nobody"] == words["map.nobody"]
+    assert said["showOnMap"] == words["cat.showOnMap"]
+    # The planner's draft for the line about the placeholder places.
+    assert said["placeholder"] == "These places are stand-ins until the real ones are set."
+    lives = model.split("static func livesHere(_ count: Int) -> String {")[1].split("\n    }\n")[0]
+    one = words["map.livesHere"]["one"].replace("{count}", "\\(count)")
+    other = words["map.livesHere"]["other"].replace("{count}", "\\(count)")
+    assert f'count == 1 ? "{one}" : "{other}"' in lives
+    # The page's words come from MapWords alone.
+    for name in ("title", "habitat", "nobody", "placeholder", "hint", "close", "failed"):
+        assert f"MapWords.{name}" in view, name
+    assert "Text(\"" not in view
+    # The placeholder line only while the file says the places are stand-ins.
+    assert "if Campus.placeholder {\n                Text(MapWords.placeholder)" in view
+
+
+def test_the_map_never_asks_where_the_phone_is():
+    # No user-location dot, no location button, no permission: nothing of
+    # CoreLocation's manager, and nothing added to the privacy manifest or
+    # the project's Info.plist keys (the project file is the owner's).
+    model, view = map_sources()
+    for text in (model, view):
+        for asking in (
+            "CLLocationManager",
+            "UserAnnotation",
+            "MapUserLocationButton",
+            "showsUserLocation",
+            "requestWhenInUseAuthorization",
+            "requestAlwaysAuthorization",
+            "world.places",
+            "DevicePlaces",
+            ".fix",
+        ):
+            assert asking not in text, asking
+    # The model knows nothing of MapKit: the drawing can be replaced alone.
+    assert "import MapKit" not in model and "import SwiftUI" not in model
+    assert "import MapKit" in view
+    assert "MapKit" not in "".join(t for n, t in sources().items() if n not in ("MapView.swift", "CampusMap.swift"))
+
+
+def test_the_map_model_groups_the_cats_by_their_place():
+    # Swift does not run on Linux and the project has no unit-test target
+    # (adding one is the owner's project file): the model's rules, read.
+    model, _ = map_sources()
+    body = model.split("struct CampusMap: Equatable {")[1].split("\n}\n")[0]
+    # Each habitat is a place of the copy, in its order, with the cats
+    # whose regionId is that place: an unknown or missing one is in none.
+    assert "init(cats: [Cat], regions: [Campus.Region] = Campus.regions) {" in body
+    assert "habitats = regions.map { region in" in body
+    assert "cats.filter { $0.regionId == region.id }" in body
+    assert body.count("habitats =") == 1
+    # At most three pins a habitat, and a cat with no cover is not one.
+    assert "static let pins = 3" in body
+    assert "Array(cats.filter { $0.cover != nil }.prefix(CampusMap.pins))" in body
+    # The web app's order: grade, then name.
+    web = (REPO / "web" / "social" / "map.js").read_text()
+    assert "const PINS = 3;" in web
+    assert "(b.gpa ?? 0) - (a.gpa ?? 0) || (a.name || \"\").localeCompare(b.name || \"\")" in web
+    assert "return x > y" in body and '(a.name ?? "").localizedCompare(b.name ?? "") == .orderedAscending' in body
+    # The stand-in campus the walk reads: one cat in the library, one in
+    # the engineering building, one with no place, and nobody in the
+    # Student Union.
+    campus = sources()["Backend.swift"].split("final class StandInBackend")[1].split("static let campus = [")[1].split("    ]\n")[0]
+    places = re.findall(r'regionId: "(\w+)"', campus)
+    assert sorted(places) == ["engineering", "library"]
+    # A region id the map does not know opens the whole campus.
+    assert "chosen = Campus.regions.contains { $0.id == regionId } ? regionId : nil" in model
+
+
+def test_the_map_opens_from_a_cat_and_from_the_cats_tab():
+    code = sources()
+    cat = code["CatView.swift"]
+    assert "map = MapRoute(regionId: detail.cat.regionId)" in cat
+    assert "Button(MapWords.showOnMap, systemImage: \"map\")" in cat
+    assert 'MapView(world: world, session: session, regionId: route.regionId)' in cat
+    assert "if showsMap, case .loaded(let detail) = phase {" in cat
+    cats = code["CatsView.swift"]
+    assert "MapView(world: world, session: session, regionId: nil)" in cats
+    assert '.accessibilityIdentifier("cats.map")' in cats
+    # A cat's page opened from the map has no way to the map again.
+    assert "CatView(world: world, session: session, catId: route.id, showsMap: false)" in code["MapView.swift"]
+
+
+def test_the_maps_trail_says_neither_which_place_nor_whose():
+    model, view = map_sources()
+    marks = re.findall(r"trail\.mark\((.*)\)", model + view)
+    assert sorted(set(marks)) == ['"map: a habitat"', '"map: opened a cat"', '"map: opened"']
+
+
+def test_the_walk_keeps_the_maps_pictures_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func mapLaunch(look: String) {")[1].split("\n    }\n")[0]
+    for name in ("map", "map-habitat", "map-empty-habitat"):
+        assert f'keep(app, "{name}-\\(look)")' in walk, name
+    # On the sheet and the page's words, never on the map's tiles.
+    for words in (
+        '"These places are stand-ins until the real ones are set."',
+        '"1 cat lives here"',
+        '"No named cats here yet. Spotted one? Scan it."',
+        '"map: opened"',
+        '"map: a habitat"',
+    ):
+        assert words in walk, words
+    assert "map.region." not in walk
+    # A launch after the feeding's, in both looks: no fourteenth test.
+    for look in ("light", "dark"):
+        pair = tests.split(f"func testBlockedAndFeedingIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        assert f'mapLaunch(look: "{look}")' in pair, look
+    # The cat's page, with "Show on map", in the every-screen walk.
+    cat = tests.split('keep(app, "cat-\\(look)")')[0].rsplit("// Mitzi's page", 1)[1]
+    assert 'app.buttons["cat.map"].firstMatch' in cat and 'XCTAssertEqual(toMap.label, "Show on map")' in cat
+    # The README no longer lists it as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "map" not in missing.lower()
