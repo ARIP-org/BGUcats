@@ -1370,8 +1370,11 @@ final class ScreensUITests: XCTestCase {
     private func openBlocked(_ app: XCUIApplication) {
         app.tabBars.buttons["Profile"].tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        // The List draws a row only near the screen, and Blocked people
+        // sits below the fold: Friends, above it, says Profile is drawn,
+        // and the row is scrolled to before it is looked for.
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.blocked")
-        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no Blocked people row. \(onScreen(app))")
         reveal(row, in: app)
         row.tap()
         XCTAssertTrue(app.navigationBars["Blocked people"].waitForExistence(timeout: patience), "Blocked people did not open. \(onScreen(app))")
