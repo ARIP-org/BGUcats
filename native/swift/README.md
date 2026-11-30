@@ -10,7 +10,8 @@ a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
 cat (photos taken or chosen, sent as one encounter, then "Which cat?",
 the new-cat form for a cat that isn't here, and the post), Cats (the
-gallery and a cat's page with its name poll and "I fed this cat"), Profile (the photo, the
+gallery and a cat's page with its name poll and "I fed this cat"; the
+map, Apple's, with each place's cats), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
 blocked people with Unblock, achievements, signing out and deleting the account), and "App info".
 
@@ -34,6 +35,7 @@ blocked people with Unblock, achievements, signing out and deleting the account)
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
+| `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
 | `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
@@ -90,7 +92,8 @@ defined, one iOS version, nothing that signs.
 - **The map is Apple's** (the owner, 2026-11-30): MapKit, the regions as
   circles, never the phone's own place. A map of the app's own design,
   on real places, replaces it later (`docs/app-plan/08-milestones.md`,
-  E5), so its data stays apart from its drawing.
+  E5), so its data stays apart from its drawing: `CampusMap.swift`
+  imports no MapKit, and `MapView.swift` alone is replaced.
 - **No screen without a picture.** A screen comes with its step in
   `ScreensUITests`, which keeps its picture in both looks.
 - **A walk is cut by launch, and each part is a test of its own.** A
@@ -106,7 +109,8 @@ defined, one iOS version, nothing that signs.
   Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
   (`testInviteBeforeTermsIn…`), and so is Blocked people
   (`testBlockedAndFeedingIn…`, #172; a cat's feeding joined it in #177,
-  a launch after Blocked people's, rather than a fourteenth test).
+  a launch after Blocked people's, rather than a fourteenth test, and
+  the map in #188, a launch after the feeding's).
   On a slow Mac the every-screen walk ran 9 min 50 s and the account's
   9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
   launches after the invite's (`achievementsLaunch`,
@@ -709,14 +713,54 @@ defined, one iOS version, nothing that signs.
   cat", "my proposals: not loaded (503)" and "api: my proposals 200 in …
   ms", never a name idea, a place or an id. The page reads what the
   member already sent: the privacy manifest gains no line.
+- **The map** (`CampusMap.swift`, `MapView.swift`; #188, the owner's
+  answer in #181). Apple's map (MapKit), pushed on the stack it is
+  opened from: "Show on map" in a cat's page's toolbar opens it on the
+  cat's place with its sheet up (a cat with no place, or a place this
+  app does not know, opens the whole campus), and the map button in the
+  Cats tab's toolbar ("Campus map") on the whole campus. It first shows
+  every place of `Campus.regions` (the copy of `web/regions.json`, held
+  to its `lat`, `lon`, `radiusM` and `placeholder` by a Linux test) in
+  view, each a circle of its radius at its middle, with its name and up
+  to three of its cats' covers (`CampusMap.pins`; a cat with no cover is
+  not a pin). Which cats live where is each cat's `regionId` from `GET
+  /cats`, read when the map opens: the Cats tab's call, no new one; a
+  cat whose place is none of the copy's is in no habitat. **The sheet**
+  is a panel of the system's material below the map, as the web app's
+  `map-sheet`: with nothing chosen, "Tap a place to see who lives there"
+  and each place as a button (the same as a tap on the map, and what
+  the walk taps: a simulator may draw the map blank); a place chosen,
+  "Habitat", its name, "{count} cat(s) live(s) here" or "No named cats
+  here yet. Spotted one? Scan it.", and its cats, the highest grade
+  first then by name (`living` in `web/social/map.js`), each with its
+  photo, name and "GPA …" when the server sent one, opening its page;
+  a close button goes back to the whole campus. While the cats load it
+  says "Loading…", and a failure "The cats could not be loaded." with
+  why and Try again. One quiet line, "These places are stand-ins until
+  the real ones are set." (the planner's draft), while `Campus.
+  placeholder`. A cat's page opened from the map has no "Show on map":
+  the map is in the stack already, as the web app's `openMap` refuses a
+  second. The system map's own gestures and its compass and scale; no
+  points of interest. **It never shows where the phone is**: no
+  location dot, no location button, no permission asked, nothing in the
+  privacy manifest or `Info.plist`; a Linux test holds both files to
+  it. The words are the web app's (`map.*`, `cat.showOnMap`) where it
+  has them, all in `MapWords`. The walk, a launch after the feeding's
+  in the Blocked pair (`mapLaunch`), pictures the campus (`map`), the
+  library with Mitzi (`map-habitat`), the Student Union with nobody
+  (`map-empty-habitat`), opens Shachor from the engineering building,
+  and Mitzi's "Show on map"; the every-screen walk's `cat` has the
+  button. It asserts on the sheet and the words, never on the tiles,
+  and the map's pictures are held to their look a little more loosely
+  (a blank map is grey). The trail says "map: opened", "map: a
+  habitat" and "map: opened a cat", never which place or cat.
 
 ## Not here yet
 
 In the feed: a page with the full terms (the
 dialog has their short text). In Scan a cat: the model and its three
 guesses, video, and uploading
-while the app is closed. On a cat's page: the map.
-In Profile: taking the profile photo with the camera, and the language, theme and notification
+while the app is closed. In Profile: taking the profile photo with the camera, and the language, theme and notification
 settings (the app follows the phone's). Then the recognition model, and a string catalog
 for the four languages. Each is
 its own issue, in the plan's order.
