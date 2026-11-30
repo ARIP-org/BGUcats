@@ -49,8 +49,35 @@ an answer.
 | **P2** | When does the app reach production? | Dark behind flags from the start; on at L3 | blocks F1 | Recommendation, and **the first production promote is postponed**: staging works, production is fixed later (2026-11-12) |
 | **P3** | Changing `CLAUDE.md`'s hard constraints | Agree in principle now; each pull request changes its own rule | blocks F4 | Recommendation (2026-11-12) |
 | **R1** | Roles: how many, and what a collaborator is | — | blocks F4 | **The owner, 2026-11-12:** two roles. A collaborator is a user, with nothing extra. An admin is an admin. Admin screens are designed later; user-facing work comes first. Below |
+| CA1 | Cases: who the responders are, and what they are | A mark on a user that opens the cases list; the owner names the first few | blocks H0 | Recommendation (2026-11-30) |
+| CA2 | Cases: how an encounter offers one | One quiet line on the result screen, not a question every time | blocks H1 | Recommendation (2026-11-30) |
+| CA3 | Cases: an encounter behind every case; the exact place | Yes; the exact place on the case alone, seen by responders, rounded when it closes | blocks H1 | Recommendation (2026-11-30) |
+| CA4 | Cases: the promise, the number to call, when the reporter hears that nobody looked | Not an emergency service; the owner's number; two hours | blocks H0 | Recommendation (2026-11-30) |
+| CA5 | Cases: how a responder and a reporter talk | Short messages on the case; no phone numbers | blocks H1 | Recommendation (2026-11-30) |
+| CA6 | Cases: outside bodies | None in the beta; a person forwards by hand; a body only once it has agreed | blocks H1 | Recommendation (2026-11-30) |
+| CA7 | Cases: who sees one | The reporter, responders, admins | blocks H1 | Recommendation (2026-11-30) |
+| CA8 | Cases: moderation | The circle only; three a day; two false reports stop a person; `graphic` never holds a case | blocks H1 | Recommendation (2026-11-30) |
+| CA9 | Cases: where real cases run | Drills on staging; real cases in production for the circle, after its first promote | blocks H5 | Recommendation (2026-11-30) |
+| CA10 | Cases: the numbers before the circle grows | A person looks within an hour in nine of ten; every case ends with an outcome; twenty cases | blocks widening | Recommendation (2026-11-30) |
+| CA11 | Cases: the small circle | A `cases` flag per account and a mark per person | blocks H1 | Recommendation (2026-11-30) |
+| LA1 | Lost animals: at all, and when | Measure first (T0); build after cases' beta has run | blocks T0 | |
+| LA2 | Lost animals: which animals | Cats only, until cats have numbers | blocks T1 | |
+| LA3 | Lost animals: who is told of a possible match | The person who lost the pet; the one who saw it only after "it's mine" | blocks T2 | |
+| LA4 | Lost animals: what the public sees | Photos, name, coat, area, the day; never contact details | blocks T1 | |
+| LA5 | Lost animals: contact | Through the app only; messages are new | blocks T4 | |
+| LA6 | Lost animals: keeping every encounter's vectors | Yes, for looking back | blocks T3 | |
+| LA7 | Lost animals: who files, and approval | Anyone signed in; an admin approves each in the beta; 60 days | blocks T1 | |
+| LA8 | Lost animals: campus or city | Campus first; the city only with evidence | blocks T1 | |
+| LA9 | Lost animals: the authorities | As CA6; a shelter may be the better first partner | blocks T5 | |
 
 Bold is what blocks the first milestones.
+
+**State, 2026-11-30: CA1–CA11 are answered, LA1–LA9 are not.** Twenty
+questions came with two proposals the owner raised on 2026-11-29
+(`09-cases.md`, `10-lost.md`). On 2026-11-30 the owner took every
+recommendation for cases, so H1 may start; what is still theirs there
+is a step, not a decision (O21). Lost animals wait for LA1–LA9, and
+nothing else in the plan waits on either.
 
 **State, 2026-11-12: all 35 are answered (R1, roles, was added by the owner).** Four answers differ from the
 recommendation and are written out in their sections below: **A6, D7,
@@ -608,3 +635,171 @@ are admin-curated" with proposals, and replaces "collaborator" with "user" (R1).
 you agree in principle now; each pull request that lifts a rule edits
 that rule in the same change, so the file never promises something the
 code does not do.
+
+---
+
+## Cases (`09-cases.md`)
+
+The owner, 2026-11-29: a case for a cat that is hurt or sick, offered
+after an encounter and possible on its own; a small circle for a long
+while; moderation; and "people have to see the result". Each answer
+below shapes what H1 builds.
+
+**Answered 2026-11-30: every recommendation, CA1–CA11** ("take the
+recommendations"). What stays the owner's is O21: the first responders,
+who are marked in the app and never named in the repository, and the
+number to call. Neither holds up the code; both come before the drill.
+
+### CA1. The responders
+
+Someone must look at every case. Two roles exist (R1).
+
+- *A mark on a user, set by an admin, that opens the cases list and
+  nothing else (recommended).* The owner names the first few: the
+  people who already care for the campus cats.
+- *Responders are admins.* They could then also label, merge and
+  delete cats.
+
+### CA2. How an encounter offers a case
+
+- *One quiet line on the result screen: "Does this cat look hurt or
+  sick?" (recommended).*
+- *A question after every encounter.* Almost every cat is well; a
+  question asked every time is soon dismissed unread.
+
+### CA3. What a case keeps, and where
+
+`CLAUDE.md` rounds every place to about 100 m. A responder needs the
+spot.
+
+- *Every case has an encounter behind it, written like any other, with
+  its rounded place; the case alone holds the exact one, seen by
+  responders and admins, and rounds it when it closes (recommended).*
+  The rule in `CLAUDE.md` is edited by the pull request that builds it.
+- *The exact place is kept after closing.* A record of where hurt cats
+  were found, and of where people stood.
+- *Rounded like everything else.* Responders search a football field.
+
+### CA4. The promise
+
+The form says what happens next, and what to do in an emergency.
+Needed from you: **the number to call** (a vet, a rescue line, the
+city), and **how long before a reporter hears that nobody has looked**
+(recommended: two hours, with a reminder to every responder at 30
+minutes). Recommended words: "This goes to a few volunteers who care
+for the campus cats. It is not an emergency service."
+
+### CA5. Talking about a case
+
+- *Short messages on the case, between the reporter and the responders
+  (recommended).* Nobody's number is shown.
+- *The reporter may leave a phone number.*
+
+### CA6. Outside bodies
+
+- *None in the beta. A responder forwards a case by hand when it needs
+  one. A body is added only once someone there has agreed to receive
+  cases, in a form they chose (recommended).*
+- *Automatic forwarding from the start.* To whom, and in what form, is
+  not known yet; unasked-for reports teach the receiver to ignore them.
+
+### CA7. Who sees a case
+
+- *The reporter, the responders and the admins (recommended).*
+- *Also the feed, or the cat's page.* Later, perhaps "under care".
+
+### CA8. Moderation
+
+Recommended: only people in the circle open cases, three a day each;
+a responder can close one as a false report, and two of those stop the
+person until an admin looks; `graphic` (`06-moderation.md`) never holds
+a case; nothing leaves the circle before a person has read it and its
+photos have passed the face check (M4).
+
+### CA9. Where real cases run
+
+Staging is deployed by every merge and promises nothing.
+
+- *Drills on staging; real cases in production, for the circle, once
+  production has had its first promote and the iPhone app has a build
+  that talks to it (recommended).* Part of L3 comes earlier, for this
+  feature only, with the allowlist still closed.
+- *Real cases on staging.* Quicker; a real cat then depends on whatever
+  was merged that hour.
+
+### CA10. The numbers before the circle grows
+
+Recommended: a person looks within an hour in nine cases of ten; every
+case ends with an outcome within a week; at least twenty real cases.
+
+### CA11. The small circle
+
+- *A `cases` flag per account and a mark per person, set by an admin;
+  the API answers 404 to anyone without both (recommended).*
+- *A flag per account only.* Everyone on staging, or nobody.
+
+---
+
+## Lost animals (`10-lost.md`)
+
+The owner, 2026-11-29: a person files a report of a lost pet; reports
+are public and go to the authorities; every encounter is checked
+against them; perhaps any animal; "make it work, not fire it like that".
+
+### LA1. Whether, and when
+
+- *Measure first (T0, research only, public data); build after cases'
+  beta has run (recommended).*
+- *Build now, beside cases.* Two unmeasured promises at once.
+
+### LA2. Which animals
+
+- *Cats only, until cats have numbers (recommended).*
+- *Cats and dogs.* Every number this project has is for cats, and a
+  dog is often microchipped already.
+
+### LA3. Who is told of a possible match
+
+The model's scores for a right cat, a wrong one and a cat never seen
+overlap (`research/FINDINGS.md`, round 3).
+
+- *The person who lost the pet sees possible sightings and answers
+  "it's mine" or "not mine"; the person who saw the animal is told only
+  after "it's mine" (recommended).*
+- *The person who saw the animal is alerted at once.* Wrong most of
+  the times it fires.
+
+### LA4. What the public sees
+
+Recommended: the photos, the name, the kind and coat, the area (never
+an address), the day it was lost, and "contact through the app". Never
+the owner's phone, email or address.
+
+### LA5. Contact
+
+- *Through the app only, with a warning about scams (recommended).*
+  Messages between people are new to the app.
+- *The owner may show a phone number.*
+
+### LA6. Keeping every encounter's vectors
+
+A new report can only look back at sightings whose vectors were kept.
+
+- *Yes: about 4 KB a photo, deleted with the photo (recommended).*
+- *No: reports only meet sightings made after them.*
+
+### LA7. Who files a report, and approval
+
+Recommended: anyone signed in; an admin approves each before it is
+public during the beta; a report closes after 60 days unless renewed.
+
+### LA8. Campus or city
+
+On one campus a lost pet will rarely pass a phone. Recommended: campus
+first, to prove the loop; the city only with evidence, since it means
+open sign-up and moderation enforcing.
+
+### LA9. The authorities
+
+Recommended: as CA6. A shelter or a city's lost-and-found list may be a
+better first partner than an authority.
