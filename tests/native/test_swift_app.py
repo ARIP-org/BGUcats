@@ -2886,3 +2886,132 @@ def test_the_feeding_walk_keeps_its_pictures_and_tries_the_flag_off():
     # The README no longer lists it as missing.
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "Feed a cat" not in missing
+
+
+# ------------------------------------------------------- My proposals
+
+
+def test_my_proposals_knows_every_status_the_server_has():
+    # Issue 180: a status added on the server (src/common/proposals.py) is
+    # red here until the Swift app has words for it. Read as text: this
+    # file imports nothing new for it.
+    server = (REPO / "src" / "common" / "proposals.py").read_text()
+    statuses = re.findall(r'"(\w+)"', re.search(r"^STATUSES = \(([^)]*)\)", server, re.MULTILINE).group(1))
+    assert statuses == ["open", "approved", "merged", "rejected"]
+    models = sources()["Models.swift"]
+    known = re.findall(r'"(\w+)"', re.search(r"static let statuses = \[([^\]]*)\]", models).group(1))
+    assert known == statuses
+    page = sources()["MyProposalsView.swift"]
+    words = page.split("static func status(_ status: String?) -> String? {")[1].split("\n    }\n")[0]
+    assert re.findall(r'case "(\w+)": \w+', words) == statuses
+    # A status this app does not know has no line: never the raw word.
+    assert "default: nil" in words
+
+
+def test_my_proposals_uses_the_planners_words_in_one_place():
+    page = sources()["MyProposalsView.swift"]
+    words = page.split("enum MyProposalsWords {")[1]
+    for name, said in (
+        ("title", "My proposals"),
+        ("noNameIdea", "No name idea"),
+        ("waiting", "Waiting for an admin to look"),
+        ("added", "Added as a new cat"),
+        ("known", "It is a cat we already know"),
+        ("notAdded", "Not added"),
+        ("none", "You have not added a new cat yet. Scan a cat that isn't here to add one."),
+        ("failed", "Your proposals could not be loaded."),
+    ):
+        assert f'static let {name} = "{said}"' in words, name
+        # Said once in the app, in that enum, so one edit changes it.
+        if name != "title":
+            assert sum(text.count(f'"{said}"') for text in sources().values()) == 1, said
+    assert "Text(MyProposalsWords.none)" in page and "Text(MyProposalsWords.failed)" in page
+    assert "MyProposalsWords.noNameIdea" in page
+
+
+def test_my_proposals_goes_by_the_route_of_the_api():
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'Read.proposals(try await call("GET", "/me/proposals", as: "my proposals"))' in live
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    assert '("GET", r"^/api/v1/me/proposals$", _my_proposals, "user")' in handler
+    view = handler.split("def proposal_view(item):")[1].split("\ndef ")[0]
+    for key in ("proposalId", "nameIdea", "regionId", "status", "catId", "createdAt"):
+        assert f'"{key}":' in view, key
+    # The trail names the call by its kind: "api: my proposals 200 in … ms".
+    assert 'trail.mark("api: \\(name) \\(status) in' in live
+    # Reading asks no terms.
+    assert "termsFirst" not in sources()["MyProposalsView.swift"]
+
+
+def test_a_proposal_is_read_field_by_field_and_drawn_with_what_there_is():
+    models = sources()["Models.swift"]
+    read = models.split("static func proposals(_ json: [String: Any]) -> [Proposal] {")[1].split("\n    }\n")[0]
+    assert 'json["proposals"] as? [[String: Any]] ?? []' in read
+    # Nothing is skipped and nothing is forced: one with no id is known by
+    # its place in the list.
+    assert 'text(row["proposalId"]) ?? "proposal-\\(index)"' in read
+    assert 'text(row["nameIdea"]) ?? ""' in read
+    for field in ("regionId", "status", "catId"):
+        assert f'text(row["{field}"])' in read, field
+    assert 'date(row["createdAt"])' in read
+    assert "!" not in read and "compactMap" not in read
+    proposal = models.split("struct Proposal:")[1].split("\n}\n")[0]
+    # The place only when this app knows it; a cat opened only once an
+    # admin made it one or found it to be one.
+    assert "Campus.places.first { $0.id == id }?.name" in proposal
+    assert 'status == "approved" || status == "merged" ? catId : nil' in proposal
+
+
+def test_my_proposals_is_a_row_in_profile_and_a_list_read_each_time_it_opens():
+    code = sources()
+    profile = code["ProfileView.swift"]
+    assert "MyProposalsView(world: world, session: session)" in profile
+    assert '.accessibilityIdentifier("row.my-proposals")' in profile
+    # One place only: not a second entry in Scan a cat.
+    assert [name for name, text in code.items() if "MyProposalsView(" in text and name != "MyProposalsView.swift"] == ["ProfileView.swift"]
+    page = code["MyProposalsView.swift"]
+    assert '.task {\n            world.trail.mark("my proposals: opened")\n            await model.load()' in page
+    assert "List {" in page and '"my-proposals.retry"' in page and '"my-proposals.loading"' in page
+    # A row with a cat opens CatView; the others open nothing.
+    assert "if let catId = proposal.opensCat {\n                            NavigationLink {" in page
+    assert "CatView(world: world, session: session, catId: catId)" in page
+    # The cat's name from the cats read, and its failure costs nothing.
+    assert "try? await world.backend.cats()" in page
+
+
+def test_the_trail_marks_my_proposals_and_never_what_was_proposed():
+    page = sources()["MyProposalsView.swift"]
+    marks = re.findall(r"trail\.mark\((.*)\)", page)
+    for line in ('"my proposals: opened"', '"my proposals: \\(answer.count) listed"', '"my proposals: opened a cat"'):
+        assert line in marks, line
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken in ("answer.count", "(error as? ApiError"), mark
+        for word in ("nameIdea", "regionId", "catId", "area", "name"):
+            assert word not in mark.replace("my proposals", ""), mark
+
+
+def test_the_walk_keeps_my_proposals_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func myProposals(_ app: XCUIApplication, look: String) {")[1].split("\n    }\n")[0]
+    for name in ("my-proposals", "cat-from-proposal"):
+        assert f'keep(app, "{name}-\\(look)")' in walk, name
+    for words in ("Waiting for an admin to look", "Added as a new cat", "It is a cat we already know", "Not added", "No name idea"):
+        assert f'"{words}"' in walk, words
+    none = tests.split("private func myProposalsNone(look: String) {")[1].split("\n    }\n")[0]
+    assert 'app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]' in none
+    assert 'keep(app, "my-proposals-none-\\(look)")' in none
+    # Steps in Profile's walk and a launch after the account's own: no
+    # fourteenth test (the step's limit is in an owner path).
+    assert "myProposals(app, look: look)" in tests.split("private func profile(")[1].split("\n    }\n")[0]
+    assert "myProposalsNone(look: look)" in tests.split("private func account(look: String) {")[1].split("\n    }\n")[0]
+    assert '"-noProposals"' in sources()["BGUCatsApp.swift"]
+    # The stand-in: one of each status, one it does not know, an unknown place.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    made_up = stand_in.split("static var madeUpProposals")[1].split("\n    }\n")[0]
+    for status in ("open", "approved", "merged", "rejected", "withdrawn"):
+        assert f'"status": "{status}"' in made_up, status
+    assert '"regionId": "old-quad"' in made_up
+    # The README no longer lists it as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "My proposals" not in missing
