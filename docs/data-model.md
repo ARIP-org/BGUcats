@@ -208,6 +208,27 @@ cat's `name` in the dataset; else nothing (D6).
 `kind` is one of `POSTTEXT`, `NAME`, `PROPNAME`, `DISPLAYNAME`,
 `USERNAME`, `AVATAR`, `PHOTO`.
 
+### Cases
+
+A cat that is hurt or sick (`docs/app-plan/09-cases.md`, H1). Written
+by the member API since H1's second piece (#193); responders, status
+changes, outcomes and messages are later pieces.
+
+| Item | PK | SK | Holds |
+|---|---|---|---|
+| Case **(since H1)** | `CASE#{caseId}` | `META` | `caseId` (a ULID from the phone: the same request again answers the same case), `reporterId`, `sessionId` (the reporter's own app encounter: a case always has one behind it, CA3, and writes nothing to `bgucats-data`), `photoIds` (1–6 of that encounter, in order), `galleryPhotoIds` (those picked from the phone's gallery, copied from the photos), `kinds` (one or more of `src/common/cases.py`'s `KINDS`, in that order), `text` (0–280, cleaned like a post's), `urgency` (`now` / `today` / `wait`), `canStay` (`stay` / `back` / `no`), `catId` (a cat that exists, or null), `status` (`sent`; `seen`, `going`, `closed` come with the responders' piece), `history` (a list of `{status, at, by}`; the reporter is shown `status` and `at` only), `outcome` (null until the responders' piece), `createdAt`. **No place:** the encounter keeps its rounded one; the exact place is a later piece, in the owner's lane. On `GSI1` as `CASESBY#{userId}` / `createdAt` (the reporter's own list) and on `GSI2` as `CASES#{status}` / `createdAt` (for the responders' list). Its stream change reaches no Lambda: `src/events/filters.json` does not admit it. When the reporter deletes their account the case stays, as a report does: `reporterId` and the `GSI1` keys go, and `by` in its history names `deleted` |
+| The number to call **(since H1)** | `SETTINGS#cases` | `META` | `number` (up to 40 characters of digits, spaces, `+`, `-`, `(`, `)`; it may be a person's phone, so it is never in code, Terraform or a log line), `label` (who answers, up to 60), `setBy` (the admin's email), `setAt`. Written by the desk's API (`PUT /api/cases/settings`, with `UpdateItem` only: clearing removes `number` and `label`); read by both APIs. While it has no `number`, no case can be opened (`not_ready`, CA4) |
+
+The rate counter is the usual `RATE#{userId}#cases#{day}`: three cases a
+day per person (CA8).
+
+**Not yet in AWS:** the desk's role reaches only the partitions listed in
+`infra/main/admin_api.tf` (`tests/admin/test_admin_role.py`), and
+`SETTINGS#*` is not one of them, so until the owner adds it the desk's
+`GET` and `PUT /api/cases/settings` are refused by DynamoDB there. The
+code needs `GetItem` and `UpdateItem` on it, both already in that
+statement.
+
 ### Limits
 
 | Item | PK | SK | Holds |
@@ -233,8 +254,8 @@ the permissions boundary in `infra/bootstrap`:
 
 | Lambda | `bgucats-social` |
 |---|---|
-| events (since F3) | reads the stream; since B3a publishes a post (its status and feed keys, and `CAT#` / `PUBLIC` `posts` and `lastSeenAt`); since B10a deletes an account: every item in its `USER#` partition, its lookups, its likes, votes, feedings, ties and rate counters, and clears it from posts, proposals, name options and reports. Query, never Scan: its role has none |
-| app, the member API (since F4) | items of the table and its indexes: the account (`IDENTITY#`, `USER#` / `PROFILE`, `USERNAME#`, `INVITE#`, in one transaction), the terms; since B3a posts as `pending`, likes, removal, and the cat's counters that a like or a removal changes |
+| events (since F3) | reads the stream; since B3a publishes a post (its status and feed keys, and `CAT#` / `PUBLIC` `posts` and `lastSeenAt`); since B10a deletes an account: every item in its `USER#` partition, its lookups, its likes, votes, feedings, ties and rate counters, and clears it from posts, proposals, name options, reports and (since H1) cases. Query, never Scan: its role has none |
+| app, the member API (since F4) | items of the table and its indexes: the account (`IDENTITY#`, `USER#` / `PROFILE`, `USERNAME#`, `INVITE#`, in one transaction), the terms; since B3a posts as `pending`, likes, removal, and the cat's counters that a like or a removal changes; since H1 cases (`CASE#`), and it reads `SETTINGS#cases` |
 
 The member API (`bgucats-app`, since F4) **reads** `bgucats-data` (the
 allowlist today; cats and photos from B2) and never writes it:

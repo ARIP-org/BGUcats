@@ -4,6 +4,7 @@ and who may act on one (09-cases.md, H1)."""
 import pytest
 
 from common import cases
+from common.api import ApiError
 
 ON = {"social": True, "cases": True}
 OFF = {"social": True}
@@ -44,4 +45,42 @@ def test_the_marks_as_stored():
     assert cases.marks({"casesMember": True}) == {
         "casesMember": True,
         "casesResponder": False,
+    }
+
+
+# ------------------------------------------------ the number to call (CA4)
+
+
+@pytest.mark.parametrize(
+    ("sent", "stored"),
+    [
+        ("+1 (555) 010-0199", "+1 (555) 010-0199"),
+        ("  555   0100 ", "555 0100"),
+        ("", ""),
+        ("   ", ""),
+        (None, ""),
+        ("1" * cases.NUMBER_MAX, "1" * cases.NUMBER_MAX),
+    ],
+)
+def test_a_number_is_kept_as_typed_with_its_spaces_tidied(sent, stored):
+    assert cases.clean_number(sent) == stored
+
+
+@pytest.mark.parametrize(
+    "sent", ["call the vet", "555-0100 ext 2", "+-()", "1" * (cases.NUMBER_MAX + 1), 5550100]
+)
+def test_a_number_that_is_not_one_is_refused_without_repeating_it(sent):
+    with pytest.raises(ApiError) as refused:
+        cases.clean_number(sent)
+    assert refused.value.status == 400
+    assert str(sent) not in refused.value.message
+
+
+def test_what_a_reporter_is_shown():
+    assert cases.call_info(None) is None
+    assert cases.call_info({"label": "made up"}) is None
+    assert cases.call_info({"number": "555 0100"}) == {"number": "555 0100", "label": ""}
+    assert cases.call_info({"number": "555 0100", "label": "Vet"}) == {
+        "number": "555 0100",
+        "label": "Vet",
     }

@@ -1664,6 +1664,70 @@ def _set_cases(user_id, body, email, **_):
     return {"userId": user_id, **cases.marks(answer["Attributes"])}
 
 
+def _cases_settings_view(item):
+    """The number to call as the desk shows it, with who set it last."""
+    item = item or {}
+    return {
+        "number": item.get("number") or "",
+        "label": item.get("label") or "",
+        "setBy": item.get("setBy"),
+        "setAt": item.get("setAt"),
+    }
+
+
+def _get_cases_settings(**_):
+    """`GET /api/cases/settings`: the number a reporter is shown to call
+    when it is an emergency, and who answers it (09-cases.md, CA4)."""
+    if not SOCIAL:
+        raise ApiError(404, "the app is not open on this account")
+    key = cases.settings_key()
+    return _cases_settings_view(_social_item(key["PK"], key["SK"]))
+
+
+def _put_cases_settings(body, email, **_):
+    """`PUT /api/cases/settings`, `{number, label}`: the number to call
+    (CA4). It may be a person's phone, so it lives in the table, set from
+    here, and never in code, Terraform or a log line. An empty `number`
+    clears it, and with none set no case can be opened (`not_ready`).
+
+    Settable while the account's `cases` flag is off: the number comes
+    before the flag (O21)."""
+    if not SOCIAL:
+        raise ApiError(404, "the app is not open on this account")
+    if not isinstance(body, dict):
+        raise ApiError(400, "send {number, label}")
+    number = cases.clean_number(body.get("number"))
+    label = text.clean(body.get("label"), "label", cases.LABEL_MAX, required=False)
+    # UpdateItem, not Put or Delete: the desk's role makes and removes
+    # nothing in the app's table (tests/admin/test_admin_role.py).
+    now = _now_iso()
+    if not number:
+        answer = social_table.update_item(
+            Key=cases.settings_key(),
+            UpdateExpression="SET setBy = :by, setAt = :now REMOVE #n, label",
+            ExpressionAttributeNames={"#n": "number"},
+            ExpressionAttributeValues={":by": email, ":now": now},
+            ReturnValues="ALL_NEW",
+        )
+        logger.info("user=%s cleared the number to call for cases", email)
+        return _cases_settings_view(answer["Attributes"])
+    answer = social_table.update_item(
+        Key=cases.settings_key(),
+        UpdateExpression="SET #n = :number, label = :label, setBy = :by, setAt = :now",
+        ExpressionAttributeNames={"#n": "number"},
+        ExpressionAttributeValues={
+            ":number": number,
+            ":label": label,
+            ":by": email,
+            ":now": now,
+        },
+        ReturnValues="ALL_NEW",
+    )
+    # That it was set and by whom; never the number (it may be a phone).
+    logger.info("user=%s set the number to call for cases", email)
+    return _cases_settings_view(answer["Attributes"])
+
+
 def _ban(user_id, email, **_):
     """`POST /api/people/{id}/ban`: the person writes nothing more, in
     either API, and nobody sees their posts or their page. The mark is
@@ -2605,6 +2669,8 @@ ROUTES = (
     ("POST", rf"^/api/people/(?P<user_id>{ID})/ban$", _ban, ADMINS),
     ("POST", rf"^/api/people/(?P<user_id>{ID})/unban$", _unban, ADMINS),
     ("PUT", rf"^/api/people/(?P<user_id>{ID})/cases$", _set_cases, ADMINS),
+    ("GET", r"^/api/cases/settings$", _get_cases_settings, ADMINS),
+    ("PUT", r"^/api/cases/settings$", _put_cases_settings, ADMINS),
     ("GET", r"^/api/reports$", _get_reports, ADMINS),
     (
         "POST",

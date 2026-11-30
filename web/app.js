@@ -1969,11 +1969,64 @@ function casesSwitches(p) {
   ]);
 }
 
+// The number a reporter is shown to call when it is an emergency
+// (09-cases.md, CA4), and who answers it. Shown only with the account's
+// `cases` flag on. It may be a person's phone: it is kept in the table, set
+// here, and the API never logs it. An empty number clears it, and with none
+// set no case can be opened.
+function casesNumberPanel(settings) {
+  const number = el("input", {
+    type: "tel",
+    value: settings.number || "",
+    placeholder: "Number to call",
+    maxLength: 40,
+    autocomplete: "off",
+    attrs: { "aria-label": "Number to call" },
+  });
+  const label = el("input", {
+    type: "text",
+    value: settings.label || "",
+    placeholder: "Who answers",
+    maxLength: 60,
+    autocomplete: "off",
+    attrs: { "aria-label": "Who answers the number" },
+  });
+  const form = el("form", { className: "inline-form cases-number-form" }, [
+    number,
+    label,
+    el("button", { className: "btn btn-primary", textContent: "Save" }),
+  ]);
+  form.onsubmit = guard(async (event) => {
+    event.preventDefault();
+    const wanted = number.value.trim();
+    await put("/cases/settings", { number: wanted, label: label.value.trim() });
+    toast(wanted ? "The number to call is set" : "The number to call is cleared");
+    render();
+  });
+  return el("section", { className: "cases-number" }, [
+    sectionHead("Cases: the number to call", "Shown to whoever opens a case, for when it is an emergency."),
+    el("div", { className: "card" }, [
+      settings.number
+        ? el("p", { className: "cases-number-now" }, [
+            el("strong", { textContent: settings.number }),
+            settings.label ? el("span", { textContent: ` · ${settings.label}` }) : null,
+          ])
+        : el("p", {
+            className: "cases-number-none",
+            textContent: "No number is set: cases cannot be opened until one is.",
+          }),
+      form,
+      el("p", { className: "cases-number-help", textContent: "Leave the number empty and save to clear it." }),
+    ]),
+  ]);
+}
+
 async function renderAdmins(isCurrent = () => true) {
   const [{ admins }, { people: appPeople, casesOn }] = await Promise.all([
     cachedGet("/admins"),
     cachedGet("/people").catch(() => ({ people: [] })),
   ]);
+  const casesSettings = casesOn ? await cachedGet("/cases/settings").catch(() => null) : null;
   if (!isCurrent()) return;
 
   const input = el("input", {
@@ -2057,7 +2110,9 @@ async function renderAdmins(isCurrent = () => true) {
         ]);
       }),
     ]),
-    ...[appPeoplePanel(appPeople, admins, casesOn)].filter(Boolean),
+    ...[casesSettings ? casesNumberPanel(casesSettings) : null, appPeoplePanel(appPeople, admins, casesOn)].filter(
+      Boolean,
+    ),
   );
 }
 
