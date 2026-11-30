@@ -1454,7 +1454,10 @@ with its milestones: **cases** for a cat that is hurt or sick
   backend, behind the `cases` flag) may start, then H2 and H3 (the
   iPhone app's two sides). H4 waits for N2 and O7, as push does. The
   drill (H5) waits for the owner's step O21. Everything is off in
-  production, as every flag is.
+  production, as every flag is. H1's first part, the flag itself, is
+  built (#186): `cases` in `infra/main`'s settings, on in staging and off
+  in production, given to the member API in `FLAGS` and to the phone in
+  `GET /api/v1/me`. Nothing reads it yet.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.

@@ -193,6 +193,7 @@ would need a new build to change).
 | `gpa` | on / off: is the computed popularity grade shown (D9) | off |
 | `feedings` | on / off (D10) | off |
 | `push` | on / off | off |
+| `cases` | on / off, with the per-person mark of CA11 (`09-cases.md`, "The small circle"), which the code adds | off |
 | `capture_burst` | on / off (D12: on, once the privacy text says so) | off |
 | `moderation_mode` | `off` / `shadow` / `enforce` | `off` |
 | `hold_unchecked` | on / off: does an item nothing has decided wait for an admin | on |
