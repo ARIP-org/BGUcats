@@ -162,6 +162,11 @@ struct FeedingSheet: View {
                     Section {
                         Label(said, systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.red)
+                            // One element that says the sentence, as the
+                            // thanks: left alone, the warning sign is its
+                            // own element first and takes the identifier.
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(said)
                             .accessibilityIdentifier("feeding.said")
                     }
                 }
