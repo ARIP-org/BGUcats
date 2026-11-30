@@ -662,7 +662,9 @@ defined, one iOS version, nothing that signs.
   so the owner changes them in one edit. A "My proposals" row in
   Profile, after App info (one place only: Scan a cat has none), opens
   a system `List` that reads the list each time it opens, newest first
-  as the server sends it. A row: the name idea, or "No name idea"; "Sent
+  as the server sends it; coming back from a cat it opened does not
+  read it again (`.task` runs on every appearance, so it is guarded),
+  and a pull does. A row: the name idea, or "No name idea"; "Sent
   {when}" and the place when `regionId` is one of `Campus.places`
   (never the raw id); and what became of it by `status`: `open`
   "Waiting for an admin to look", `approved` "Added as a new cat",
