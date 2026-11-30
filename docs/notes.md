@@ -651,7 +651,16 @@ an hour that a sentence would have saved.
   the server and the queue, and a change to My proposals broke the
   Blocked people test the same day. Its first run failed on all three
   Macs in a second: `mapfile` is not in the Macs' bash, which is 3.2
-  (exit 127). A step on a Mac is written for bash 3.2.
+  (exit 127). A step on a Mac is written for bash 3.2. The first whole
+  run took 41 minutes, not 75: each Mac spends about ten minutes building
+  and waking its simulator before its first test.
+- **A menu's tap is lost like a dialog's.** On 2026-11-30 a slow Mac's
+  friends walk tapped a friend's menu while the list still glided after
+  the scroll that revealed it; nothing opened, and the walk said "A
+  friend's menu has no Remove from friends" with the button on screen.
+  Every menu is now opened through `openMenu`, as every dialog's button
+  is answered through `answer`: tapped once it can be, and once more
+  only if its item has not come and the button can still be tapped.
 
 ## Agents and sessions
 
