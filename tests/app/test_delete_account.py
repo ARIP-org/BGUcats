@@ -51,6 +51,7 @@ PROPOSAL = "01JD0000000000000000000PR1"
 REPORT_BY = "01JD0000000000000000000RP1"
 REPORT_OF = "01JD0000000000000000000RP2"
 PHONE = "phone-0001"
+CASE = "01JD0000000000000000000CS1"
 
 
 def jpeg():
@@ -83,7 +84,7 @@ def holding(table, needle):
 def everything(campus, monkeypatch):  # noqa: F811
     """HELPER has done everything the app lets a person do."""
     monkeypatch.setattr(
-        handler, "FLAGS", {"social": True, "gpa": True, "feeding": True}
+        handler, "FLAGS", {"social": True, "gpa": True, "feeding": True, "cases": True}
     )
     # The events Lambda binds its tables at import, before moto (#135: it
     # now clears a deleted person's address from the dataset too).
@@ -202,6 +203,29 @@ def everything(campus, monkeypatch):  # noqa: F811
                 "reason": "spam",
             },
             email=THIRD,
+        )
+    )
+    # A case for the cat of the third encounter (H1): HELPER is in the
+    # circle, and a made-up number is set.
+    campus["social"].update_item(
+        Key={"PK": f"USER#{ids[HELPER]}", "SK": "PROFILE"},
+        UpdateExpression="SET casesMember = :on",
+        ExpressionAttributeValues={":on": True},
+    )
+    ok(desk_call("PUT", "/api/cases/settings", {"number": "555 0100", "label": "Made up"}))
+    ok(
+        call(
+            "POST",
+            "/api/v1/cases",
+            {
+                "caseId": CASE,
+                "sessionId": THIRD_SESSION,
+                "photoIds": [THIRD_PHOTO],
+                "kinds": ["limping"],
+                "urgency": "today",
+                "canStay": "back",
+            },
+            email=HELPER,
         )
     )
     # A phone, and a profile photo.
@@ -355,6 +379,12 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
     assert "reporterId" not in by and by["targetId"] == ADMINS_POST
     assert of["targetId"] == events.DELETED and "targetOwnerId" not in of
     assert of["reporterId"] == world["ids"][THIRD]
+    # Their case stays, like a report, with them cut out: no reporter, off
+    # their list, and its history names `deleted`.
+    case = get(social, f"CASE#{CASE}", "META")
+    assert "reporterId" not in case and "GSI1PK" not in case
+    assert case["history"][0]["by"] == events.DELETED
+    assert (case["status"], case["sessionId"]) == ("sent", THIRD_SESSION)
     # The proposal stays for the desk, with no proposer.
     proposal = get(social, f"PROPOSAL#{PROPOSAL}", "META")
     assert proposal["status"] == "open" and "proposerId" not in proposal

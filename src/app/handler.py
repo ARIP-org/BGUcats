@@ -2470,6 +2470,228 @@ def _cat_posts(user, cat_id, **_):
     return {"cards": _cards([i for i in items if i["authorId"] not in hidden], user)}
 
 
+# --------------------------------------------------------------------------
+# Cases (H1 of 09-cases.md): a person in the small circle opens a case for
+# a cat that is hurt or sick, and sees where it is. Every route answers 404
+# to anyone `cases.may_open` says no to, as the member API does for the
+# whole app while `social` is off. Responders come in the next piece.
+# --------------------------------------------------------------------------
+
+CASES_PER_DAY = cases.PER_DAY
+
+
+def _require_circle(user, role):
+    if not cases.may_open(user, role, FLAGS):
+        raise ApiError(404, "not found", code="not_found")
+
+
+def _cases_settings():
+    key = cases.settings_key()
+    return tables.get_one(social_table, key["PK"], key["SK"])
+
+
+def _cases_info(user, role, **_):
+    """`GET /cases/info`: whether a case can be opened now, and the number
+    to call when it is an emergency (CA4). Not ready while no number is
+    set: the form does not open without one."""
+    _require_circle(user, role)
+    call_info = cases.call_info(_cases_settings())
+    return {
+        "ready": call_info is not None,
+        "number": call_info["number"] if call_info else None,
+        "label": call_info["label"] if call_info else None,
+    }
+
+
+def _case_photos(session_id, photo_ids):
+    """Each photo is of this encounter and is a photo. A case does not wait
+    for an upload to finish, as a post does: its record, written before the
+    bytes (CLAUDE.md's write order), is enough. A photo with no record yet
+    is 425: the outbox sends the case again after it. Answers which came
+    from the phone's gallery (#108)."""
+    gallery = []
+    for photo_id in photo_ids:
+        photo = tables.get_one(data_table, f"PHOTO#{photo_id}")
+        if photo is None:
+            raise ApiError(425, "a photo is still on its way", code="uploading")
+        if photo.get("sessionId") != session_id:
+            raise ApiError(400, "a photo is not from this encounter")
+        if photo.get("mediaType") == "video":
+            raise ApiError(400, "a case's photos are photos, not videos")
+        if photo.get("origin") == ORIGIN_GALLERY:
+            gallery.append(photo_id)
+    return gallery
+
+
+def _case_cat(cat_id):
+    """The cat a case names, as the reporter sees it: its id, shown name
+    and cover. None if there is none, or it is gone."""
+    if not cat_id:
+        return None
+    cat = tables.get_one(data_table, f"CAT#{cat_id}")
+    if cat is None:
+        return None
+    public = tables.get_one(social_table, f"CAT#{cat_id}", "PUBLIC") or {}
+    cover = next(iter(_photos_of(cat_id, newest_first=False, limit=1)), None)
+    return {
+        "catId": cat_id,
+        "name": shown_name(cat, public)[0],
+        "cover": media.photo_urls(s3, MEDIA_BUCKET, cover["photoId"])
+        if cover
+        else None,
+    }
+
+
+def case_view(item, settings):
+    """A case as its reporter sees it. Its history says what and when,
+    never who (a responder is not named to the reporter)."""
+    gallery = set(item.get("galleryPhotoIds") or ())
+    return {
+        "caseId": item["caseId"],
+        "sessionId": item["sessionId"],
+        "status": item["status"],
+        "kinds": list(item.get("kinds") or []),
+        "text": item.get("text") or "",
+        "urgency": item["urgency"],
+        "canStay": item["canStay"],
+        "cat": _case_cat(item.get("catId")),
+        "photos": [
+            {
+                "photoId": photo_id,
+                **media.photo_urls(s3, MEDIA_BUCKET, photo_id),
+                "origin": ORIGIN_GALLERY if photo_id in gallery else ORIGIN_CAMERA,
+            }
+            for photo_id in item["photoIds"]
+        ],
+        "createdAt": item["createdAt"],
+        "history": [
+            {"status": h["status"], "at": h["at"]} for h in item.get("history") or []
+        ],
+        "outcome": item.get("outcome"),
+        "call": cases.call_info(settings),
+    }
+
+
+def _create_case(user, role, body, **_):
+    """`POST /cases`: a case for a cat that is hurt or sick (09-cases.md,
+    "What a case holds"). Its id is made on the phone, so the same request
+    again answers the same case. It points at the caller's own encounter
+    (CA3) and writes nothing to the dataset; it stores no place (the
+    encounter keeps its rounded one; the exact place is a later piece).
+    Moderation never holds it (CA8): nothing here waits on a check."""
+    _require_circle(user, role)
+    require_terms(user)
+    me = user["userId"]
+    case_id = api.ulid_param(body, "caseId")
+    session_id = api.ulid_param(body, "sessionId")
+    photo_ids = body.get("photoIds")
+    if (
+        not isinstance(photo_ids, list)
+        or not cases.PHOTOS_MIN <= len(photo_ids) <= cases.PHOTOS_MAX
+        or len(set(map(str, photo_ids))) != len(photo_ids)
+    ):
+        raise ApiError(
+            400,
+            f"photoIds: {cases.PHOTOS_MIN} to {cases.PHOTOS_MAX} different photos",
+        )
+    for photo_id in photo_ids:
+        api.ulid_param({"photoId": photo_id}, "photoId")
+    kinds = body.get("kinds")
+    if (
+        not isinstance(kinds, list)
+        or not kinds
+        or not all(isinstance(k, str) for k in kinds)
+        or not set(kinds) <= set(cases.KINDS)
+    ):
+        raise ApiError(400, f"kinds: one or more of {', '.join(cases.KINDS)}")
+    kinds = [k for k in cases.KINDS if k in kinds]  # one order, no repeats
+    words = text.clean(
+        body.get("text"), "text", cases.TEXT_MAX, required=False, multiline=True
+    )
+    urgency, stay = body.get("urgency"), body.get("canStay")
+    if urgency not in cases.URGENCIES:
+        raise ApiError(400, f"urgency is one of {', '.join(cases.URGENCIES)}")
+    if stay not in cases.STAYS:
+        raise ApiError(400, f"canStay is one of {', '.join(cases.STAYS)}")
+    cat_id = body.get("catId")
+    if cat_id is not None:
+        api.ulid_param(body, "catId")
+        if tables.get_one(data_table, f"CAT#{cat_id}") is None:
+            raise ApiError(400, "no such cat")
+
+    settings = _cases_settings()
+    existing = tables.get_one(social_table, f"CASE#{case_id}")
+    if existing is not None:
+        if existing.get("reporterId") != me:
+            raise ApiError(409, "that case id is taken")
+        return {"case": case_view(existing, settings)}  # the same request, again
+    if cases.call_info(settings) is None:
+        raise ApiError(
+            409, "cases cannot be opened until a number to call is set", code="not_ready"
+        )
+    _own_session(session_id, user["email"])
+    gallery = _case_photos(session_id, photo_ids)
+    limits.take(social_table, f"{me}#cases", CASES_PER_DAY, 86400)
+
+    now = api.now_iso()
+    item = {
+        **cases.case_key(case_id),
+        "caseId": case_id,
+        "reporterId": me,
+        "sessionId": session_id,
+        "photoIds": photo_ids,
+        "galleryPhotoIds": gallery,
+        "kinds": kinds,
+        "text": words,
+        "urgency": urgency,
+        "canStay": stay,
+        "catId": cat_id,
+        "status": "sent",
+        "history": [{"status": "sent", "at": now, "by": me}],
+        "outcome": None,
+        "createdAt": now,
+        # The reporter's own list; and every case by status, for the
+        # responders' list of the next piece.
+        "GSI1PK": f"CASESBY#{me}",
+        "GSI1SK": now,
+        "GSI2PK": "CASES#sent",
+        "GSI2SK": now,
+    }
+    try:
+        social_table.put_item(Item=item, ConditionExpression="attribute_not_exists(PK)")
+    except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+        item = tables.get_one(social_table, f"CASE#{case_id}")
+        if item.get("reporterId") != me:
+            raise ApiError(409, "that case id is taken") from None
+        return {"case": case_view(item, settings)}
+    logger.info("case=%s opened by user=%s", case_id, me)
+    return {"case": case_view(item, settings)}
+
+
+def _my_cases(user, role, **_):
+    """`GET /cases/mine`: the caller's cases, newest first."""
+    _require_circle(user, role)
+    items = tables.query_all(
+        social_table,
+        IndexName="GSI1",
+        KeyConditionExpression=Key("GSI1PK").eq(f"CASESBY#{user['userId']}"),
+        ScanIndexForward=False,
+    )
+    settings = _cases_settings()
+    return {"cases": [case_view(i, settings) for i in items]}
+
+
+def _get_case(user, role, case_id, **_):
+    """`GET /cases/{caseId}`: one case, its reporter's only (responders see
+    cases in the next piece). Anyone else learns nothing, not even that it
+    exists."""
+    _require_circle(user, role)
+    item = tables.get_one(social_table, f"CASE#{case_id}")
+    if item is None or item.get("reporterId") != user["userId"]:
+        raise ApiError(404, "no such case", code="gone")
+    return {"case": case_view(item, _cases_settings())}
+
+
 ID = r"[0-9A-Za-z]+"
 # A phone's own name for itself: an id the app makes once and keeps.
 DEVICE_ID = r"[0-9A-Za-z-]{8,64}"
@@ -2518,6 +2740,10 @@ ROUTES = (
     ("GET", rf"^/api/v1/users/(?P<user_id>{ID})/posts$", _user_posts, "user"),
     ("POST", r"^/api/v1/proposals$", _create_proposal, "user"),
     ("GET", r"^/api/v1/me/proposals$", _my_proposals, "user"),
+    ("GET", r"^/api/v1/cases/info$", _cases_info, "user"),
+    ("GET", r"^/api/v1/cases/mine$", _my_cases, "user"),
+    ("POST", r"^/api/v1/cases$", _create_case, "user"),
+    ("GET", rf"^/api/v1/cases/(?P<case_id>{ID})$", _get_case, "user"),
 )
 
 

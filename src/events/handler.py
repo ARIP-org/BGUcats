@@ -1204,6 +1204,7 @@ RATE_ACTIONS = {
     86400: (
         "avatars",
         "blocks",
+        "cases",
         "feedings",
         "invites",
         "names",
@@ -1549,7 +1550,7 @@ def clear_reports(profile):
     them: the reporter cleared on theirs, the owner cleared on those about
     their things, and a report about the person themselves (or their
     photo) names `deleted`. The one-per-person items (`REPORTED#…/BY#`) that
-    name them go."""
+    name them go. Their cases, the same way (`clear_cases`)."""
     me = profile["userId"]
     for status in REPORT_STATUSES:
         for report in _gsi("GSI2", "GSI2PK", f"REPORTS#{status}"):
@@ -1569,6 +1570,32 @@ def clear_reports(profile):
     for kind in ("user", "avatar"):
         for item in _partition(f"REPORTED#{kind}#{me}"):
             social_table.delete_item(Key={"PK": item["PK"], "SK": item["SK"]})
+    clear_cases(profile)
+
+
+def clear_cases(profile):
+    """Cases (H1 of 09-cases.md) are handled as reports are: they stay, for
+    the desk's record and the numbers that let the circle widen (CA10),
+    with the person cut out. The reporter goes, with the reporter's list
+    (`GSI1`), and every change of status they made names `deleted`. The
+    case keeps its encounter and photos, which the dataset keeps (D14).
+    Found through the reporter's index: a case is opened before the person
+    asked to be deleted, so the index has had time to hold it."""
+    me = profile["userId"]
+    for case in _gsi("GSI1", "GSI1PK", f"CASESBY#{me}"):
+        history = [
+            {**h, "by": DELETED} if h.get("by") == me else h
+            for h in case.get("history") or []
+        ]
+        try:
+            social_table.update_item(
+                Key={"PK": case["PK"], "SK": "META"},
+                UpdateExpression="SET history = :history REMOVE reporterId, GSI1PK, GSI1SK",
+                ConditionExpression="reporterId = :me",
+                ExpressionAttributeValues={":me": me, ":history": history},
+            )
+        except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+            pass  # done already
 
 
 def _clear(key, update, field, me):

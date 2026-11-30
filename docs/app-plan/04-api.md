@@ -129,6 +129,27 @@ place and its region. The map is drawn from it; no route.
 | `POST /proposals` | `{proposalId, sessionId, nameIdea?, coat?, regionId?, traits?}`. A new-cat proposal for an encounter of the caller's. Coat, region and traits are from fixed lists (`src/common/proposals.py`; region may be `elsewhere`). Nothing about it is public until an admin decides; a post that names it is held until then (D7). One per encounter (`already_proposed`, 409) unless the earlier one was rejected; 10 a day. Since B6 |
 | `GET /me/proposals` | The caller's proposals, newest first, with their status and, once decided, the cat. Since B6 |
 
+### Cases
+
+A cat that is hurt or sick (`09-cases.md`, H1; since #193). Every route
+here answers 404 `not_found` to anyone `cases.may_open` says no to
+(`src/common/cases.py`): with the account's `cases` flag off, or without
+the person's `casesMember` mark (an admin needs none). Responders,
+status changes, outcomes and messages are later pieces.
+
+| Route | Does |
+|---|---|
+| `GET /cases/info` | `{ready, number, label}`: whether a case can be opened now, and the number to call when it is an emergency with who answers it (CA4). `ready` is false, and the other two null, while no number is set |
+| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; three a day (`rate_limited`, CA8). The case starts `sent`, with a history of one entry. It stores no place (the encounter keeps its rounded one) and writes nothing to the dataset. Moderation never holds it (CA8). Answers `{case}` |
+| `GET /cases/mine` | The caller's cases, newest first: `{cases: [case]}` |
+| `GET /cases/{caseId}` | One case, its reporter's only; anyone else, and a case that does not exist, is 404 `gone` |
+
+A case, as its reporter sees it: `caseId`, `sessionId`, `status`,
+`kinds`, `text`, `urgency`, `canStay`, `cat` (`{catId, name, cover}` or
+null), `photos` (`[{photoId, thumb, medium, origin}]`, signed like a
+post's), `createdAt`, `history` (`[{status, at}]`: never who), `outcome`
+(null for now) and `call` (`{number, label}`, or null while none is set).
+
 **The area on a post** is never taken from the phone's word. When
 `shareRegion` is true the server takes the session's stored location
 (already rounded to about 100 m), finds its region in the regions file,
@@ -189,6 +210,7 @@ desk's current style, until the admin desk is designed.
 | `GET /api/proposals`, `POST /api/proposals/{id}/approve`, `…/merge`, `…/reject` | Since B6. `GET ?status=` (default `open`), oldest first, with the session's photos and the proposer's username. Approve `{name?}` (default the name idea) creates the cat with the proposal's id, sets its coat and usual place from the proposal, and labels the session with the queue's assign; merge `{catId}` labels it as that cat; reject closes only the proposal (the session stays in the queue). Labeling updates `ENC` as any label does; the events Lambda then publishes the waiting post under the cat, or hides it on reject. A second, different decision is 409. Shown at the top of the desk's Queue |
 | `GET /api/people`, `POST /api/people/{userId}/ban`, `…/unban` | Since B8c. The list: everyone who has opened the app, newest first, with their email, status and who banned them. A ban is a mark on the person (`status = banned`): the member API then answers them `banned` (403) on every call, the desk's API refuses their writes, and the events Lambda hides their posts; `unban` puts back the posts the ban hid. An admin is not banned (409), nor oneself (400) |
 | `PUT /api/people/{userId}/cases` | Since H1 (`09-cases.md`, CA1 and CA11). `{member?, responder?}` (booleans; a key left out leaves its mark) sets the two cases marks on the person's profile (`casesMember`, `casesResponder`) and answers `{userId, casesMember, casesResponder}`. 404 for nobody and with the app off; 409 when a banned person or one being deleted would gain a mark (losing one is allowed). `GET /api/people` carries both marks for each person, and `casesOn`, the account's `cases` flag, which decides whether the desk shows the switches |
+| `GET /api/cases/settings`, `PUT /api/cases/settings` | Since H1 (`09-cases.md`, CA4). The number to call when it is an emergency: `{number, label, setBy, setAt}`. `PUT {number, label}`: `number` up to 40 characters of digits, spaces, `+`, `-`, `(`, `)` with at least one digit; `label`, who answers, up to 60, cleaned like any text. An empty `number` clears both, and then no case can be opened. Settable with the `cases` flag off (the number comes before the flag); 404 with the app off. The log says that it was set and by whom, never the number. Shown on the desk's People screen while `casesOn` |
 | `POST /api/posts/{postId}/hide`, `…/restore`, `…/remove` | Since B8b. Marks the post (`modAction`); the events Lambda carries it out with the cat's counters. A removed post is not put back |
 | `GET /api/cats/{catId}/names` | Since B4b. Every option whatever its status, most votes first, each with its votes, whether it leads and its author's username; the name the app shows now and why (`source`: `locked`, `poll`, `admin`, `none`); the lock and who set it |
 | `POST /api/cats/{catId}/names/remove` | Since B4b. `{nameKey}` removes an option; its votes go with it, and the name cannot be suggested for this cat again. The key is in the body, not the path as first planned: a name may hold a slash. Only marks the option; the events Lambda takes the votes away. Removing twice is removing once. Answers like the `GET` |

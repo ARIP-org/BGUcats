@@ -92,7 +92,8 @@ KINDS = {
         "User Content",
         (
             "What a person writes or chooses: posts, name ideas and votes, likes, "
-            "feedings, new-cat proposals, reports, and which cat they said they met."
+            "feedings, new-cat proposals, reports, cases for a cat that is hurt or "
+            "sick, and which cat they said they met."
         ),
     ),
     USER_ID: (
@@ -129,10 +130,14 @@ KINDS = {
 # Apple's kinds this app does not collect, with the reason where one could
 # be doubted.
 NOT_COLLECTED = {
-    "Phone Number": "Finding friends by phone number (D5) is not built.",
+    "Phone Number": (
+        "Finding friends by phone number (D5) is not built. The number to call "
+        "for cases is typed by an admin in the desk and may be someone's phone, "
+        "but it is not collected from the person using the app."
+    ),
     "Physical Address": "",
     "Other User Contact Info": "",
-    "Health": "",
+    "Health": "A case describes a cat's health, never a person's.",
     "Fitness": "",
     "Payment Info": "",
     "Credit Info": "",
@@ -236,6 +241,11 @@ KEYS = {
     "MOD#": ((), "a moderation run (not written yet)"),
     "RUN#": ((), "a moderation run (not written yet)"),
     "SPEND#": ((), "the day's use of the moderation service (not written yet)"),
+    # ---- bgucats-social: cases (H1 of docs/app-plan/09-cases.md)
+    "CASE#": ((CONTENT, PHOTOS), "a case: who reported it, what is wrong with the cat (an animal's health), their words, and which of their photos"),
+    "CASES#": ((), "an index: cases by state"),
+    "CASESBY#": ((USER_ID,), "an index: a person's own cases"),
+    "SETTINGS#": ((EMAIL,), "the account's number to call for cases and the admin who set it, by email; the number may be someone's phone, not the app user's (see Phone Number)"),
 }
 
 # Kept somewhere other than the two tables.
@@ -250,7 +260,7 @@ ELSEWHERE = [
 NOTES = [
     "**Tracking: no.** Nothing is shared with a data broker or joined with anyone else's data for advertising. There is no advertising SDK and no analytics SDK in the app.",
     "**Who else holds it.** Amazon Web Services stores and runs everything, as a processor. Google is asked who a person is at sign-in and is sent nothing else. When moderation is built (C1) Google will also be sent what is about to become public; this file changes with it.",
-    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested and reports they made stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
+    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made and cases they opened stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
     "**Not from the iPhone app.** The Telegram bot's contributors are in the same tables (`SUBMITTER#`, `TGMSG#`) under a salted hash, and the landing page counts visits with no visitor in them. Neither is the app's collection.",
 ]
 
