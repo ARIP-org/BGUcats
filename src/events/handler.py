@@ -11,7 +11,8 @@ hides the post that waited for it (decide_proposal). Since B10a, a profile
 marked `deleting` is deleted, a step a change (delete_account); since
 B10b its first step signs the person out and deletes their Cognito user.
 Since B9, four of these changes tell someone's phone (notify, and push.py
-for the sending). Moderation (C1) arrives the same way.
+for the sending); since H4, a case and its messages too (tell_case,
+tell_case_message). Moderation (C1) arrives the same way.
 
 The rules every handler keeps:
 
@@ -84,6 +85,10 @@ ENCOUNTER_BADGES = ("first-meow", "night-owl", "explorer", "cat-whisperer")
 # own language, and never in words anyone wrote but a name: the plan's "no
 # more than a few a day" is five here.
 PUSH = os.environ.get("PUSH", "off") == "on"
+# Cases (09-cases.md, H4): the account's flags, as the two APIs read them
+# (`FLAGS`, a JSON object). With `cases` off, or the variable absent,
+# nothing about a case is told.
+FLAGS = json.loads(os.environ.get("FLAGS") or "{}")
 PUSH_DAILY_CAP = 5
 # A post is told to at most this many friends: one change must finish
 # within the Lambda's minute. Far above anyone in the beta.
@@ -97,6 +102,13 @@ PUSH_WORDS = {
     "friendJoined": "push.friendJoined",
     "nameLeads": "push.nameLeads",
     "proposalApproved": "push.proposalApproved",
+    # A case's (H4): fixed words, never anything a person wrote, no name
+    # and no place. Outside the daily cap (`notify(counted=False)`).
+    "caseNew": "push.caseNew",
+    "caseSeen": "push.caseSeen",
+    "caseGoing": "push.caseGoing",
+    "caseClosed": "push.caseClosed",
+    "caseMessage": "push.caseMessage",
 }
 LANGUAGES = ("en", "he", "ru", "ar")
 
@@ -126,6 +138,8 @@ KINDS = (
     ("USER#", "ENC#", "encounter"),
     ("PROPOSAL#", "META", "proposal"),
     ("REPORT#", "META", "report"),
+    ("CASE#", "META", "case"),
+    ("CASE#", "MSG#", "case_message"),
 )
 
 # Items this Lambda writes, or will: none of them may pass the filter, or
@@ -1991,45 +2005,46 @@ def _deliver(device, payload, collapse):
     return push.send(device, payload, collapse)
 
 
-def _take_push(user_id, key):
+def _take_push(user_id, key, counted=True):
     """One of today's notifications for this person, unless this very one
     was sent already (a change delivered twice) or today is full. One
-    conditional write, so two changes at once cannot both take the last."""
+    conditional write, so two changes at once cannot both take the last.
+    A case's (`counted=False`, H4) is only marked sent: not counted, and
+    never refused for a full day."""
     now = time.time()
     day = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%d")
+    once = "(attribute_not_exists(#sent) OR NOT contains(#sent, :key))"
+    names = {"#sent": "sent"}
+    values = {":this": {key}, ":key": key, ":until": int(now) + PUSH_COUNT_KEPT_S}
+    if counted:
+        update = "ADD #count :one, #sent :this "
+        condition = f"(attribute_not_exists(#count) OR #count < :cap) AND {once}"
+        names["#count"] = "count"
+        values[":one"], values[":cap"] = 1, PUSH_DAILY_CAP
+    else:
+        update, condition = "ADD #sent :this ", once
     try:
         social_table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": f"PUSHED#{day}"},
-            UpdateExpression=(
-                "ADD #count :one, #sent :this "
-                "SET expiresAt = if_not_exists(expiresAt, :until)"
-            ),
-            ConditionExpression=(
-                "(attribute_not_exists(#count) OR #count < :cap) "
-                "AND (attribute_not_exists(#sent) OR NOT contains(#sent, :key))"
-            ),
-            ExpressionAttributeNames={"#count": "count", "#sent": "sent"},
-            ExpressionAttributeValues={
-                ":one": 1,
-                ":this": {key},
-                ":key": key,
-                ":cap": PUSH_DAILY_CAP,
-                ":until": int(now) + PUSH_COUNT_KEPT_S,
-            },
+            UpdateExpression=update + "SET expiresAt = if_not_exists(expiresAt, :until)",
+            ConditionExpression=condition,
+            ExpressionAttributeNames=names,
+            ExpressionAttributeValues=values,
         )
         return True
     except social_table.meta.client.exceptions.ConditionalCheckFailedException:
         return False
 
 
-def notify(user_id, what, key, name=None, opens=None):
+def notify(user_id, what, key, name=None, opens=None, counted=True):
     """Tell one person's phones one thing. `what` is one of PUSH_WORDS,
     `key` names this very notification (so it is sent once), `name` is the
     shown name of whoever it is about, `opens` what a tap goes to.
+    `counted=False` (a case's, H4) is outside the day's cap.
 
     Nothing is sent with push off, to someone who turned notifications off
     or is not active, to someone with no phone registered, twice, or past
-    the day's cap. It never raises: the change that caused it has been made
+    the day's cap (when counted). It never raises: the change that caused it has been made
     and must not be retried for the sake of a notification."""
     if not PUSH or not user_id:
         return False
@@ -2038,7 +2053,7 @@ def notify(user_id, what, key, name=None, opens=None):
         if profile.get("status") != "active" or profile.get("notifications") is False:
             return False
         devices = _query_all(f"USER#{user_id}", "DEVICE#")
-        if not devices or not _take_push(user_id, key):
+        if not devices or not _take_push(user_id, key, counted):
             return False
         strings = words(profile.get("language"))
         payload = {
@@ -2113,6 +2128,111 @@ def befriended(record):
 
 
 HANDLERS["friend"] = befriended
+
+
+# --------------------------------------------------------------------------
+# Cases (09-cases.md, "Telling the responders"; H4, the part with no clock).
+# A new case is told to every responder and every admin but its reporter;
+# each move to its reporter; a message to the other side. Fixed words and
+# the case's id, nothing anyone wrote, no name, no place. Outside the daily
+# cap; once each, however often the stream delivers the change.
+#
+# This Lambda writes `CASE#` items too (deleting an account cuts the
+# person out of their cases and messages: `clear_cases`). Those changes
+# come back here and tell nobody: only a new case, a new status and a new
+# message are told, and clearing a person makes none of them.
+# --------------------------------------------------------------------------
+
+# The GSI1 key the desk puts a responder's profile under (src/common/
+# cases.py's RESPONDERS_INDEX, held equal by a test).
+RESPONDERS_INDEX = "CASESRESPONDERS"
+# What each move is told to the reporter as. `sent` is the case's start.
+CASE_MOVES = {"seen": "caseSeen", "going": "caseGoing", "closed": "caseClosed"}
+# The allowlist's roles that are an admin's: no role is one (R1).
+ADMIN_ROLES = (None, "admin")
+
+
+def _cases_on():
+    return PUSH and bool(FLAGS.get("cases"))
+
+
+def _responders():
+    """Every responder's id: the desk's pointer on GSI1, then every admin,
+    who is a responder while the flag is on (common.cases.may_act). An
+    admin is found on the allowlist's index of the dataset (GSI2
+    `ENTITY#ADMIN`) and by their sign-in to this table (`IDENTITY#`); one
+    who never opened the app has no account here and is not told."""
+    ids = {
+        p["userId"]
+        for p in _gsi("GSI1", "GSI1PK", RESPONDERS_INDEX)
+        if p.get("casesResponder") and p.get("userId")
+    }
+    for admin in _data_index("GSI2", "ENTITY#ADMIN"):
+        if admin.get("role") in ADMIN_ROLES and admin.get("email"):
+            identity = _get(f"IDENTITY#{admin['email']}", "META") or {}
+            if identity.get("userId"):
+                ids.add(identity["userId"])
+    return ids
+
+
+def _tell_case(people, what, key, case_id):
+    for user_id in sorted(people):
+        notify(user_id, what, key, opens={"kind": "case", "id": case_id}, counted=False)
+
+
+def tell_case(record):
+    """A case opened: every responder and admin but its reporter is told.
+    A case moved on (`seen`, `going`, `closed`): its reporter is, unless
+    the reporter moved it."""
+    if not _cases_on():
+        return
+    case, old = _image(record), _image(record, "OldImage")
+    if not case or not case.get("caseId"):
+        return
+    case_id, reporter = case["caseId"], case.get("reporterId")
+    if record.get("eventName") == "INSERT":
+        _tell_case(_responders() - {reporter}, "caseNew", f"case:{case_id}:new", case_id)
+        return
+    status = case.get("status")
+    if not old or old.get("status") == status or status not in CASE_MOVES:
+        return
+    history = case.get("history") or []
+    mover = history[-1].get("by") if history else None
+    if reporter and mover != reporter:
+        _tell_case({reporter}, CASE_MOVES[status], f"case:{case_id}:{status}", case_id)
+
+
+def tell_case_message(record):
+    """A message on a case: the reporter is told when a responder wrote;
+    when the reporter wrote, the responders who have moved the case or
+    written on it, or every responder when none has yet."""
+    if not _cases_on() or record.get("eventName") != "INSERT":
+        return
+    message = _image(record)
+    if not message or not message.get("caseId"):
+        return
+    case_id, author = message["caseId"], message.get("authorId")
+    case = _get(f"CASE#{case_id}", "META")
+    if not case:
+        return
+    reporter = case.get("reporterId")
+    if message.get("from") == "responder":
+        people = {reporter} if reporter else set()
+    else:
+        responders = _responders() - {reporter}
+        acted = {h.get("by") for h in (case.get("history") or [])[1:]}
+        acted |= {
+            m.get("authorId")
+            for m in _query_all(f"CASE#{case_id}", "MSG#")
+            if m.get("from") == "responder"
+        }
+        people = (acted & responders) or responders
+    people -= {author, DELETED, None}
+    _tell_case(people, "caseMessage", f"case:{case_id}:msg:{message['messageId']}", case_id)
+
+
+HANDLERS["case"] = tell_case
+HANDLERS["case_message"] = tell_case_message
 
 
 def _keys(record):
