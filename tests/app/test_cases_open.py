@@ -54,6 +54,23 @@ def body(**over):
     }
 
 
+def unsigned(answer):
+    """An answer with each address's signature taken off.
+
+    A photo's address is signed with the time, so two calls a second
+    apart answer the same photo with different addresses (it failed
+    `main` on 2026-12-01). Comparing two answers compares what they
+    say: the address up to its query, every other field whole.
+    """
+    if isinstance(answer, dict):
+        return {key: unsigned(value) for key, value in answer.items()}
+    if isinstance(answer, (list, tuple)):
+        return type(answer)(unsigned(value) for value in answer)
+    if isinstance(answer, str) and answer.startswith("https://") and "?" in answer:
+        return answer.split("?")[0]
+    return answer
+
+
 def open_case(who=HELPER, **over):
     return call("POST", "/api/v1/cases", body(**over), email=who)
 
@@ -98,7 +115,7 @@ def test_the_same_case_id_twice_is_one_case(circle):
     first = open_case()
     assert first[0] == 200
     again = open_case(text="something else")
-    assert again == first
+    assert unsigned(again) == unsigned(first)
     assert len(call("GET", "/api/v1/cases/mine", email=HELPER)[1]["cases"]) == 1
     # Someone else's id is not theirs to answer with.
     status, refused = open_case(who=THIRD)
