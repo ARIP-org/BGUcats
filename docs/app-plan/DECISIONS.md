@@ -53,12 +53,12 @@ an answer.
 | CA2 | Cases: how an encounter offers one | One quiet line on the result screen, not a question every time | blocks H1 | Recommendation (2026-11-30) |
 | CA3 | Cases: an encounter behind every case; the exact place | Yes; the exact place on the case alone, seen by responders, rounded when it closes | blocks H1 | **The owner, 2026-12-01:** the exact place is seen by every member while the case is open ("everyone should have full info about it"); rounded when it closes. Below |
 | CA4 | Cases: the promise, the number to call, when the reporter hears that nobody looked | Not an emergency service; the owner's number; two hours | blocks H0 | Recommendation (2026-11-30); **the owner, 2026-12-01 (#215):** one push per case, no reminder |
-| CA5 | Cases: how a responder and a reporter talk | Short messages on the case; no phone numbers | blocks H1 | Recommendation (2026-11-30) |
-| CA6 | Cases: outside bodies | None in the beta; a person forwards by hand; a body only once it has agreed | blocks H1 | Recommendation (2026-11-30) |
+| CA5 | Cases: how a responder and a reporter talk | Short messages on the case; no phone numbers | blocks H1 | Recommendation (2026-11-30); with no responders since 2026-12-01, recommended: every member who sees the case writes on it (`09-cases.md`) |
+| CA6 | Cases: outside bodies | None in the beta; a person forwards by hand; a body only once it has agreed | blocks H1 | Recommendation (2026-11-30); the person is an admin since 2026-12-01 |
 | CA7 | Cases: who sees one | The reporter, responders, admins | blocks H1 | **The owner, 2026-12-01:** every signed-in member, in full, while it is open. Not everyone is notified. Below |
 | CA8 | Cases: moderation | The circle only; three a day; two false reports stop a person; `graphic` never holds a case | blocks H1 | Recommendation (2026-11-30), **but any signed-in member opens a case (the owner, 2026-12-01)**; the rest stands. Below |
-| CA9 | Cases: where real cases run | Drills on staging; real cases in production for the circle, after its first promote | blocks H5 | Recommendation (2026-11-30) |
-| CA10 | Cases: the numbers before the circle grows | A person looks within an hour in nine of ten; every case ends with an outcome; twenty cases | blocks widening | Recommendation (2026-11-30) |
+| CA9 | Cases: where real cases run | Drills on staging; real cases in production for the circle, after its first promote | blocks H5 | Recommendation (2026-11-30); for members, with no circle since 2026-12-01 |
+| CA10 | Cases: the numbers before the circle grows | A person looks within an hour in nine of ten; every case ends with an outcome; twenty cases | blocks widening | Recommendation (2026-11-30); with no circle since 2026-12-01, they gate production and more people |
 | CA11 | Cases: the small circle | A `cases` flag per account and a mark per person | blocks H1 | **The owner, 2026-12-01:** no circle. The `cases` flag per account alone; the marks per person go |
 | CA12 | Cases: how one closes | Two people tap "The cat is OK", or an admin closes it; the reporter may delete their own | blocks H6 | **The owner, 2026-12-01** |
 | CA13 | Cases: who is told | Whoever turns case alerts on: one push per new case | blocks H6 | **The owner, 2026-12-01** |
