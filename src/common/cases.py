@@ -16,10 +16,14 @@ whose account is being deleted, is neither.
 Since H1's second piece, also what both APIs agree on about a case (its
 fixed lists, its key) and the number to call (CA4), which the desk sets
 and the member API shows. Since the third, how a case moves, how it ends,
-and the stop for false reports (CA8), which the desk lifts.
+and the stop for false reports (CA8), which the desk lifts. Since the
+last piece of the backend, the exact place a case holds while it is open
+(CA3): how it is checked, and how it is rounded when the case closes.
 """
 
+import math
 import re
+from decimal import Decimal
 
 from common.admission import ROLE_ADMIN
 from common.api import ApiError
@@ -112,6 +116,53 @@ PER_DAY = 3
 NUMBER_MAX = 40
 LABEL_MAX = 60
 _NUMBER = re.compile(r"^[0-9 +\-()]+$")
+
+
+# The exact place the cat was seen (CA3, "The exact place is new"): as the
+# phone gave it while the case is open, for responders only; rounded like
+# every other stored place (three decimals, about 100 m) when it closes,
+# its accuracy dropped. A fix wider than a few kilometres is no place.
+PLACE_DECIMALS = 3
+PLACE_ACCURACY_MAX_M = 5000
+
+
+def _finite(value, limit):
+    # bool is an int, and json.loads takes NaN and Infinity.
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(value)
+        and -limit <= value <= limit
+    )
+
+
+def clean_place(value):
+    """`{lat, lon, accuracyM}` as stored, exact, or None when none was
+    sent. The error never repeats what was sent: it is someone's place."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - {"lat", "lon", "accuracyM"}:
+        raise ApiError(400, "place is {lat, lon, accuracyM}")
+    lat, lon, accuracy = value.get("lat"), value.get("lon"), value.get("accuracyM")
+    if not (_finite(lat, 90) and _finite(lon, 180)):
+        raise ApiError(400, "place: lat from -90 to 90, lon from -180 to 180")
+    if not _finite(accuracy, PLACE_ACCURACY_MAX_M) or accuracy <= 0:
+        raise ApiError(
+            400, f"place: accuracyM is metres, more than 0 and at most {PLACE_ACCURACY_MAX_M}"
+        )
+    return {
+        "lat": Decimal(str(lat)),
+        "lon": Decimal(str(lon)),
+        "accuracyM": Decimal(str(accuracy)),
+    }
+
+
+def rounded_place(place):
+    """The place as a closed case keeps it: three decimals, no accuracy."""
+    return {
+        "lat": round(Decimal(str(place["lat"])), PLACE_DECIMALS),
+        "lon": round(Decimal(str(place["lon"])), PLACE_DECIMALS),
+    }
 
 
 def case_key(case_id):
