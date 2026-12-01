@@ -1,0 +1,387 @@
+# BGU Cats — UI v4 build spec (SwiftUI, iOS 26+)
+
+> For the builder agent. Put this file in the repo at `docs/ui-v4-spec.md`. It replaces the v2 and v3 specs.
+> Work one task per PR (see §17). Every PR needs the evidence listed in §18.
+
+> Added to the repository on 2026-12-01 from the owner's file, as it asks.
+> The people in its examples are the UI tests' made-up ones (`StandInBackend`):
+> the repository is public, so no real person's name is written here.
+> Agents with no Figma access work from the words here and from the issues,
+> which describe each frame.
+
+## 0. Sources of truth
+
+Figma file: https://www.figma.com/design/3Z8N1eKduSwGDCZxqSB9Lp — page **"v4 — minimal"**.
+Read frames with the Figma MCP (`get_screenshot` / `get_design_context`). Exact sizes and spacing come from Figma; this file says what things do.
+
+| Screen | Node |
+|---|---|
+| Feed | `50:293` |
+| Feed — scrolling (bars collapsed) | `50:301` |
+| Feed — Help needed | `50:310` |
+| Cats gallery | `50:318` |
+| Cat profile (tall frame = full scroll) | `50:345` |
+| Cat profile — Grade popover | `54:1063` |
+| Emergency case | `50:440` |
+| Social | `53:971` |
+| Social — Achievements | `53:1153` |
+| Scan — camera | `50:499` |
+| Scan — which cat? | `50:523` |
+| Scan — you met Simba | `54:1185` |
+| Scan — browse all cats | `55:1161` |
+| Scan — new cat | `55:1221` |
+| New post | `50:558` |
+| Cats gallery — sort menu | `57:1230` |
+| Map — Simba (from cat profile) | `58:1289` |
+| Profile | `59:1338` |
+| Friends | `60:1380` |
+| Add friends | `60:1575` |
+
+Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34:335`, Tab Bar minimized `34:336`, Post / Encounter `26:248`, Post / Emergency `26:274`, Post / Missing `26:327`, Cat Tile `29:529`.
+
+- Figma glass is a **picture** of Liquid Glass. Never recreate it with blur or materials. In code, every glass surface is a system control or `.glassEffect(...)`.
+- Photos in Figma are gradient placeholders. Use real photos.
+
+## 1. Design principle: minimal
+
+- **As little text as possible.** Every label must earn its place. If an icon, a position or a color already says it, drop the words.
+- **No place names anywhere.** Campus spots have no names. Location is stored as coordinates and shown only on a map. No "Library · met 37×", no "near Building 96".
+- **No counters for their own sake** ("met 42×", character counters, "from 3 photos").
+- Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting, "cat of the day".
+
+## 2. Global rules
+
+- **Native first.** System components wherever they exist (TabView, NavigationStack, toolbars, sheets, popovers, buttons, PhotosPicker, Map). They bring Apple's motion, accessibility and the user's Liquid Glass setting for free.
+- **One glass language.** Every floating control (circles, search pills, the Like and GPA pills, popovers, toasts, the achievements card) uses the same regular glass: `.glassEffect(.regular.interactive(), in: …)` or `.buttonStyle(.glass)`. Clear glass only on the camera and the achievements pop-up.
+- Content (posts, cards, tiles, forms) is solid `secondarySystemBackground`.
+- Dark appearance is the design default; support Light through semantic colors. Tint `.orange`. Emergency `.red`, Missing `.yellow` (tags and strokes only).
+- Text styles only (`.headline`, `.body`, `.subheadline`, `.footnote`…), so Dynamic Type works. SF Symbols by name.
+- Text buttons inside content use `.controlSize(.large)` (50 pt). Never below 44 pt.
+- Reduce Motion: replace springs with 0.2 s cross-fades.
+- Reference device: iPhone 17 Pro simulator (402 × 874 pt).
+
+## 3. App shell — native tab bar
+
+```swift
+TabView(selection: Binding(
+  get: { tab },
+  set: { if $0 == .scan { showScan = true } else { tab = $0 } }   // Scan never becomes selected
+)) {
+  Tab("Feed",   systemImage: "pawprint.fill", value: .feed)   { NavigationStack { FeedView() } }
+  Tab("Scan",   systemImage: "camera.fill",   value: .scan)   { Color.clear }
+  Tab("Social", systemImage: "person.2.fill", value: .social) { NavigationStack { SocialView() } }
+}
+.tint(.orange)
+.tabBarMinimizeBehavior(.onScrollDown)
+.fullScreenCover(isPresented: $showScan) { ScanFlow() }
+```
+
+**The tab bar is on every screen you navigate to** — Feed, Help needed, Gallery, Cat profile, Emergency case, Social. Pushed screens keep it (the iOS default, so don't hide it).
+
+It is covered only by **modal tasks**: the Scan flow and New post. Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave.
+
+Minimized = one circle with the current tab (native). Identifiers: `tab.feed`, `tab.scan`, `tab.social`.
+
+## 4. Top bars — one pattern everywhere
+
+Top rows are pinned with `.safeAreaInset(edge: .top)` and built only from regular glass: 44 pt circles and 44–52 pt pills. The search placeholder is just "Search".
+
+| Screen | Leading | Middle | Trailing |
+|---|---|---|---|
+| Feed | circle `square.grid.2x2.fill` → Gallery | search pill | circle `plus` → New post (Help needed: menu "Report emergency" / "Report missing") |
+| Gallery (pushed) | circle `chevron.left` | search pill | circle `arrow.up.arrow.down` → sort menu (§6) |
+| Social | **profile pill** (52 pt): avatar 40 + "Test Member" + "18 cats met" + chevron → Profile (§16a) | — (no search on Social) | circle `person.crop.circle.badge.plus` → Add friends (§16c) |
+| Pushed detail screens (Profile, Friends, Add friends, Emergency case) | circle `chevron.left` | centered `.headline` title | one optional circle |
+
+On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a magnifier and merges with the trailing circle (`GlassEffectContainer` + `.glassEffectID` + `.glassEffectUnion`), and the tabs fade up 20 pt. Header background: solid at rest, `.scrollEdgeEffectStyle(.soft, for: .top)` when collapsed.
+
+**Scroll behaviour (Phase 1):**
+- Collapse after scrolling down more than 24 pt past the last direction change, once the offset is above 60 pt.
+- Expand at offset ≤ 8 pt or on scrolling up more than 24 pt.
+- Spring: `.spring(response: 0.42, dampingFraction: 0.86)`.
+
+**Phase 2 (optional, §17 task 10):** the calm expand (expand only on tap, at the top, or after a fast flick up) needs a custom tab bar behind a debug toggle.
+
+## 5. Feed — `50:293`, `50:301`, `50:310`
+
+- Feed tabs, Reddit "For You · Following" style:
+  - **Feed** · **Help needed**, `.headline`, leading-aligned;
+  - selected = primary text with a 3 pt underline exactly as wide as the word;
+  - unselected = secondary text;
+  - red dot after "Help needed" while cases are open;
+  - the underline slides with `matchedGeometryEffect`.
+- **Feed** = encounters + polls. **Help needed** = emergency + missing, open first.
+- **Encounter** (`26:248`):
+  - header: avatar, "**First Tester** met **Professor Pumpkin**" (cat name orange → profile), time only ("2 hr ago"), `ellipsis`;
+  - photo 4:5, radius 28, glass chip with the cat name;
+  - `heart`;
+  - caption.
+- **Emergency card** (`26:274`), **no photo**:
+  - tag + "12 min · 180 m";
+  - title ("Injured cat");
+  - "Possibly Bamba ›" row;
+  - body;
+  - green "2 on the way";
+  - actions: "I can help" (red, prominent glass), share, map.
+  - Tap the card → Emergency case.
+- **Missing card** (`26:327`):
+  - tag + age;
+  - name;
+  - "Last seen Mon 18:30" (no place);
+  - photo;
+  - one-line description;
+  - "I saw her" → Scan with the case attached.
+
+## 6. Cats gallery — `50:318`
+
+- Pushed from Feed. Top bar per §4. Tab bar visible.
+- Two-column masonry (custom `Layout`, shortest column first). Tiles: photo, radius 20, **name only**.
+- Also used as a picker (New post "Cat" row).
+- **Sort** (`57:1230`): a small native menu, nothing custom. On iOS 26 `Menu` is glass.
+  - `Menu { Picker("Sort by", selection: $sort) { … }.pickerStyle(.inline) } label: { Image(systemName: "arrow.up.arrow.down") }`.
+  - Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**. A checkmark marks the current one.
+  - Changing the sort re-flows the masonry with a spring.
+
+## 7. Cat profile — `50:345`
+
+Pushed; tab bar visible.
+
+- **Hero:**
+  - full-bleed photo;
+  - glass circles: back, map (→ Map filtered to this cat, §9a);
+  - name;
+  - two glass pills: "♥ 214" (like, toggles) and "🎓 GPA 3.9" (opens §8).
+- **About card:**
+  - bio;
+  - two stats: **Posts** and **Last seen**.
+- **Name poll:**
+  - title + "235 votes";
+  - 48 pt rows with a trailing percentage;
+  - your vote is orange with a check, others gray;
+  - before you vote, no percentages;
+  - "Suggest a name": large glass button → alert with a text field.
+  - Hidden once the cat has a final name.
+- **Met by:** avatar, name, time, thumbnail; "See all".
+
+## 8. Grade popover — `54:1063`
+
+- Tapping the GPA pill opens a **popover** anchored to it: `.popover(isPresented:)` + `.presentationCompactAdaptation(.popover)`. On iOS 26 the popover is glass.
+- Content: "Your grade" (footnote, secondary) and a **1–4 track**.
+  - It's 1–4 so the average *is* the GPA on a 4.0 scale.
+  - Track: glass capsule (white at 8 %) with the numbers 1–4.
+  - The chosen number sits in an orange droplet that is a bit taller than the track.
+- **Tap or slide:**
+  - tap a number, or press and drag along the track;
+  - the droplet follows the finger and snaps to each number with `.sensoryFeedback(.selection, trigger:)`;
+  - release commits.
+- After commit: the GPA pill updates with `.contentTransition(.numericText())` and the popover closes after 0.5 s.
+- Reopening shows your current grade preselected. You can change it.
+
+## 9. Emergency case — `50:440`
+
+Pushed; tab bar visible.
+
+- Top:
+  - back;
+  - title "Emergency case";
+  - `ellipsis` (Share, Report a problem, Mark resolved for the reporter).
+- Content:
+  - tag + "Open · 12 min";
+  - title;
+  - map (non-interactive MapKit, red pin, glass "Open in Maps");
+  - "Possibly Bamba ›";
+  - body.
+- **Photos from helpers:**
+  - blurred by default (`.blur(radius: 18)` + `eye.fill`);
+  - tap → full-screen viewer;
+  - no warning sentence: the blur says it.
+- **Updates:** colored dot + "**Second Tester** is on the way" + time.
+- Bottom: "I can help" (red, prominent glass, large) + glass `camera.fill`.
+  - Pinned with `.safeAreaInset(edge: .bottom)`, so it sits **above the tab bar**.
+  - Content scrolls under it with a soft bottom scroll edge.
+
+## 9a. Map — `58:1289`
+
+How the map works:
+
+- **It's Apple's map, ours on top.**
+  - Use MapKit `Map` with `.mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))` in dark appearance. Everything in the Figma base layer is a placeholder for that.
+  - Hide the default controls with `.mapControls { }`. Keep Apple's attribution and Legal link visible; that's required.
+- **No exact spots, no names.** A cat's places are **habitats**: soft orange glows about 30–50 m across, never a pin on a point.
+  - The server clusters a cat's sightings and returns only rounded centers plus a radius. Raw coordinates never reach other users.
+  - This protects the cats, and it matches the original design's rule: "friends see roughly where — never the exact spot".
+  - Draw each habitat as three stacked `MapCircle`s with falling opacity, so the edge looks soft.
+- **Markers:** cat photos in circles (`Annotation`).
+  - The selected cat: 58 pt with a 3 pt orange ring, and its habitats glow strongly.
+  - Other cats: 32–36 pt, white ring, 70 % opacity, faint glows.
+  - Cats that overlap stack into a cluster.
+  - Your location is the system blue dot.
+- **Top row:** back · filter pill "🐱 Simba ✕" (✕ clears the filter → all cats) · locate-me circle (`location.fill`).
+- **Bottom:** a glass cat card above the tab bar (photo, name, "Seen 2 hr ago", chevron → profile).
+  - Tapping another marker swaps the card with a spring.
+  - Tapping the empty map hides the card.
+- The tab bar stays (pushed screen).
+- The Emergency case map is the one exception: it shows the **exact** red pin, because people need to find the injured cat.
+
+## 10. Social — `53:971`
+
+- Top bar per §4: the glass profile pill + add-friends circle, no search.
+- The "Friends ›" card header opens Friends (§16b).
+- **Achievements card** (glass, tap → §11):
+  - trophy + "1,240 points";
+  - "Level 4" + progress bar;
+  - row of earned badges.
+  - A soft orange glow sits behind it so the glass has something to refract.
+- **Friends:**
+  - "This month";
+  - podium of avatar + name + count, block heights by rank;
+  - first place orange, "You" in orange text.
+- **My posts:** count + 3-column grid.
+
+## 11. Achievements pop-up — `53:1153`
+
+- Overlay over Social:
+  - dim at 45 %;
+  - clear-glass island `.glassEffect(.clear, in: .rect(cornerRadius: 34))`;
+  - morphs out of the achievements card.
+- Content:
+  - points;
+  - level + progress;
+  - stats (met / fed / graded);
+  - badges 6 of 8 (locked ones show `lock.fill`).
+- **Earn:** a 2×2 grid of small tiles, icon + name + points only: Feed a cat **+20**, Meet a cat **+10**, Post a cat **+15**, Grade a cat **+5**. The values are placeholders; read them from the server.
+- Close: tap outside, swipe down, or `xmark`.
+
+## 12. Scan — camera — `50:499`
+
+- Full-screen cover. Clear-glass controls:
+  - close;
+  - flash;
+  - library thumbnail (PhotosPicker; a picked photo goes through the same recognition);
+  - shutter (white disc, orange paw);
+  - flip.
+- **No hint text.** Corner brackets do the talking.
+  - Run Vision `VNRecognizeAnimalsRequest` on the preview, on device. It returns cat bounding boxes.
+  - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered.
+  - Shutter is always enabled.
+- From a Missing case: a small glass capsule with the missing cat's name under the top row.
+
+## 13. Scan — which cat? — `50:523`
+
+- Photo frozen behind. Native sheet `.presentationDetents([.medium, .large])` (glass on iOS 26). "Retake" pill top-trailing.
+- Title "Which cat is it?". Three candidates, **names only**. The best match is preselected (orange ring, check, "Best match"). If nothing passes the threshold, nothing is preselected.
+- "New cat" (`plus`) and "Browse all" (`square.grid.2x2.fill`): large glass, equal width.
+- Primary: **"Meet Simba"** (orange, prominent glass). The name follows the selection.
+
+## 14. Scan — you met Simba — `54:1185`
+
+This is the heart of the app: **photo → see the cat → (maybe) post**.
+
+- After "Meet", the sheet expands into the cat's profile. The candidate photo grows into the hero with `matchedGeometryEffect` / zoom transition, so it feels like one continuous move.
+- The **hero is the photo you just took.**
+- The **encounter is recorded right away** (meeting counts without posting). A glass toast "🐾 Met +10" drops in at the top and fades after 2 s.
+- Same profile content as §7 (pills, About, poll if open, Met by with **You · Just now** first). The tab bar is **not** shown (modal flow).
+- Glass back circle top-leading → back to the candidates ("not this cat"). Map circle top-trailing.
+- Bottom bar, pinned: **Done** (large glass, 120 pt) + **Post** (large prominent orange, fills the rest, `plus`).
+  - Done closes the flow.
+  - Post → New post with the photo and the cat filled in.
+
+## 15. Browse all — `55:1161` · New cat — `55:1221`
+
+**Browse all:**
+- Large sheet over the frozen photo.
+- Glass close circle + glass search pill.
+- 3-column grid of square photos (radius 22) with the **name only** (one line, truncated).
+- Tap a cat → §14 for that cat.
+
+**New cat:**
+- Small sheet sized to its content (custom detent).
+- Close circle, title "New cat".
+- One field "Suggest a name" (optional; it becomes the first option of the cat's name poll).
+- **Add cat** (orange, prominent).
+- Add → §14 for the new cat.
+
+## 16. New post — `50:558`
+
+- Full-screen modal, no tab bar. Toolbar: `xmark` (cancel) and **Post** (prominent, orange). Post is enabled once there's a photo and a cat.
+- Photos row:
+  - 4:5 photos with a remove button;
+  - an "Add photos" tile → PhotosPicker, up to 5.
+- Description: multi-line text field. No visible counter; hard limit 300.
+- One grouped list:
+  - **Cat** (avatar + name ›, opens the gallery picker);
+  - **Location** toggle (attaches coordinates, shown only on a map).
+
+## 16a. Profile — `59:1338`
+
+Pushed from the Social profile pill; tab bar visible (Social).
+
+- Avatar 104 pt with a glass pencil badge → change photo.
+- Name (large title) — tap to edit. "@test.member".
+- Stats card, three equal columns: **Cats** 18 · **Posts** 18 · **Friends** 8 (Friends → §16b).
+- **Cats met ›**: a row of round cat photos with names, the last one is "+14" → the full list.
+- Settings as an inset-grouped list, iOS-style colored icon tiles:
+  - Phone number "Add" (so friends who have your number can find you; never shown on the profile);
+  - Language "English";
+  - Appearance "Dark".
+  - Then Privacy, then **Sign out** and **Delete account** in red (delete asks for confirmation).
+- A friend's profile uses the same layout without settings, with **Remove friend** in the `ellipsis` menu.
+
+## 16b. Friends — `60:1380`
+
+Pushed from Social (Friends card) or Profile (Friends stat).
+
+- Top: back · "Friends" · add-friend circle → §16c.
+- Native segmented `Picker`: **This month · All time**.
+- One ranked list:
+  - rank;
+  - avatar 40;
+  - name + @username;
+  - trailing count + small orange `pawprint.fill` (cats met). No other text.
+  - **Your row** has an orange 12 % tint and your name in orange. Rank 1 number is orange.
+- Search: `.searchable` hidden until you pull down.
+- Long-press (context menu): Remove from friends, Block, Report.
+
+## 16c. Add friends — `60:1575`
+
+- Top: back · "Add friends".
+- Glass search pill "Username" → results inline, each with **Add**.
+- **Invite card:** link icon, "Invite with a link", "They join as your friend", **Share** (prominent orange) → share sheet with `bgucats.app/i/<code>`.
+- **From contacts · 3:** people from your contacts already on BGU Cats, each with **Add** (small prominent orange) or **✓ Added** (small glass).
+  - Before access is granted, this section is one row "Find friends from contacts ›" → system permission.
+  - Numbers are only matched, never stored.
+
+## 17. Tasks (one PR each, in order)
+
+1. **Shell + native tab bar**, Scan as action (§3). Evidence: tab bar on Feed, Gallery and Cat profile; minimized circle; Scan cover with the tab unchanged.
+2. **Top bars + feed tabs + scroll collapse** (§4, §5 tabs).
+3. **Feed cards** (§5). Next to `50:293`, `50:310`.
+4. **Gallery + Cat profile** (§6, §7). Next to `50:318`, `50:345`.
+5. **Grade popover** (§8). Recording: tap, slide, commit, reopen.
+6. **Social + Achievements** (§10, §11). Next to `53:971`, `53:1153`; recording of the morph.
+7. **Camera with live cat brackets** (§12). Recording with a test video of a cat.
+8. **Which cat → You met → Post** (§13, §14, §16). Recording of the whole chain, with nothing cut.
+9. **Browse all + New cat + Emergency case** (§15, §9).
+10. **Map** (§9a). Evidence: screenshot next to `58:1289` + recording of filter clear, marker tap and locate-me. Test that no API response contains raw sighting coordinates.
+11. **Profile + Friends + Add friends + gallery sort menu** (§16a–c, §6). Next to `59:1338`, `60:1380`, `60:1575`, `57:1230`.
+12. **(Optional) Calm expand** (§4 Phase 2), behind a debug toggle.
+
+Not designed yet — build plain placeholders titled with the screen name: report emergency, report missing, the three settings detail screens, full "Cats met" list.
+
+## 18. Acceptance checks (every PR)
+
+- `xcodebuild test` is green. UI tests use these identifiers:
+  - `tab.*`, `chrome.top`, `feed.switch`, `post.<id>`, `case.<id>`;
+  - `scan.candidate.<n>`, `scan.meet`, `met.post`, `met.done`;
+  - `grade.track`, `newpost.post`.
+- Evidence comes from the iPhone 17 Pro simulator in Dark mode: `xcrun simctl io booted screenshot` / `recordVideo`.
+- Put each screenshot next to its Figma frame. Layout, spacing, type and colors must match. Glass will look different, and that's expected.
+- Re-run with Reduce Transparency ON and Dynamic Type `accessibilityExtraLarge`. Attach both.
+- **Text audit:** list every visible string on the screen in the PR. Anything not in Figma needs a reason.
+- Not allowed:
+  - hand-made blur or materials in place of glass;
+  - fixed font sizes;
+  - hex colors except the tag tints;
+  - place names;
+  - a 4th tab;
+  - hiding the tab bar on pushed screens.
