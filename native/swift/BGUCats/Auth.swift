@@ -336,6 +336,10 @@ final class Auth: Gate {
                 return "no connection"
             case .timedOut:
                 return "timed out"
+            case .cancelled:
+                // The app let go of the call itself (a tab left before the
+                // answer came): nothing was wrong with the network.
+                return "cancelled"
             default:
                 return "network \(failure.code.rawValue)"
             }
