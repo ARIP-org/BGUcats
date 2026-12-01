@@ -155,8 +155,16 @@ A case, as its reporter sees it: `caseId`, `sessionId`, `status`,
 `kinds`, `text`, `urgency`, `canStay`, `cat` (`{catId, name, cover}` or
 null), `photos` (`[{photoId, thumb, medium, origin}]`, signed like a
 post's), `createdAt`, `history` (`[{status, at}]`: never who), `outcome`
-(null until it is closed), `call` (`{number, label}`, or null while none
-is set) and `messages`. As a responder sees it, all of that and
+(null until it is closed), `waiting`, `call` (`{number, label}`, or null while none
+is set) and `messages`. `waiting` (since #214, H4): for a case still
+`sent`, `{since, overdue}`: `since` its `createdAt`, and `overdue` true
+once two hours (`WAIT_FOR_A_PERSON` in `src/common/cases.py`) have passed
+with no responder moving it, when the app says plainly that nobody has
+looked yet and gives the number to call (CA4); null for any other
+status. It is worked out from the clock when the case is read: nothing
+runs on a schedule and nothing is written. Every view has it: the
+reporter's, `GET /cases/mine` and the responders' lists, whose order it
+does not change. As a responder sees it, all of that and
 `reporter` (`{userId, displayName, avatar}`, null once the reporter's
 account is deleted), `history` as `[{status, at, by: {userId,
 displayName}}]` (`by` null for a deleted person), `falseReports`: how
@@ -254,6 +262,26 @@ post or the friends screen by id.
 | Someone accepted an invite link | Whose link it was | "{name} joined with your invite" | `person`, their id |
 | A name took the poll's lead with at least two votes | Who suggested it | "A name you suggested is in the lead" | `cat`, its id |
 | An admin approved a new cat | Who proposed it | "The new cat you added was approved" | `cat`, its id |
+
+**A case's, since #214** (H4 of `09-cases.md`, the part with no clock;
+`tell_case` and `tell_case_message`), with the account's `cases` flag
+and `push` both on. Fixed words, and the case's id: never the note, a
+message, a name, a kind of injury or a place.
+
+| What happened | Who is told | It says | `opens` |
+|---|---|---|---|
+| A case was opened | Every responder (`casesResponder`) and every admin, but the reporter | "A cat needs help: a new case" | `case`, its id |
+| A responder moved it to `seen`, `going`, `closed` | Its reporter (not when the reporter moved it) | "Your case was seen", "Someone is going to the cat", "Your case was closed" | `case`, its id |
+| A responder wrote on it | Its reporter | "A new message on a case" | `case`, its id |
+| The reporter wrote on it | The responders who have moved it or written on it; every responder and admin while none has | "A new message on a case" | `case`, its id |
+
+The responders are read from `GSI1` `CASESRESPONDERS` (the desk's
+pointer on each responder's profile), the admins from the allowlist's
+index in the dataset (`GSI2` `ENTITY#ADMIN`) and their sign-in
+(`IDENTITY#{email}`): nothing is scanned. A case's notifications are not
+counted in the day's five and not stopped by it; told once each, as the
+others are; and not to someone whose `notifications` is off. The events
+Lambda reads the `cases` flag from a `FLAGS` variable, as the two APIs do.
 
 `{name}` is the shown name (the published display name, or the username),
 the one thing in a payload a person chose. The words are the reader's
