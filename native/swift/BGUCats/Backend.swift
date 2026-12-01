@@ -1641,7 +1641,7 @@ final class StandInBackend: Backend {
         try await reach()
         try asResponder()
         keep("open cases")
-        let shown = everyCase().map(view).filter { CatCase.steps.dropLast().contains(($0["status"] as? String) ?? "") }
+        let shown = everyCase().map { view($0) }.filter { CatCase.steps.dropLast().contains(($0["status"] as? String) ?? "") }
         let rank = { (made: [String: Any]) -> (Int, String) in
             (CatCase.urgencies.firstIndex(of: (made["urgency"] as? String) ?? "") ?? CatCase.urgencies.count,
              (made["createdAt"] as? String) ?? "")
@@ -1667,7 +1667,7 @@ final class StandInBackend: Backend {
             from = 0
         }
         keep("closed cases \(from / 2 + 1)")
-        let closed = everyCase().map(view).filter { ($0["status"] as? String) == "closed" }
+        let closed = everyCase().map { view($0) }.filter { ($0["status"] as? String) == "closed" }
         let when = { (made: [String: Any]) -> String in
             (((made["history"] as? [[String: Any]]) ?? []).last?["at"] as? String) ?? ""
         }
