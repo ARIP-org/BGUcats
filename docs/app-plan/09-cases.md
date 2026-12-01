@@ -227,10 +227,13 @@ its photos, stores no place, starts `sent` with a history of one entry,
 is refused (`not_ready`) while no number is set, and three a day is the
 limit. Moderation asks nothing of it. Deleting an account treats a case
 as a report: it stays, with the reporter cut out of it. Its stream
-change reaches no Lambda. One thing in `infra/main` (the owner's lane)
-still stands between this and staging, now that the desk's Lambda has
-`FLAGS` (#192, above): the desk's role does not reach
-`SETTINGS#*` (`infra/main/admin_api.tf`, held by
-`tests/admin/test_admin_role.py`), so setting the number is refused by
-DynamoDB. Until it does, `GET /cases/info` says not ready, and no case can
-be opened on staging. Next: the responders' side.
+change reaches no Lambda. The last thing in `infra/main` (the owner's
+lane) between this and staging, after the desk's Lambda got `FLAGS`
+(#192, above), was that the desk's role did not reach `SETTINGS#*`, so
+DynamoDB refused setting the number. Since #199 it does
+(`infra/main/admin_api.tf`, held by `tests/admin/test_admin_role.py`;
+Get and Update only, as before). The member API's role was never limited
+by key, so it already reached `SETTINGS#cases` and `CASE#*`. What remains
+before a case can be opened on staging is the owner's: merging #199, then
+setting the number from the desk (part of O21). Until then `GET
+/cases/info` says not ready. Next: the responders' side.
