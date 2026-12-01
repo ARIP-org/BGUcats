@@ -1448,6 +1448,35 @@ What landed before the list below is in the roadmap.
   sixteen the step holds). Pictured in a simulator only
   (`scan-case-line`, `case-form`, `case-form-not-ready`, `case-sent`,
   `my-cases`, `my-cases-none`, `case-closed`): not tried on a phone yet.
+- **Cases, the responders' side, and messages** (#209, built
+  2026-12-01; H3 of `09-cases.md` on the Swift app, against #200's
+  routes): `CasesResponders.swift` and `CaseView` in `Cases.swift`. Only
+  while `GET /me` says `cases.responder`; for everyone else nothing is
+  shown, and the cases walk holds that. "Cases to look at", a row after
+  My cases in Profile, lists `GET /cases` in the server's order (most
+  urgent first) with each case's first photo, what is wrong, how urgent,
+  how long ago and its status, and "Closed" the closed ones a page at a
+  time with the server's `cursor`. A case's page for a responder adds
+  who reported it ("Someone who left" once they went), their earlier
+  false reports, and who made each step; while it is open, only the
+  moves the server allows: "I've seen it", "I'm going" and "Close…",
+  which asks how it ended (a false report asked once more). Opening the
+  page marks nothing. `changed` or `closed` (409) shows the case as the
+  answer carries it, with "Someone else updated this case."; anything
+  else is said and changes nothing. Messages on both sides' pages:
+  oldest first, who wrote each as the server names them, the reader's
+  own set apart, and a field of up to 280 with "Send" while the case is
+  open (`POST /cases/{caseId}/messages`, its `messageId` made once per
+  message); a failure stays in the field, `rate_limited` and `closed`
+  are said. The words are the planner's draft, with the reporter's in
+  `CasesWords`; a Linux test holds the outcomes, the moves and the
+  message length to `src/common/cases.py` by name. No change to the API;
+  the privacy manifest gains nothing. A test pair of its own
+  (`testRespondersIn…`, seventeen tests now, within the eighteen the
+  three Macs' step holds). Pictured in a simulator only (`cases-open`,
+  `cases-none`, `cases-closed`, `case-responder`, `case-going`,
+  `case-close-ask`, `case-closed-responder`, `case-messages`,
+  `case-messages-closed`): not tried on a phone yet.
 
 ---
 
