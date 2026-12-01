@@ -1,6 +1,6 @@
 .PHONY: fmt lint test screenshots local-app seed-staging build build-ingest build-process build-admin build-beacon build-events build-app \
 	tf-init tf-plan site-invalidate admin-add poster \
-	model-export model-publish
+	model-export model-export-coreml model-publish
 
 # Lambda runs Linux x86_64; resolve binary wheels for that, not for whatever
 # the build host happens to be.
@@ -179,14 +179,24 @@ poster:
 # research/requirements.txt, never the Lambda one. --no-eval skips the
 # polar-bear accuracy check, which needs that dataset on disk.
 MODEL_ONNX = research/runs/browser/megadescriptor-t-224-int8.onnx
+# The same model for the iPhone app (Core ML, 8-bit weights), with the
+# self-test the app runs before it uses it (selftest.json beside it).
+MODEL_COREML = research/runs/coreml/megadescriptor-t-224-w8.mlpackage
 
 model-export:
 	PYTHONPATH=research python -m catreid.export --out research/runs/browser --no-eval
 
+model-export-coreml:
+	PYTHONPATH=research python -m catreid.export_coreml --out research/runs/coreml
+
 # Uploads to the admin web bucket under model/{version}/, outside Terraform
-# (the file is built, not committed), manifest last. No CloudFront
-# invalidation needed: the admin distribution caches nothing.
+# (the files are built, not committed), manifest last. Publishes whichever
+# of the two models is built here; the manifest keeps the other as it was
+# published. No CloudFront invalidation needed: the admin distribution
+# caches nothing.
 model-publish:
 	$(aws-guard)
-	$(AWS_ENV) python scripts/publish_model.py --model $(MODEL_ONNX) \
+	$(AWS_ENV) python scripts/publish_model.py \
+		$(if $(wildcard $(MODEL_ONNX)),--model $(MODEL_ONNX)) \
+		$(if $(wildcard $(MODEL_COREML)),--coreml $(MODEL_COREML)) \
 		--bucket bgucats-admin-web-$$($(AWS_ENV) aws sts get-caller-identity --query Account --output text)
