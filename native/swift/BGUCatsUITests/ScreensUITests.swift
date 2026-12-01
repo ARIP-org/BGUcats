@@ -1790,6 +1790,9 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "Back did not come to My cases. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        // In the circle, not a responder: no "Cases to look at" (#209).
+        XCTAssertTrue(find(app, "row.my-cases").exists, "Profile is not where My cases is. \(onScreen(app))")
+        XCTAssertFalse(find(app, "row.responder-cases").exists, "A member who is not a responder has Cases to look at. \(onScreen(app))")
 
         let shown = appInfo(app)
         let asks = served(shown)
@@ -1842,9 +1845,281 @@ final class ScreensUITests: XCTestCase {
         reveal(find(app, "profile.sign-out"), in: app)
         XCTAssertTrue(find(app, "row.blocked").exists, "Profile is not scrolled to its last rows. \(onScreen(app))")
         XCTAssertFalse(find(app, "row.my-cases").exists, "A member outside the circle has My cases. \(onScreen(app))")
+        XCTAssertFalse(find(app, "row.responder-cases").exists, "A member who is not a responder has Cases to look at. \(onScreen(app))")
         let trail = appInfo(app)
         XCTAssertFalse(trail.contains("case info") || trail.contains("my cases"), "A member outside the circle reached a cases route.")
         app.terminate()
+    }
+
+    // The responders' side of cases (#209): a pair of its own, cut by
+    // launch: a case moved from sent to going to closed, someone else's
+    // move first, the closed list and the reporter's page of the same
+    // case; messages, sent as the reporter and read as a responder; and
+    // no open case.
+    func testRespondersInLight() {
+        responders(look: "light")
+    }
+
+    func testRespondersInDark() {
+        responders(look: "dark")
+    }
+
+    private func responders(look: String) {
+        responderMoves(look: look)
+        responderMessages(look: look)
+        respondersNone(look: look)
+    }
+
+    /// "-responder": Cases to look at, most urgent first; CB2, whose
+    /// reporter left, moved on by someone else first; CA4, the member's
+    /// own, moved to going and closed as taken to a vet without being
+    /// marked seen; then under Closed, a second page read through the
+    /// cursor; and the reporter's page of CA4 with each step.
+    private func responderMoves(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
+        app.launch()
+        openResponderCases(app)
+        let order = ["CA2", "CB3", "CB2", "CA3", "CA4"].map { find(app, "case.01JC0000000000000000000\($0)") }
+        for row in order {
+            XCTAssertTrue(row.waitForExistence(timeout: patience), "Cases to look at does not list \(row). \(onScreen(app))")
+        }
+        for (above, below) in zip(order, order.dropFirst()) {
+            XCTAssertTrue(above.frame.minY < below.frame.minY, "\(above.identifier) is not above \(below.identifier). \(onScreen(app))")
+        }
+        for (row, says) in [
+            (order[1], ["Hurt or bleeding", "Now", "Sent"]),
+            (order[2], ["Eyes or nose, Very thin", "Today", "Seen by a person"]),
+        ] {
+            for words in says {
+                XCTAssertTrue(row.label.contains(words), "\(row.identifier) does not say \"\(words)\": \(row.label)")
+            }
+        }
+        XCTAssertFalse(find(app, "case.01JC0000000000000000000CA1").exists, "A closed case is in the open list. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.01JC0000000000000000000CA0").exists, "A case of a status this app does not know is in the open list. \(onScreen(app))")
+        keep(app, "cases-open-\(look)")
+
+        // CB2: who reported it (gone), their false report, who saw it.
+        order[2].tap()
+        let reporter = find(app, "case.reporter")
+        XCTAssertTrue(reporter.waitForExistence(timeout: patience), "A responder's page does not say who reported it. \(onScreen(app))")
+        XCTAssertEqual(reporter.label, "Someone who left")
+        expect(app, "case.false-reports", "1 earlier false report")
+        XCTAssertTrue(find(app, "case.step.seen").label.contains("Second Tester"), "The page does not say who saw it: \(find(app, "case.step.seen").label)")
+        XCTAssertFalse(find(app, "case.call").exists, "A responder's page offers the number to call. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.move.seen").exists, "A case already seen offers \"I've seen it\". \(onScreen(app))")
+        keep(app, "case-responder-\(look)")
+        // Someone else moved it first: the page shows it as it is now.
+        let going = find(app, "case.move.going")
+        reveal(going, in: app)
+        XCTAssertEqual(going.label, "I'm going")
+        going.tap()
+        expect(app, "case.notice", "Someone else updated this case.")
+        XCTAssertEqual(find(app, "case.step.going").value as? String, "reached", "The page does not show the move someone else made. \(onScreen(app))")
+        XCTAssertTrue(find(app, "case.step.going").label.contains("Third Tester"), "The page does not say who is going.")
+        XCTAssertFalse(find(app, "case.move.going").exists, "\"I'm going\" is still offered on a case someone is going to. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // CA4: just sent. Opening it marks nothing.
+        let ca4 = find(app, "case.01JC0000000000000000000CA4")
+        XCTAssertTrue(ca4.waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
+        reveal(ca4, in: app)
+        ca4.tap()
+        let reported = find(app, "case.reporter")
+        XCTAssertTrue(reported.waitForExistence(timeout: patience), "CA4's page did not open. \(onScreen(app))")
+        XCTAssertEqual(reported.label, "Test Member")
+        XCTAssertFalse(find(app, "case.false-reports").exists, "A reporter with no false report is said to have some. \(onScreen(app))")
+        for move in ["seen", "going", "close"] {
+            XCTAssertTrue(find(app, "case.move.\(move)").exists, "A case just sent does not offer \(move). \(onScreen(app))")
+        }
+        XCTAssertEqual(find(app, "case.step.seen").value as? String, "not reached", "Opening the page marked it seen.")
+
+        // I'm going, then Close… as taken to a vet.
+        let goingNow = find(app, "case.move.going")
+        reveal(goingNow, in: app)
+        goingNow.tap()
+        let reachedGoing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "reached"), object: find(app, "case.step.going"))
+        XCTAssertEqual(XCTWaiter().wait(for: [reachedGoing], timeout: patience), .completed, "\"I'm going\" did not move the case. \(onScreen(app))")
+        XCTAssertTrue(find(app, "case.step.going").label.contains("Test Member"), "The step does not say who is going.")
+        XCTAssertFalse(find(app, "case.move.seen").exists, "A case someone is going to offers \"I've seen it\". \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.notice").exists, "The member's own move is said to be someone else's. \(onScreen(app))")
+        keep(app, "case-going-\(look)")
+        let close = find(app, "case.move.close")
+        reveal(close, in: app)
+        XCTAssertEqual(close.label, "Close…")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["How did it end?"].waitForExistence(timeout: patience), "Close… did not ask how it ended. \(onScreen(app))")
+        for (outcome, words) in [
+            ("vet", "Taken to a vet"), ("treated", "Treated on the spot"), ("not_found", "The cat was not found"),
+            ("cared_for", "Already being cared for"), ("not_needed", "No help was needed"), ("false_report", "A false report"),
+        ] {
+            expect(app, "case.outcome.\(outcome)", words)
+        }
+        keep(app, "case-close-ask-\(look)")
+        // A false report asks once more; Cancel sends nothing.
+        find(app, "case.outcome.false_report").tap()
+        let asked = app.alerts["Close as a false report?"]
+        XCTAssertTrue(asked.waitForExistence(timeout: patience), "A false report was not asked about. \(onScreen(app))")
+        answer(asked, "Cancel")
+        find(app, "case.outcome.vet").tap()
+        expect(app, "case.outcome", "Taken to a vet")
+        XCTAssertEqual(find(app, "case.step.closed").value as? String, "reached", "Closing did not close the case.")
+        XCTAssertFalse(find(app, "case.move.close").exists, "A closed case offers Close… again. \(onScreen(app))")
+        keep(app, "case-closed-responder-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // The open list no longer has it; Closed does, newest first, and
+        // the second page comes with the cursor.
+        XCTAssertTrue(find(app, "cases.closed").waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
+        XCTAssertTrue(gone(find(app, "case.01JC0000000000000000000CA4")), "A closed case stays in the open list. \(onScreen(app))")
+        let closedLink = find(app, "cases.closed")
+        reveal(closedLink, in: app)
+        closedLink.tap()
+        XCTAssertTrue(app.navigationBars["Closed"].waitForExistence(timeout: patience), "Closed did not open. \(onScreen(app))")
+        let closedOrder = ["CA4", "CB1", "CA1"].map { find(app, "case.01JC0000000000000000000\($0)") }
+        for row in closedOrder {
+            XCTAssertTrue(row.waitForExistence(timeout: patience), "Closed does not list \(row). \(onScreen(app))")
+        }
+        XCTAssertTrue(closedOrder[0].label.contains("Taken to a vet"), "The case just closed does not say how it ended: \(closedOrder[0].label)")
+        XCTAssertTrue(closedOrder[1].label.contains("Treated on the spot"), "CB1 does not say how it ended: \(closedOrder[1].label)")
+        XCTAssertTrue(closedOrder[0].frame.minY < closedOrder[1].frame.minY, "The case just closed is not first. \(onScreen(app))")
+        keep(app, "cases-closed-\(look)")
+
+        // The reporter's page of the same case: each step.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Cases to look at"].waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        openMyCases(app)
+        let mine = find(app, "case.01JC0000000000000000000CA4")
+        XCTAssertTrue(mine.waitForExistence(timeout: patience), "My cases does not list CA4. \(onScreen(app))")
+        XCTAssertTrue(mine.label.contains("Closed"), "My cases does not say CA4 is closed: \(mine.label)")
+        mine.tap()
+        expect(app, "case.outcome", "Taken to a vet")
+        for (step, state) in [("sent", "reached"), ("seen", "not reached"), ("going", "reached"), ("closed", "reached")] {
+            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, state, "The reporter's page has \(step) \(state == "reached" ? "not " : "")reached.")
+        }
+        XCTAssertFalse(find(app, "case.step.going").label.contains("Test Member"), "The reporter's page says who moved the case.")
+        XCTAssertFalse(find(app, "case.reporter").exists || find(app, "case.move.close").exists, "The reporter's page is a responder's. \(onScreen(app))")
+
+        let shown = appInfo(app)
+        let asks = served(shown)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["open cases", "case status CB2 changed", "case status CA4 going", "case status CA4 closed vet", "closed cases 1", "closed cases 2"] {
+            XCTAssertTrue(asks.contains(line), "The stand-in was not asked \"\(line)\": \(asks)")
+        }
+        XCTAssertFalse(asks.contains { $0.hasPrefix("case status CA4 seen") || $0.contains("false_report") }, "A move nobody chose was sent: \(asks)")
+        // Lines the end of the walk writes too: the trail keeps eighty.
+        for line in ["cases: list", "case: opened by a responder", "case: moved first by someone else", "case: moved", "cases: closed list", "cases: 1 more closed"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Taken to a vet", "vet)", "Third Tester", "Second Tester", "Test Member", "01JC", "bike racks"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// "-responder": the messages of CA3, the member's own case, from both
+    /// sides; one sent as its reporter, found on a responder's page of it;
+    /// and CA1, closed, with its message and no field.
+    private func responderMessages(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
+        app.launch()
+        openMyCases(app)
+        let ca3 = find(app, "case.01JC0000000000000000000CA3")
+        XCTAssertTrue(ca3.waitForExistence(timeout: patience), "My cases does not list CA3. \(onScreen(app))")
+        ca3.tap()
+        XCTAssertTrue(find(app, "case.step.sent").waitForExistence(timeout: patience), "CA3's page did not open. \(onScreen(app))")
+        // The messages are last: a list draws no row it has not scrolled to.
+        let field = find(app, "case.message.field")
+        reveal(field, in: app)
+        let theirs = find(app, "case.message.01JC00000000000000000000M1")
+        let mineBefore = find(app, "case.message.01JC00000000000000000000M2")
+        XCTAssertTrue(theirs.label.contains("Second Tester") && theirs.label.contains("Responder"), "A responder's message does not say who wrote it: \(theirs.label)")
+        XCTAssertTrue(mineBefore.label.hasPrefix("You"), "The member's own message is not theirs: \(mineBefore.label)")
+        XCTAssertEqual(mineBefore.value as? String, "mine")
+        XCTAssertTrue(theirs.frame.minY < mineBefore.frame.minY, "The messages are not oldest first. \(onScreen(app))")
+        let send = app.buttons["case.message.send"].firstMatch
+        XCTAssertFalse(send.isEnabled, "Send can be tapped with nothing written.")
+        field.tap()
+        field.typeText("Still there at noon.")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "Send cannot be tapped with a message written. \(onScreen(app))")
+        send.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "case.message.", "Still there at noon.")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: patience), "The message sent is not on the page. \(onScreen(app))")
+        XCTAssertTrue(sent.label.hasPrefix("You"), "The message sent is not the member's own: \(sent.label)")
+        let emptied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == nil OR value == '' OR value == %@", "Write a message"), object: field)
+        XCTAssertEqual(XCTWaiter().wait(for: [emptied], timeout: patience), .completed, "The field kept the message sent. \(onScreen(app))")
+        reveal(sent, in: app)
+        keep(app, "case-messages-\(look)")
+
+        // A responder's page of the same case has it.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        openResponderCases(app)
+        let theirsNow = find(app, "case.01JC0000000000000000000CA3")
+        XCTAssertTrue(theirsNow.waitForExistence(timeout: patience), "Cases to look at does not list CA3. \(onScreen(app))")
+        reveal(theirsNow, in: app)
+        theirsNow.tap()
+        XCTAssertTrue(find(app, "case.reporter").waitForExistence(timeout: patience), "CA3's responder page did not open. \(onScreen(app))")
+        let found = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "case.message.", "Still there at noon.")).firstMatch
+        reveal(found, in: app)
+        XCTAssertTrue(found.exists, "The responder's page does not have the reporter's message. \(onScreen(app))")
+
+        // CA1, closed: its message, and no field.
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let closedLink = find(app, "cases.closed")
+        XCTAssertTrue(closedLink.waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
+        reveal(closedLink, in: app)
+        closedLink.tap()
+        let ca1 = find(app, "case.01JC0000000000000000000CA1")
+        XCTAssertTrue(ca1.waitForExistence(timeout: patience), "Closed does not list CA1. \(onScreen(app))")
+        reveal(ca1, in: app)
+        ca1.tap()
+        XCTAssertTrue(find(app, "case.outcome").waitForExistence(timeout: patience), "CA1's page did not open. \(onScreen(app))")
+        let closed = find(app, "case.messages.closed")
+        reveal(closed, in: app)
+        XCTAssertEqual(closed.label, "This case is closed. No more messages.")
+        XCTAssertTrue(find(app, "case.message.01JC00000000000000000000M3").exists, "A closed case does not show its messages. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.message.field").exists, "A closed case has a field for a message. \(onScreen(app))")
+        keep(app, "case-messages-closed-\(look)")
+
+        let shown = appInfo(app)
+        let asks = served(shown)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        XCTAssertTrue(asks.contains("case message CA3 from reporter"), "The message did not go as the server takes it: \(asks)")
+        XCTAssertTrue(trail.contains("case: message sent"), "App info did not keep \"case: message sent\".")
+        for word in ["Still there", "noon", "Second Tester", "01JC"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// "-responder -noOpenCases": nothing open; Closed is still there.
+    private func respondersNone(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-responder", "-noOpenCases"]
+        app.launch()
+        openResponderCases(app)
+        expect(app, "cases.none", "No open cases.")
+        XCTAssertTrue(find(app, "cases.closed").exists, "No open case hides Closed. \(onScreen(app))")
+        keep(app, "cases-none-\(look)")
+        app.terminate()
+    }
+
+    /// Profile, then Cases to look at, below My cases.
+    private func openResponderCases(_ app: XCUIApplication) {
+        app.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
+        let row = find(app, "row.responder-cases")
+        reveal(row, in: app)
+        XCTAssertEqual(row.label, "Cases to look at")
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Cases to look at"].waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
     }
 
     /// Profile, then My cases, the last row of Friends' section: below the
@@ -2318,6 +2593,8 @@ final class ScreensUITests: XCTestCase {
             // The case's form and its page after "Send" are a sheet; the
             // closed case's page has its photos under its steps.
             || name.hasPrefix("case-")
+            // The responders' lists have a photo on every row (#209).
+            || name.hasPrefix("cases-")
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.
