@@ -15,15 +15,29 @@ struct CatsView: View {
     /// Nil until chosen: the first of `sorts`, as the web app opens.
     @State private var sort: CatSort?
     @State private var showsMap = false
+    /// Pushed on Feed's stack (the design's gallery circle), it is a page
+    /// of that stack, with no stack of its own.
+    let embedded: Bool
 
-    init(world: World, session: Session) {
+    init(world: World, session: Session, embedded: Bool = false) {
         self.world = world
         self.session = session
+        self.embedded = embedded
         _model = StateObject(wrappedValue: CatsModel(world: world))
     }
 
     var body: some View {
-        NavigationStack {
+        if embedded {
+            gallery
+        } else {
+            NavigationStack {
+                gallery
+            }
+        }
+    }
+
+    private var gallery: some View {
+        Group {
             content
                 .navigationTitle("Cats")
                 .navigationDestination(for: CatRoute.self) { route in
