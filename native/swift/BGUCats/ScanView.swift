@@ -21,6 +21,8 @@ struct ScanView: View {
     @State private var note: String?
     /// The stand-in camera's count, so each drawn photo differs.
     @State private var drawn = 0
+    /// The case form, opened from the encounter's line; nil when shut.
+    @State private var caseDraft: CaseDraft?
 
     init(world: World, session: Session) {
         self.world = world
@@ -66,6 +68,9 @@ struct ScanView: View {
         }
         .onChange(of: picked) { _, items in
             Task { await read(items) }
+        }
+        .sheet(item: $caseDraft) { draft in
+            CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
         }
     }
 
@@ -306,9 +311,27 @@ struct ScanView: View {
                     .controlSize(.large)
                     .accessibilityIdentifier("scan.which")
                 }
+                caseLine
                 notes
             }
             .padding()
+        }
+    }
+
+    /// One quiet line under the encounter's photos, for the small circle
+    /// alone (`GET /me`'s `cases.member`): not a question asked of everyone,
+    /// no alert, no badge, nothing to dismiss. It opens the case form.
+    @ViewBuilder private var caseLine: some View {
+        if session.me?.casesMember == true, let flow = outbox.flow {
+            Button {
+                world.trail.mark("case: line tapped")
+                caseDraft = CaseDraft(flow: flow)
+            } label: {
+                Label(CasesWords.line, systemImage: "cross.case")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("scan.case")
         }
     }
 

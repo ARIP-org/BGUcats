@@ -142,6 +142,22 @@ protocol Backend {
     /// each with what became of it. Read each time My proposals opens.
     func myProposals() async throws -> [Proposal]
 
+    // Cases (docs/app-plan/04-api.md, "Cases"): every route answers 404 to
+    // anyone not in the small circle, which `GET /me`'s `cases.member` says.
+
+    /// `GET /cases/info`: whether a case can be opened now, and the number
+    /// to call with who answers it.
+    func caseInfo() async throws -> CaseInfo
+    /// `POST /cases`: the case. Sent again with the same `caseId`, it is
+    /// the same case. Needs the terms; `uploading` (425) while a photo's
+    /// record is not written yet, `not_ready` (409) while no number is
+    /// set, `rate_limited` (429) past three a day. Answers the status.
+    func openCase(_ body: CaseBody) async throws -> Int
+    /// `GET /cases/mine`: the member's cases, newest first.
+    func myCases() async throws -> [CatCase]
+    /// `GET /cases/{caseId}`: one of them; `gone` for any other.
+    func catCase(id: String) async throws -> CatCase
+
     /// The author removes their own post.
     func deletePost(postId: String) async throws
     /// Reports a thing. `reportId` is made once on the phone, so a retry is
@@ -280,6 +296,40 @@ struct PostBody: Codable, Equatable {
     }
 }
 
+/// A case as `POST /api/v1/cases` takes it (docs/app-plan/04-api.md,
+/// "Cases"). `caseId` is made once on the phone, when the form opens, so
+/// sending it again is the same case. No note: none is sent; no cat: none.
+struct CaseBody: Codable, Equatable {
+    let caseId: String
+    let sessionId: String
+    /// One to six photos of the encounter, in the order they were taken.
+    let photoIds: [String]
+    /// In the server's order (`CatCase.kinds`).
+    let kinds: [String]
+    let text: String?
+    let urgency: String
+    let canStay: String
+    let catId: String?
+
+    var body: [String: Any] {
+        var body: [String: Any] = [
+            "caseId": caseId,
+            "sessionId": sessionId,
+            "photoIds": photoIds,
+            "kinds": kinds,
+            "urgency": urgency,
+            "canStay": canStay,
+        ]
+        if let text, !text.isEmpty {
+            body["text"] = text
+        }
+        if let catId {
+            body["catId"] = catId
+        }
+        return body
+    }
+}
+
 /// A feeding as `POST /api/v1/cats/{catId}/feedings` takes it
 /// (docs/app-plan/04-api.md). `feedingId` is made once on the phone, when
 /// the sheet opens, so sending it again is the same feeding. No spot
@@ -402,6 +452,41 @@ final class LiveBackend: Backend {
 
     func myProposals() async throws -> [Proposal] {
         Read.proposals(try await call("GET", "/me/proposals", as: "my proposals"))
+    }
+
+    func caseInfo() async throws -> CaseInfo {
+        Read.caseInfo(try await call("GET", "/cases/info", as: "case info"))
+    }
+
+    /// The trail says "api: case 200 in … ms", or "api: case refused
+    /// (not_ready)" with the server's word: never a kind, the note, a cat
+    /// or an id.
+    func openCase(_ body: CaseBody) async throws -> Int {
+        let began = Date()
+        do {
+            let answer = try await exchange("POST", "/cases", body: body.body, as: "case", quiet: true)
+            trail.mark("api: case \(answer.status) in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+            return answer.status
+        } catch let refusal as ApiError {
+            if refusal.status == 0 {
+                trail.mark("api: case not reached (\(refusal.code ?? "no answer"))")
+            } else {
+                trail.mark("api: case refused (\(refusal.code ?? "\(refusal.status)"))")
+            }
+            throw refusal
+        }
+    }
+
+    func myCases() async throws -> [CatCase] {
+        Read.cases(try await call("GET", "/cases/mine", as: "my cases"))
+    }
+
+    func catCase(id: String) async throws -> CatCase {
+        let json = try await call("GET", "/cases/\(Auth.encode(id))", as: "case page")
+        guard let body = json["case"] as? [String: Any], let read = Read.catCase(body) else {
+            throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
+        }
+        return read
     }
 
     func rename(_ displayName: String) async throws -> Me {
@@ -768,6 +853,17 @@ final class StandInBackend: Backend {
     private let feedingOff: Bool
     /// "-noProposals": the member has proposed no new cat before this run.
     private let noProposals: Bool
+    /// "-casesOff": the member is not in the small circle (`cases.member`
+    /// false), and every cases route answers 404.
+    private let casesOff: Bool
+    /// "-casesNotReady": no number to call is set, so no case can be opened.
+    private let casesNotReady: Bool
+    /// "-noCases": the member opened no case before this run.
+    private let noCases: Bool
+    /// The cases opened in this run, newest first, as `case_view` writes
+    /// them; and their numbers, so the record says "case 1", never an id.
+    private var opened: [[String: Any]] = []
+    private var caseNumbers: [String: Int] = [:]
     /// The feedings logged here, by cat: the cat's new "last fed".
     private var fed: [String: Date] = [:]
     /// The posts made, newest first: the feed shows them above the rest.
@@ -825,9 +921,15 @@ final class StandInBackend: Backend {
         notReadyOnce: Bool = false,
         achievementsFail: Bool = false,
         feedingOff: Bool = false,
-        noProposals: Bool = false
+        noProposals: Bool = false,
+        casesOff: Bool = false,
+        casesNotReady: Bool = false,
+        noCases: Bool = false
     ) {
         self.start = start
+        self.casesOff = casesOff
+        self.casesNotReady = casesNotReady
+        self.noCases = noCases
         self.achievementsFail = achievementsFail
         self.feedingOff = feedingOff
         self.noProposals = noProposals
@@ -1103,6 +1205,197 @@ final class StandInBackend: Backend {
             return proposed
         }
         return Read.proposals(["proposals": made + (noProposals ? [] : StandInBackend.madeUpProposals)])
+    }
+
+    /// The made-up number to call and who answers it: no real one.
+    static let callNumber = "050-000-0000"
+    static let callLabel = "The made-up campus cat line"
+
+    /// What every cases route answers with the member outside the circle.
+    private func inCircle() throws {
+        if casesOff {
+            throw ApiError(status: 404, code: "not_found", message: "not found")
+        }
+    }
+
+    /// As `_cases_info`: ready with the made-up number, or not ready under
+    /// "-casesNotReady".
+    func caseInfo() async throws -> CaseInfo {
+        try await reach()
+        try inCircle()
+        keep("case info")
+        if casesNotReady {
+            return CaseInfo(ready: false, number: nil, label: nil)
+        }
+        return CaseInfo(ready: true, number: StandInBackend.callNumber, label: StandInBackend.callLabel)
+    }
+
+    /// As `_create_case`: the terms first, the same id again answers the
+    /// same case, `not_ready` with no number, `uploading` (425) for a photo
+    /// whose record the stand-in has not been sent, the server's lists
+    /// checked, three a day. Recorded as "case 1 kinds hurt urgency now
+    /// stay stay cat c1 photos 1 no-note": made-up ids and the server's
+    /// words, never the note.
+    func openCase(_ body: CaseBody) async throws -> Int {
+        try await reach()
+        try inCircle()
+        try termsFirst()
+        if lock.withLock({ caseNumbers[body.caseId] != nil }) {
+            keep("case again")
+            return 200
+        }
+        if casesNotReady {
+            keep("case not_ready")
+            throw ApiError(status: 409, code: "not_ready", message: "cases cannot be opened until a number to call is set")
+        }
+        let photos = lock.withLock { body.photoIds.map { numbers[$0] } }
+        guard !photos.contains(where: { $0 == nil }) else {
+            keep("case uploading")
+            throw ApiError(status: 425, code: "uploading", message: "a photo is still on its way")
+        }
+        guard ScanFlow.isUlid(body.caseId), body.photoIds.count <= CatCase.photoLimit, !body.photoIds.isEmpty,
+              !body.kinds.isEmpty, body.kinds.allSatisfy({ CatCase.kinds.contains($0) }),
+              CatCase.urgencies.contains(body.urgency), CatCase.stays.contains(body.canStay),
+              ScanFlow.length(body.text ?? "") <= CatCase.textLimit
+        else {
+            keep("case refused")
+            throw ApiError(status: 400, code: nil, message: "the case's answers are not ones the server takes")
+        }
+        let full = lock.withLock { caseNumbers.count >= 3 }
+        if full {
+            keep("case rate_limited")
+            throw ApiError(status: 429, code: "rate_limited", message: "three cases a day")
+        }
+        let at = ISO8601DateFormatter().string(from: start)
+        var made: [String: Any] = [:]
+        made["caseId"] = body.caseId
+        made["sessionId"] = body.sessionId
+        made["status"] = "sent"
+        made["kinds"] = body.kinds
+        made["text"] = body.text ?? ""
+        made["urgency"] = body.urgency
+        made["canStay"] = body.canStay
+        if let cat = StandInBackend.campus.first(where: { $0.id == body.catId }) {
+            var named: [String: Any] = ["catId": cat.id, "cover": ["thumb": cat.cover?.absoluteString ?? ""]]
+            named["name"] = cat.name.map { $0 as Any } ?? NSNull()
+            made["cat"] = named
+        } else {
+            made["cat"] = NSNull()
+        }
+        made["photos"] = body.photoIds.map { id -> [String: String] in
+            ["photoId": id, "thumb": "standin://photo/\(id)", "medium": "standin://photo/\(id)"]
+        }
+        made["createdAt"] = at
+        made["history"] = [["status": "sent", "at": at]]
+        made["outcome"] = NSNull()
+        made["call"] = ["number": StandInBackend.callNumber, "label": StandInBackend.callLabel]
+        let number = lock.withLock { () -> Int in
+            let count = caseNumbers.count + 1
+            caseNumbers[body.caseId] = count
+            opened.insert(made, at: 0)
+            return count
+        }
+        let shown = photos.compactMap { $0 }.map(String.init).joined(separator: " ")
+        let note = (body.text ?? "").isEmpty ? "no-note" : "note"
+        keep("case \(number) kinds \(body.kinds.joined(separator: ",")) urgency \(body.urgency) stay \(body.canStay) cat \(body.catId ?? "none") photos \(shown) \(note)")
+        return 200
+    }
+
+    /// The member's earlier cases as `case_view` writes them, newest first:
+    /// one in each status, the closed one with how it ended, then one with
+    /// a status and an outcome this app does not know and little else.
+    /// Times hang on the stand-in's clock; the number is the made-up one.
+    private var madeUpCases: [[String: Any]] {
+        let mitzi: [String: Any] = ["catId": "c1", "name": "Mitzi", "cover": ["thumb": "standin://photo/cat-mitzi"]]
+        let shachor: [String: Any] = ["catId": "c2", "name": "Shachor", "cover": ["thumb": "standin://photo/cat-shachor"]]
+        let unknown: [String: Any] = [
+            "caseId": "01JC0000000000000000000CA0",
+            "status": "paused",
+            "outcome": "adopted",
+            "history": [["status": "paused"]],
+        ]
+        return [
+            madeUpCase(
+                "CA4", status: "sent", kinds: ["eyes"], text: "", urgency: "today", stay: "no", cat: nil,
+                photos: ["k4"], steps: [("sent", 3)], outcome: nil
+            ),
+            madeUpCase(
+                "CA3", status: "seen", kinds: ["limping", "thin"], text: "Keeps off its back leg.", urgency: "today", stay: "back",
+                cat: shachor, photos: ["k3a", "k3b"], steps: [("sent", 30), ("seen", 28)], outcome: nil
+            ),
+            madeUpCase(
+                "CA2", status: "going", kinds: ["still"], text: "", urgency: "now", stay: "stay", cat: nil,
+                photos: ["k2"], steps: [("sent", 76), ("seen", 75.5), ("going", 75)], outcome: nil
+            ),
+            madeUpCase(
+                "CA1", status: "closed", kinds: ["kitten"], text: "Alone by the bins, crying.", urgency: "now", stay: "stay",
+                cat: mitzi, photos: ["k1a", "k1b", "k1c"], steps: [("sent", 200), ("seen", 199), ("going", 198), ("closed", 190)],
+                outcome: "vet"
+            ),
+            unknown,
+        ]
+    }
+
+    /// One made-up case as `case_view` writes it: its id ends in `tail`,
+    /// and each step was reached so many hours before the stand-in's now.
+    private func madeUpCase(
+        _ tail: String,
+        status: String,
+        kinds: [String],
+        text: String,
+        urgency: String,
+        stay: String,
+        cat: [String: Any]?,
+        photos: [String],
+        steps: [(String, Double)],
+        outcome: String?
+    ) -> [String: Any] {
+        let at = { (hours: Double) -> String in
+            ISO8601DateFormatter().string(from: self.start.addingTimeInterval(-hours * 3600))
+        }
+        var made: [String: Any] = [:]
+        made["caseId"] = "01JC0000000000000000000\(tail)"
+        made["sessionId"] = "01JC0000000000000000000S\(tail.suffix(2))"
+        made["status"] = status
+        made["kinds"] = kinds
+        made["text"] = text
+        made["urgency"] = urgency
+        made["canStay"] = stay
+        made["cat"] = cat.map { $0 as Any } ?? NSNull()
+        made["photos"] = photos.map { name -> [String: String] in
+            ["photoId": name, "thumb": "standin://photo/\(name)", "medium": "standin://photo/\(name)"]
+        }
+        made["createdAt"] = at(steps.first?.1 ?? 0)
+        made["history"] = steps.map { step -> [String: String] in ["status": step.0, "at": at(step.1)] }
+        made["outcome"] = outcome.map { $0 as Any } ?? NSNull()
+        made["call"] = ["number": StandInBackend.callNumber, "label": StandInBackend.callLabel]
+        return made
+    }
+
+    /// Recorded as "my cases": those opened in this run, newest first,
+    /// then the made-up ones ("-noCases": none of them).
+    func myCases() async throws -> [CatCase] {
+        try await reach()
+        try inCircle()
+        let made = lock.withLock { () -> [[String: Any]] in
+            kept.append("my cases")
+            return opened
+        }
+        return Read.cases(["cases": made + (noCases ? [] : madeUpCases)])
+    }
+
+    /// Recorded as "case page"; `gone` for a case that is not the member's.
+    func catCase(id: String) async throws -> CatCase {
+        try await reach()
+        try inCircle()
+        let made = lock.withLock { () -> [[String: Any]] in
+            kept.append("case page")
+            return opened
+        }
+        guard let found = (made + madeUpCases).first(where: { ($0["caseId"] as? String) == id }), let read = Read.catCase(found) else {
+            throw ApiError(status: 404, code: "gone", message: "no such case")
+        }
+        return read
     }
 
     /// Recorded as "achievements", or "achievements 503" under
@@ -1596,7 +1889,8 @@ final class StandInBackend: Backend {
                 avatarPending: avatarPending,
                 inviteCode: StandInBackend.ownCode,
                 achievements: true,
-                feeding: !feedingOff
+                feeding: !feedingOff,
+                casesMember: !casesOff
             )
         }
     }

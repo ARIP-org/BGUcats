@@ -20,6 +20,12 @@ import UIKit
 /// the server has it. `not_ready` is "try again shortly"; `already_posted`
 /// is the post already there, `already_proposed` the proposal.
 ///
+/// A case for a cat that is hurt or sick rides here too, behind its
+/// encounter's photos (`openCase`): it goes once the encounter exists, and
+/// `uploading` (425, a photo's record not written yet) waits and goes again
+/// with no tap. A case refused for good leaves the queue, and the form,
+/// which is still up, says why.
+///
 /// Beside the queue, the Scan screen's flow (`ScanFlow`): which encounter
 /// it is about and how far the member got, kept so a closed app comes back
 /// to the same page.
@@ -51,6 +57,26 @@ final class Outbox: ObservableObject {
         /// What follows its photos, once "Post" was tapped. Absent from an
         /// index written before this existed: nothing follows.
         var after: After? = nil
+        /// The cases opened from it and not on the server yet. Absent from
+        /// an index written before cases: none.
+        var cases: [CaseBody]? = nil
+
+        /// It is kept while something of it is still to send, or a refusal
+        /// of its post is still to show.
+        var holds: Bool {
+            (after?.kept ?? false) || !(cases ?? []).isEmpty
+        }
+    }
+
+    /// A case as the form shows it, by its id.
+    enum CaseState: Equatable {
+        /// Kept on the phone; `why` says why it has not gone yet, if it
+        /// was tried and must be tried again.
+        case waiting(String?)
+        case sent
+        /// Refused for good: the server's word and its sentence. It is no
+        /// longer in the queue.
+        case refused(code: String?, message: String)
     }
 
     /// The pick or the proposal, and the post, of one encounter, and which
@@ -115,6 +141,8 @@ final class Outbox: ObservableObject {
     /// How many posts reached the server since the app opened: the feed
     /// reads itself again when it changes.
     @Published private(set) var postsSent = 0
+    /// Each case queued in this run of the app, by its id.
+    @Published private(set) var cases: [String: CaseState] = [:]
     /// The Scan screen's flow, kept beside the queue; nil when none is open.
     @Published private(set) var flow: ScanFlow?
     /// The flow's small pictures, by photo id.
@@ -191,9 +219,14 @@ final class Outbox: ObservableObject {
         }
         let kept = index.items
         index.encounters.removeAll { encounter in
-            !kept.contains { $0.encounterId == encounter.id } && !(encounter.after?.kept ?? false)
+            !kept.contains { $0.encounterId == encounter.id } && !encounter.holds
         }
         save()
+        for encounter in index.encounters {
+            for waiting in encounter.cases ?? [] {
+                cases[waiting.caseId] = .waiting(nil)
+            }
+        }
         for encounter in index.encounters where encounter.after?.post != nil || encounter.after?.proposal != nil {
             if let failed = encounter.after?.postFailed {
                 posts[encounter.id] = .failed(failed)
@@ -314,6 +347,25 @@ final class Outbox: ObservableObject {
         kick()
     }
 
+    /// "Send" on the case form: the case, queued behind its encounter's
+    /// photos. They may all be on the server already, and the encounter
+    /// forgotten here: it comes back, as created. The same id again
+    /// replaces what was queued under it.
+    func openCase(_ body: CaseBody) {
+        if let at = index.encounters.firstIndex(where: { $0.id == body.sessionId }) {
+            var waiting = index.encounters[at].cases ?? []
+            waiting.removeAll { $0.caseId == body.caseId }
+            waiting.append(body)
+            index.encounters[at].cases = waiting
+        } else {
+            index.encounters.append(Encounter(id: body.sessionId, place: nil, created: true, cases: [body]))
+        }
+        cases[body.caseId] = .waiting(nil)
+        save()
+        trail.mark("upload: a case queued")
+        kick()
+    }
+
     /// The account is being deleted: everything waiting leaves the phone,
     /// photos, picks, proposals, posts and the scan flow, and the folder
     /// with them. Nothing of it could be sent any more: every call by the
@@ -324,6 +376,7 @@ final class Outbox: ObservableObject {
         batch = []
         states = [:]
         posts = [:]
+        cases = [:]
         flow = nil
         flowThumbs = [:]
         opened = false
@@ -412,12 +465,13 @@ final class Outbox: ObservableObject {
             return later
         }
         let behind = await sendAfter()
+        let cased = await sendCases()
         let left = index.items
         index.encounters.removeAll { encounter in
-            encounter.created && !left.contains { $0.encounterId == encounter.id } && !(encounter.after?.kept ?? false)
+            encounter.created && !left.contains { $0.encounterId == encounter.id } && !encounter.holds
         }
         save()
-        return stuck || later || behind
+        return stuck || later || behind || cased
     }
 
     /// The picks, proposals and posts whose photos are all confirmed: the
@@ -503,6 +557,49 @@ final class Outbox: ObservableObject {
             }
         }
         return again
+    }
+
+    /// The cases of encounters that exist, after this pass's photos: a case
+    /// needs its photos' records, not their bytes. Answers whether one must
+    /// be tried again. The trail says "upload: case …" by kind and number,
+    /// never a kind of hurt, the note or an id.
+    private func sendCases() async -> Bool {
+        var again = false
+        for encounter in index.encounters where encounter.created {
+            for body in encounter.cases ?? [] {
+                do {
+                    let status = try await backend.openCase(body)
+                    trail.mark("upload: case \(status)")
+                    dropCase(body)
+                    cases[body.caseId] = .sent
+                } catch let failure as ApiError where failure.status == 425 || failure.code == "uploading" {
+                    // A photo's record is not written yet: not an error to show.
+                    trail.mark("upload: case \(failure.status), a photo is on its way")
+                    again = true
+                } catch {
+                    let outcome = Outbox.judge(error, step: "case")
+                    let failure = error as? ApiError
+                    // Three a day: trying again within the day only fails.
+                    if outcome.again && failure?.status != 429 {
+                        trail.mark(outcome.line)
+                        cases[body.caseId] = .waiting(outcome.words)
+                        again = true
+                    } else {
+                        trail.mark("upload: failed, case \(failure?.status ?? 0)")
+                        dropCase(body)
+                        cases[body.caseId] = .refused(code: failure?.code, message: failure?.message ?? outcome.words)
+                    }
+                }
+            }
+        }
+        return again
+    }
+
+    /// The case leaves the queue: the server has it, or refused it for good.
+    private func dropCase(_ body: CaseBody) {
+        guard let at = index.encounters.firstIndex(where: { $0.id == body.sessionId }) else { return }
+        index.encounters[at].cases?.removeAll { $0 == body }
+        save()
     }
 
     /// Changes what follows an encounter's photos, unless "Post" replaced

@@ -32,6 +32,76 @@ struct Me: Equatable {
     /// The account's `feeding` flag (`GET /me`'s `flags`): a cat's page
     /// has "I fed this cat" only while it is on, as the web app's card.
     var feeding: Bool = false
+    /// May open a case for a cat that is hurt or sick (`GET /me`'s
+    /// `cases.member`): the small circle, or an admin, with the account's
+    /// `cases` flag on. False, the app shows nothing of cases at all.
+    var casesMember: Bool = false
+}
+
+/// `GET /cases/info`: whether a case can be opened now, and the number to
+/// call when it is an emergency with who answers it (CA4). Ready only with
+/// a number: the form offers nothing to send without one.
+struct CaseInfo: Equatable {
+    let ready: Bool
+    let number: String?
+    let label: String?
+}
+
+/// A case for a cat that is hurt or sick, as its reporter sees it
+/// (`case_view` in src/app/handler.py; docs/app-plan/04-api.md, "Cases").
+/// Read field by field: one the server left out is empty or nil here, and
+/// the page is drawn with what there is.
+struct CatCase: Equatable, Identifiable {
+    /// One step of where the case is, and when it was reached. Never who.
+    struct Step: Equatable {
+        let status: String
+        let at: Date?
+    }
+
+    /// The number to call, and who answers it.
+    struct Call: Equatable {
+        let number: String
+        let label: String
+    }
+
+    /// `caseId`.
+    let id: String
+    /// `sent`, `seen`, `going` or `closed`; nil when not sent.
+    let status: String?
+    let kinds: [String]
+    /// "" when the reporter wrote nothing.
+    let text: String
+    let urgency: String?
+    let canStay: String?
+    let catId: String?
+    let catName: String?
+    let catCover: URL?
+    let photos: [Photo]
+    let createdAt: Date?
+    let history: [Step]
+    /// How it ended, once closed; nil before.
+    let outcome: String?
+    let call: Call?
+
+    // What the server takes and sends (src/common/cases.py), in its order.
+    // A Linux test holds these to that file, so the two cannot drift.
+    static let kinds = ["hurt", "limping", "eyes", "thin", "still", "kitten", "other"]
+    static let urgencies = ["now", "today", "wait"]
+    static let stays = ["stay", "back", "no"]
+    /// The four steps a case goes through: its `status`.
+    static let steps = ["sent", "seen", "going", "closed"]
+
+    /// What `POST /cases` takes: one to six photos, a note of up to 280.
+    static let photoLimit = 6
+    static let textLimit = 280
+
+    /// The steps the page marks: those of the history this app knows, the
+    /// last time each was reached. A case whose status this app does not
+    /// know marks none, and never shows the word.
+    func reached(_ step: String) -> Step? {
+        guard let status, CatCase.steps.contains(status) else { return nil }
+        return history.last { $0.status == step }
+    }
 }
 
 /// `GET /achievements` (docs/app-plan/04-api.md): the member's points and
@@ -528,8 +598,62 @@ enum Read {
             avatarPending: (json["avatarPending"] as? Bool) ?? false,
             inviteCode: text(json["inviteCode"]),
             achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false,
-            feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false
+            feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false,
+            casesMember: ((json["cases"] as? [String: Any])?["member"] as? Bool) ?? false
         )
+    }
+
+    /// `GET /cases/info`. Ready only when the server says so and sends a
+    /// number with it.
+    static func caseInfo(_ json: [String: Any]) -> CaseInfo {
+        let number = text(json["number"])
+        return CaseInfo(
+            ready: (json["ready"] as? Bool) == true && number != nil,
+            number: number,
+            label: text(json["label"])
+        )
+    }
+
+    /// One case (`case_view`). One with no id is nil: there is nothing to
+    /// open. Anything else left out is drawn as nothing.
+    static func catCase(_ json: [String: Any]) -> CatCase? {
+        guard let caseId = text(json["caseId"]) else { return nil }
+        let cat = json["cat"] as? [String: Any]
+        let cover = cat?["cover"] as? [String: Any]
+        let call = (json["call"] as? [String: Any]).flatMap { call -> CatCase.Call? in
+            guard let number = text(call["number"]) else { return nil }
+            return CatCase.Call(number: number, label: text(call["label"]) ?? "")
+        }
+        return CatCase(
+            id: caseId,
+            status: text(json["status"]),
+            kinds: (json["kinds"] as? [Any] ?? []).compactMap { $0 as? String },
+            text: text(json["text"]) ?? "",
+            urgency: text(json["urgency"]),
+            canStay: text(json["canStay"]),
+            catId: text(cat?["catId"]),
+            catName: text(cat?["name"]),
+            catCover: url(cover?["thumb"]) ?? url(cover?["medium"]),
+            photos: (json["photos"] as? [[String: Any]] ?? []).enumerated().map { index, photo in
+                Photo(
+                    id: text(photo["photoId"]) ?? "\(caseId)-\(index)",
+                    thumb: url(photo["thumb"]),
+                    medium: url(photo["medium"])
+                )
+            },
+            createdAt: date(json["createdAt"]),
+            history: (json["history"] as? [[String: Any]] ?? []).compactMap { step in
+                text(step["status"]).map { CatCase.Step(status: $0, at: date(step["at"])) }
+            },
+            outcome: text(json["outcome"]),
+            call: call
+        )
+    }
+
+    /// `GET /cases/mine`: newest first, as the server sends them. One with
+    /// no id is skipped.
+    static func cases(_ json: [String: Any]) -> [CatCase] {
+        (json["cases"] as? [[String: Any]] ?? []).compactMap { catCase($0) }
     }
 
     /// `GET /achievements` (`_get_achievements` in src/app/handler.py). A

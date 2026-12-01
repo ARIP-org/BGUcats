@@ -119,6 +119,17 @@ struct ProfileView: View {
                         Label(BlockedWords.listTitle, systemImage: "hand.raised")
                     }
                     .accessibilityIdentifier("row.blocked")
+                    // Only for the small circle (`GET /me`'s `cases.member`):
+                    // for everyone else Profile is as it was. Last of its
+                    // section, so the rows above stay where the walks find them.
+                    if me.casesMember {
+                        NavigationLink {
+                            MyCasesView(world: world, session: session)
+                        } label: {
+                            Label(CasesWords.myCases, systemImage: "cross.case")
+                        }
+                        .accessibilityIdentifier("row.my-cases")
+                    }
                 }
 
                 Section {

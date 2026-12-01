@@ -13,7 +13,9 @@ the new-cat form for a cat that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll and "I fed this cat"; the
 map, Apple's, with each place's cats), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
-blocked people with Unblock, achievements, signing out and deleting the account), and "App info".
+blocked people with Unblock, achievements, signing out and deleting the account), and "App info";
+and, for the small circle, a case for a cat that is hurt or sick, opened
+from an encounter, with "My cases" in Profile and a case's page.
 
 | File | |
 |---|---|
@@ -39,6 +41,7 @@ blocked people with Unblock, achievements, signing out and deleting the account)
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
 | `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
+| `Cases.swift` | cases, the reporter's side: the form opened from an encounter, a case's page, My cases, and their words |
 | `ScanFlow.swift` | where the member is in Scan a cat after "Send", kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
@@ -121,9 +124,10 @@ defined, one iOS version, nothing that signs.
   9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
   launches after the invite's (`achievementsLaunch`,
   `achievementsFailed`), and My proposals launches after Scan a cat's
-  (`myProposalsLaunch`): the two shortest pairs. The step holds thirteen tests at their
-  longest, thirteen now; past that its limit is raised in
-  `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
+  (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
+  their own (`testCasesIn…`, #201), three launches each. The step holds
+  sixteen tests at their longest, fifteen now; past that its limit is
+  raised in `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
   the upload builds and archives only.
 - **The walk's waits are one `patience`, and the simulator is woken
@@ -158,8 +162,11 @@ defined, one iOS version, nothing that signs.
   post `not_ready`, and `-flowBroken` leaves a kept flow that reads as
   one and is not whole (the new-cat form with a coat the server does not
   take), `-achievementsFail` answers every `GET /achievements` 503, and
-  `-feedingOff` turns the account's `feeding` flag off, and
-  `-noProposals` leaves out the made-up member's earlier proposals. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  `-feedingOff` turns the account's `feeding` flag off,
+  `-noProposals` leaves out the made-up member's earlier proposals,
+  `-casesOff` takes the member out of the cases circle,
+  `-casesNotReady` sets no number to call, and `-noCases` leaves out
+  the member's earlier cases. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -760,6 +767,70 @@ defined, one iOS version, nothing that signs.
   and the map's pictures are held to their look a little more loosely
   (a blank map is grey). The trail says "map: opened", "map: a
   habitat" and "map: opened a cat", never which place or cat.
+
+- **Cases, the reporter's side** (`Cases.swift`; #201, H2 of
+  `docs/app-plan/09-cases.md`, against the routes of
+  `docs/app-plan/04-api.md`, "Cases"). **Only while `GET /me` says
+  `cases.member`** (`Me.casesMember`): for anyone else there is no line
+  and no row, and the walk's `-casesOff` launch holds that. The web app
+  has no such screens: every word is the planner's draft, in
+  `CasesWords`, so one edit changes it and the coming design restyles
+  the screens without hunting for words. **The line**: under the
+  encounter's photos on Scan a cat, whenever a flow is open (after
+  "Send", and on the Posted or Added page), one quiet borderless button,
+  "Does this cat look hurt or sick?": no alert, no badge, nothing to
+  dismiss. **The form** is a sheet a swipe does not close (Cancel does),
+  with its own terms' dialog. It reads `GET /cases/info` first: not
+  ready, "Cases cannot be opened right now." and nothing to send; ready,
+  that this is not an emergency service, and "Call {number}" with who
+  answers under it, which opens `tel:` through the system (`openURL`:
+  no `Info.plist` key, no project change). Then the encounter's photos,
+  the first six chosen (a tap leaves one out, never the last); what is
+  wrong (`CatCase.kinds`, several); a note of up to 280 as the server
+  counts; how urgent and whether the member can stay, one each; and the
+  cat, when the flow ended with a cat chosen ("Post" sent its pick).
+  "Send" is enabled once every needed answer is given. **Sending**: the
+  terms first; then `Outbox.openCase` queues `POST /cases` behind the
+  encounter's photos, with the `caseId` made when the form opened
+  (`CaseDraft`), so a retry is the same case. The queue sends it after
+  the pass's photos once the encounter exists, keeps the encounter (and
+  the case, across launches) until it goes, tries `uploading` (425) and
+  a lost signal again with no tap, and takes a refusal for good
+  (`not_ready`, `rate_limited`, anything else) out of the queue; the
+  form, still up, says it in words ("Cases cannot be opened right
+  now.", "You have opened three cases today.", "It was not sent: …")
+  and stays. Sent, the sheet shows the case's page, "Sent. A person
+  has not looked yet.", and "Done". **My cases**, the last row of
+  Friends' section in Profile, reads `GET /cases/mine` each time it
+  shows: newest first, what is wrong, "Opened {when}", the status in
+  words ("Sent", "Seen by a person", "Someone is going", "Closed"); "You
+  have not opened a case." when there are none, "Your cases could not
+  be loaded." with Try again. **A case's page** (`GET
+  /cases/{caseId}`, each time it opens and on a pull): the four steps,
+  each marked with its time when the server's `history` has it; while
+  `sent`, "A person has not looked yet." and the number to call; when
+  closed, how it ended (`vet` … `false_report`); what was reported, the
+  photos, and the cat, which opens its page. **A status or an outcome
+  this app does not know shows nothing**, never the word; a field left
+  out is drawn as nothing (`Read.catCase`), and a case with no id is
+  skipped. A Linux test holds `CatCase.kinds`, `urgencies`, `stays` and
+  `steps` to `src/common/cases.py`. The stand-in's member is in the
+  circle with a made-up number ("050-000-0000", "The made-up campus cat
+  line"); it has one case in each status (the closed one taken to a
+  vet) and one with a status and an outcome the app does not know, and
+  records "case info", "case 1 kinds hurt urgency now stay stay cat c1
+  photos 1 no-note" (or `not_ready`, `uploading`, `rate_limited` past
+  three), "my cases" and "case page". The walk (`testCasesIn…`) sends a
+  case from an encounter posted as Mitzi and finds it first in My cases
+  (`scan-case-line`, `case-form`, `case-sent`, `my-cases`,
+  `case-closed`), opens the form with no number and My cases with none
+  (`case-form-not-ready`, `my-cases-none`), and finds neither line nor
+  row under `-casesOff`. The trail says "case: form opened", "case:
+  queued", "upload: a case queued", "upload: case 200", "case: sent",
+  "case: refused (not_ready)", "api: case 200 in … ms", "my cases: 6
+  listed", never a kind, the note, the number, a cat or an id. A case
+  sends photos and words the person wrote, kinds the privacy manifest
+  already declares: it gains no line.
 
 ## Not here yet
 
