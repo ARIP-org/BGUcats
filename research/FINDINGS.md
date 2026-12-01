@@ -273,3 +273,25 @@ built from formulas, with the original model's vector for each, which the
 app runs through the file it downloaded before it uses it, and refuses
 below a cosine of 0.98. Its vectors are kept under a version of their own
 and never mixed with the browser's.
+
+**On the phone** (the owner's iPhone, TestFlight build 105, staging,
+2026-12-01, read from App info). The self-test gave **0.9994**, where
+Core ML put the model (the Neural Engine where it can): the phone's 16-bit
+arithmetic costs nothing beyond the weights' rounding measured above.
+
+| Step | Time |
+|---|---|
+| Download, 27.1 MB, once per version | 4.0 s |
+| Compile on the phone, once per version | 0.3 s |
+| First load | 3.7 s |
+| Self-test, three inputs | 37 ms |
+| One photo: read and scaled | 31 ms |
+| One photo: the model | ~10 ms |
+| Learning one labeled photo on an admin's phone (download included) | ~350 ms (47 in 16 s) |
+
+A photo is ready in about 40 ms, so speed is no longer a question; the
+first load is the one wait, once per launch, and the app starts it when
+Scan opens, never in a tap. Accuracy on BGU cats is the same model's,
+which round 3 measured in the browser; the phone's file is closer to the
+original than the browser's (0.9994 against 0.986). Staging's cats are
+drawn shapes, so the phone's guesses there measure nothing.
