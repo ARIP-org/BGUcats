@@ -28,7 +28,8 @@ number to call); it comes before the drill, not before the code.
 - A case goes to people who can act, and in the end to **the
   authorities** who are told about injured animals.
 - It is a **beta for a very small circle,** for a long while, and does
-  not reach production fast. "This particular function has to be
+  not reach production fast. (Since 2026-12-01 there is no circle: every
+  member of the app, which is itself still a small beta.) "This particular function has to be
   reliable. People have to see the result when they do this."
 
 ## The one thing to understand
@@ -72,9 +73,8 @@ mark on a user, set by an admin, opening the cases list.*
 **Outside bodies come later** (CA6). An unannounced stream of reports
 from an unknown app is worse than none: it trains whoever receives it to
 ignore the sender. A body is added only after someone there has agreed
-to receive cases, in a form they chose. In the beta, a responder
-forwards a case by hand when it needs one; the app forwards nothing by
-itself.
+to receive cases, in a form they chose. In the beta, an admin forwards
+a case by hand when it needs one; the app forwards nothing by itself.
 
 **The app is not an emergency service,** and the form says so, with the
 number to call when it is one (CA4). The number is a setting of the
@@ -134,9 +134,12 @@ recommended words, "Everyone in the app will see exactly where this
 is, until the case is closed." The pull request that shows it to every
 member edits that rule in `CLAUDE.md` in the same change (P3).
 
-Not collected: the reporter's phone number. A responder and a reporter
-talk through short messages on the case (CA5); nobody's number is
-shown to anyone.
+Not collected: the reporter's phone number. People talk on a case in
+short messages (CA5, built): recommended since 2026-12-01, **every
+member who can see the case may write on it**, up to 280 characters and
+30 a day per person per case, as built; the reporter's messages read
+"the reporter", others' carry the writer's name in the app. Nobody's
+number is shown to anyone.
 
 ## Who sees a case
 
@@ -184,7 +187,7 @@ worn away, someone lured to a place, and photos of people. Recommended
 - **A bleeding cat is the point here, not a reason to hold.** The
   `graphic` question that holds a post from the feed must never hold a
   case.
-- **Nothing leaves the circle unchecked.** Before a case goes to an
+- **Nothing leaves the app unchecked.** Before a case goes to an
   outside body, a person reads it, and its photos pass the check for a
   person's face (M4).
 
@@ -206,7 +209,7 @@ built against staging today (`native/swift/BGUCats/Site.swift`).
 
 Recommended (CA9):
 
-1. **Drills on staging:** made-up cases, the responders practising,
+1. **Drills on staging:** made-up cases, volunteers practising,
    the loop timed. No real cat depends on them.
 2. **Real cases in production,** once production has had its first
    promote and the iPhone app has a build that talks to it. That moves
@@ -243,18 +246,19 @@ Over the beta's real cases (CA10 sets them; recommended):
 - **how long until a person looks:** under an hour, in nine cases out
   of ten;
 - **how many end with an outcome:** all of them, within a week;
-- **at least twenty real cases** before the circle grows.
+- **at least twenty real cases** before cases widen (there is no circle
+  since 2026-12-01: widening means production, and more people).
 
 ## Milestones (CA1–CA11 answered 2026-11-30)
 
 | ID | What | Needs |
 |---|---|---|
 | H0 | **The owner's part** (O21): the number to call; a few volunteers for the drill | before H5, not before the code |
-| H1 | **The backend:** cases, the circle and responder marks, status changes, outcomes, limits, messages, the number as a setting; the exact place rounded at close. Edits the location rule in `CLAUDE.md`, so that part is in the owner's lane | CA1–CA11 (answered) |
+| H1 | **The backend** (built for the circle and responders; H6 reshapes it): cases, the circle and responder marks, status changes, outcomes, limits, messages, the number as a setting; the exact place rounded at close. Edits the location rule in `CLAUDE.md`, so that part is in the owner's lane | CA1–CA11 (answered) |
 | H2 | **The reporter's side** in the iPhone app: the form, from an encounter and on its own; a case's page with its status | H1 |
-| H3 | **The responders' side:** the list, a case's page with the exact place (opens in Maps), status and outcome | H1 |
+| H3 | **The responders' side** (built; H7 opens it to every member): the list, a case's page with the exact place (opens in Maps), status and outcome | H1 |
 | H4 | **Push** (the reminders dropped, #215) | H3; B9 on; N2; O7 |
-| H6 | **Open to every member** (the owner, 2026-12-01), the backend: no circle and no responders (the `cases` flag alone); the volunteers' switch and one push to each; every member's view of the open cases, the exact place included (edits `CLAUDE.md`'s rule, so that part is in the owner's lane); "I'm going" by anyone; "The cat is OK", closing at two people; an admin's close; the reporter's delete, which erases the place; Report on a case; the reporter hidden from members | CA1, CA3, CA7, CA11–CA13 |
+| H6 | **Open to every member** (the owner, 2026-12-01), the backend: no circle and no responders (the `cases` flag alone); the volunteers' switch and one push to each; every member's view of the open cases, the exact place included (edits `CLAUDE.md`'s rule, so that part is in the owner's lane); "I'm going" by anyone; "The cat is OK", closing at two people; an admin's close; the reporter's delete, which erases the place; Report on a case; the reporter hidden from members; messages from every member who sees it | CA1, CA3, CA5, CA7, CA11–CA13 |
 | H7 | **The same in the iPhone app:** the cases list for every member, the switch in Profile, "I'm going", "The cat is OK", "Delete my case", the warning on the form | H6 |
 | H5 | **The drill on staging,** timed, then the owner's call on production | H2–H4, H6, H7; O21 |
 | later | outside bodies; a cat's health history; "under care" on a cat's page | the beta's numbers |
