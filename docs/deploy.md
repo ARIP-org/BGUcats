@@ -506,21 +506,32 @@ outside both app accounts: `infra/org`, the organization's guardrails
 (`infra/README.md`; `docs/MANUAL_STEPS.md`, step 13).
 
 **Publishing the recognition model.** The export needs torch, which has no
-place in CI, and a new model is rare. The export needs the research
-environment, never the root one:
+place in CI, and a new model is rare. One model, two files: the browser's
+(ONNX, int8, `make model-export`) and the iPhone's (Core ML, 8-bit weights,
+`make model-export-coreml`, since 2026-12-01). Both are built in the
+research environment, never the root one:
 
 ```bash
 python -m venv ~/.venvs/research && . ~/.venvs/research/bin/activate
 pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision
-pip install timm==1.0.30 onnx==1.23.2 onnxruntime==1.31.1 onnxscript==0.7.2 Pillow numpy
-make model-export
+pip install timm==1.0.30 onnx==1.23.2 onnxruntime==1.31.1 onnxscript==0.7.2 coremltools==9.0 Pillow numpy
+make model-export model-export-coreml
 deactivate
+make model-publish PROFILE=bgucats-staging-admin
 make model-publish PROFILE=bgucats-prod-admin
 ```
 
-It prints the manifest and "a device downloads about 39.7 MB". Publish the
-model before merging the code that loads it: nothing reads `model/` until
-then, and the manifest is written last.
+`make model-publish` publishes whichever of the two files is built in the
+checkout, and the manifest keeps the other as it was published. So the
+iPhone's file can be added alone, without every browser downloading its
+model again: build only it (`make model-export-coreml`, with no ONNX file
+in `research/runs/browser/`). It prints the manifest, then "a browser
+downloads about 39.7 MB" and "an iPhone downloads about 27.1 MB" for what
+it published. Publish a model before merging the code that loads it:
+nothing reads `model/` until then, and the manifest is written last.
+The manifest's top level is the browser's model; its `coreml` part is the
+iPhone's, with its own version, so their shared vectors never mix
+(`scripts/publish_model.py`).
 
 **`infra/bootstrap`** (the state backend and the GitHub roles). It cannot be
 deployed by the role it creates. `infra/README.md` has the commands.
