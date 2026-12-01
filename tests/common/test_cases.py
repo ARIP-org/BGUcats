@@ -41,11 +41,51 @@ def test_a_banned_or_departing_person_is_neither(status):
 
 
 def test_the_marks_as_stored():
-    assert cases.marks(None) == {"casesMember": False, "casesResponder": False}
-    assert cases.marks({"casesMember": True}) == {
+    assert cases.marks(None) == {
+        "casesMember": False,
+        "casesResponder": False,
+        "casesStopped": False,
+    }
+    assert cases.marks({"casesMember": True, "casesStopped": True}) == {
         "casesMember": True,
         "casesResponder": False,
+        "casesStopped": True,
     }
+
+
+def test_a_stopped_person_is_still_in_the_circle():
+    """CA8: the stop refuses a new case (the member API), not reading one."""
+    stopped = {"casesMember": True, "casesStopped": True}
+    assert cases.stopped(stopped) and not cases.stopped({"casesMember": True})
+    assert cases.may_open(stopped, "user", ON)
+
+
+# ------------------------------------------------ how a case moves (H1, 3)
+
+
+def test_a_case_moves_forward_only():
+    allowed = {
+        ("sent", "seen"),
+        ("sent", "going"),
+        ("sent", "closed"),
+        ("seen", "going"),
+        ("seen", "closed"),
+        ("going", "closed"),
+    }
+    for current in cases.STATUSES:
+        for wanted in cases.STATUSES:
+            assert cases.moves_forward(current, wanted) == ((current, wanted) in allowed)
+    assert not cases.moves_forward("sent", "lost")
+
+
+def test_the_open_list_is_by_urgency_then_oldest():
+    items = [
+        {"caseId": "A", "urgency": "wait", "createdAt": "2026-12-01T08:00:00Z"},
+        {"caseId": "B", "urgency": "now", "createdAt": "2026-12-01T10:00:00Z"},
+        {"caseId": "C", "urgency": "today", "createdAt": "2026-12-01T07:00:00Z"},
+        {"caseId": "D", "urgency": "now", "createdAt": "2026-12-01T09:00:00Z"},
+    ]
+    assert [i["caseId"] for i in sorted(items, key=cases.open_order)] == list("DBCA")
 
 
 # ------------------------------------------------ the number to call (CA4)
