@@ -654,6 +654,14 @@ an hour that a sentence would have saved.
   (exit 127). A step on a Mac is written for bash 3.2. The first whole
   run took 41 minutes, not 75: each Mac spends about ten minutes building
   and waking its simulator before its first test.
+- **A skipped job anywhere up the chain skips a job with a plain `if`.**
+  When the iOS workflow gained `changes` (on a pull request only) ahead
+  of `swift`, the `testflight` job still needed only `swift`, which ran;
+  but `changes` was skipped before an upload, and GitHub skipped
+  `testflight` for it. The owner's first upload after it (2026-12-01)
+  built the app and uploaded nothing, with every job green or grey. A
+  job below one that can be skipped decides by `!cancelled()` and the
+  results it needs, and a test holds every job of the workflow to it.
 - **A menu's tap is lost like a dialog's.** On 2026-11-30 a slow Mac's
   friends walk tapped a friend's menu while the list still glided after
   the scroll that revealed it; nothing opened, and the walk said "A
