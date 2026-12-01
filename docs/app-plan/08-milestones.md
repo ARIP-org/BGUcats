@@ -59,7 +59,7 @@ A session ticks its row in the pull request that finishes it.
 | L1 | Gate: internal beta | |
 | L2 | Gate: external TestFlight | |
 | L3 | Gate: production on | |
-| H0–H5 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations). **H1 may start.** H0 is the owner's step O21, needed before the drill (H5) |
+| H0–H7 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations); H1–H4 built for a small circle and responders. **Reshaped by the owner on 2026-12-01:** open to every member, volunteers told once, closed by two people or an admin (CA1, CA3, CA7, CA11–CA13). **H6 (backend) and H7 (iPhone) may start.** H0 is the owner's step O21, needed before the drill (H5) |
 | T0–T5 | Lost animals (`10-lost.md`) | proposed 2026-11-29. **None starts before the owner answers LA1–LA9** |
 
 ## The order
