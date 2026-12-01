@@ -989,6 +989,20 @@ final class ScreensUITests: XCTestCase {
         return entry
     }
 
+    /// Taps a button that opens a page, as `openMenu` opens a menu: once it
+    /// can be tapped, and once more only if `shows` has not come after the
+    /// walk's patience and the button can still be tapped, which it cannot
+    /// under the page it opened. A slow Mac lost the tap on "Which cat?"
+    /// just after "Sent: 1 photo", the button right there (2026-12-01).
+    private func tapUntil(_ button: XCUIElement, in app: XCUIApplication, shows: XCUIElement) {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(button) cannot be tapped. \(onScreen(app))")
+        button.tap()
+        if !shows.waitForExistence(timeout: patience), button.isHittable {
+            button.tap()
+        }
+    }
+
     /// Puts the cursor at the end of a field's text (the end is on the
     /// right: the profile's fields are aligned there), deletes what is
     /// there and types `text` and "done". A text wider than its field (a
@@ -1688,8 +1702,8 @@ final class ScreensUITests: XCTestCase {
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
         scanOne(app)
-        find(app, "scan.which").tap()
         let mitzi = find(app, "cat.c1")
+        tapUntil(find(app, "scan.which"), in: app, shows: mitzi)
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "Which cat? does not list Mitzi. \(onScreen(app))")
         mitzi.tap()
         let post = app.buttons["post.send"].firstMatch
