@@ -1642,6 +1642,17 @@ def _set_cases(user_id, body, email, **_):
     values[":by"] = email
     values[":now"] = _now_iso()
     sets += ["casesSetBy = :by", "casesSetAt = :now"]
+    removes = []
+    if cases.RESPONDER in wanted:
+        # H4: the responders, listed for the events Lambda to tell of a new
+        # case without scanning the table: the profile on GSI1 while the
+        # mark is set, off it when it goes (cases.RESPONDERS_INDEX).
+        if wanted[cases.RESPONDER]:
+            sets += ["GSI1PK = :responders", "GSI1SK = :uid"]
+            values[":responders"] = cases.RESPONDERS_INDEX
+            values[":uid"] = user_id
+        else:
+            removes = ["GSI1PK", "GSI1SK"]
     if gains:
         # Only an active person gains a mark; the condition, not the read
         # above, is what decides (docs/notes.md: a read can be stale).
@@ -1653,7 +1664,9 @@ def _set_cases(user_id, body, email, **_):
     try:
         answer = social_table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
-            UpdateExpression="SET " + ", ".join(sets),
+            UpdateExpression="SET "
+            + ", ".join(sets)
+            + (" REMOVE " + ", ".join(removes) if removes else ""),
             ConditionExpression=condition,
             ExpressionAttributeNames=names,
             ExpressionAttributeValues=values,
