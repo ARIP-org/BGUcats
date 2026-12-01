@@ -3,8 +3,11 @@
 The member app rewritten for iPhone (`docs/ROADMAP.md`, 2g). **It is what
 TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
-the phone as it lands. Built so far: the frame (four tabs of the system's
-own controls, so the glass is iOS's), signing in, Home with the feed
+the phone as it lands. **It is being redrawn to the owner's v4 design**
+(`docs/ui-v4-spec.md`, 2026-12-01): three tabs, Feed, Scan and Social,
+the system's own bar tinted orange; Scan opens over everything as a task
+with an end; the cats' gallery is pushed from Feed and the member's page
+lives on Social. Built so far: the frame, signing in, Home (Feed) with the feed
 (posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
