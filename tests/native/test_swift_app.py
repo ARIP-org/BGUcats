@@ -3901,7 +3901,10 @@ def test_a_guess_waits_a_little_for_an_admins_phone_still_learning():
     recognizer = sources()["Recognizer.swift"]
     guess = recognizer.split("func guess(photoIds: [String], cats: Set<String>) async -> Guess? {")[1].split("\n    }\n")[0]
     assert "while learning != nil, Date().timeIntervalSince(waiting) < Recognizer.learningWait {" in guess
-    assert "try? await Task.sleep(for: .milliseconds(250))" in guess
+    # A cancelled sleep throws at once: the wait must end on it, never
+    # swallow it and spin on the main thread (the reviewer, #224).
+    assert "do {\n                try await Task.sleep(for: .milliseconds(250))\n            } catch {\n                return nil\n            }" in guess
+    assert "try? await Task.sleep" not in guess
     assert guess.index("Recognizer.learningWait") < guess.index("Ranking.rank(")
     wait = float(re.search(r"static let learningWait: TimeInterval = (\d+)", recognizer)[1])
     assert 10 <= wait <= 30
