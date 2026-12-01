@@ -2226,9 +2226,15 @@ final class ScreensUITests: XCTestCase {
         }
         XCTAssertTrue(app.searchFields.firstMatch.exists, "Which cat? has no search field. \(onScreen(app))")
         XCTAssertTrue(find(app, "which.unsure").exists, "Which cat? has no Not sure. \(onScreen(app))")
+        // The guesses push the last rows below the screen's edge, where a
+        // list has not drawn them yet: scrolled to, then back to the top.
         let newCat = find(app, "which.new")
-        XCTAssertTrue(newCat.exists, "Which cat? has no row for a cat that isn't here. \(onScreen(app))")
+        reveal(newCat, in: app)
         XCTAssertFalse(newCat.label.contains("Not built yet"), "The new cat's row still says it is not built: \(newCat.label)")
+        for _ in 0..<6 where !(guesses[0].exists && guesses[0].isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(guesses[0].isHittable, "The guesses cannot be reached again. \(onScreen(app))")
         keep(app, "scan-which-cat-\(look)")
 
         // The model's first guess: the post, with the six photos, a line
@@ -2277,7 +2283,7 @@ final class ScreensUITests: XCTestCase {
         // The guess first: a new cat is an answer to the cats shown.
         XCTAssertTrue(find(app, "guess.c2").waitForExistence(timeout: patience), "The second encounter has no guess. \(onScreen(app))")
         let notHere = find(app, "which.new")
-        XCTAssertTrue(notHere.waitForExistence(timeout: patience), "Which cat? has no row for a cat that isn't here. \(onScreen(app))")
+        reveal(notHere, in: app)
         notHere.tap()
         let nameIdea = find(app, "new.name")
         XCTAssertTrue(nameIdea.waitForExistence(timeout: patience), "A cat that isn't here did not open the new-cat form. \(onScreen(app))")
