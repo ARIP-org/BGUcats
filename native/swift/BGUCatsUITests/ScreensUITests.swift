@@ -2706,7 +2706,7 @@ final class ScreensUITests: XCTestCase {
         if take.exists && take.isHittable {
             return
         }
-        let tab = app.tabBars.buttons["Scan"]
+        let tab = tabButton(app, "Scan")
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat did not open. \(onScreen(app))")
@@ -2723,9 +2723,30 @@ final class ScreensUITests: XCTestCase {
                 break
             }
         }
-        let button = app.tabBars.buttons[name]
+        let button = tabButton(app, name)
         XCTAssertTrue(button.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         button.tap()
+    }
+
+    /// A tab's button. The bar shrinks to the open tab once a page is
+    /// scrolled down (`.tabBarMinimizeBehavior(.onScrollDown)`, the design's
+    /// §3), and the other tabs are not there until it grows again: the
+    /// page is scrolled back up until they are, and failing that the small
+    /// bar is tapped, which grows it (the walk, 2026-12-01).
+    private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let button = app.tabBars.buttons[name]
+        // No bar yet (the app still opening): the caller waits for it.
+        if (button.exists && button.isHittable) || !app.tabBars.firstMatch.exists {
+            return button
+        }
+        for _ in 0..<4 where !(button.exists && button.isHittable) {
+            app.swipeDown(velocity: .fast)
+        }
+        let small = app.tabBars.buttons.firstMatch
+        if !button.exists && small.exists && small.isHittable {
+            small.tap()
+        }
+        return button
     }
 
     /// The cats' gallery, pushed from Feed's leading circle.
