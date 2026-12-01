@@ -71,7 +71,10 @@ struct ScanView: View {
 
     var body: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
+            // The camera and the photo behind "Which cat is it?" are dark in
+            // both looks; the cat met and the post are the app's own pages.
+            (stage == .camera || stage == .which ? Color.black : Color(.systemBackground))
+                .ignoresSafeArea()
             switch stage {
             case .camera:
                 capture
