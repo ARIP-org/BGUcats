@@ -29,9 +29,10 @@ struct ModelError: Error {
 /// the labeling desk runs, as Core ML with 8-bit weights, 27 MB. Read
 /// from the site's `/model/`, downloaded once per version, compiled on the
 /// phone, kept out of backups, and checked every time it is loaded: its
-/// self-test must give the original model's vectors, or it is not used
-/// and the next start downloads it anew. The phone's Neural Engine runs
-/// it where it can (`computeUnits = .all`).
+/// self-test must give the original model's vectors, where Core ML puts it
+/// or else on the CPU alone, or that version is never used, nor downloaded
+/// again, on this phone. The phone's Neural Engine runs it where it can
+/// (`computeUnits = .all`).
 final class SiteModel: ModelSource, @unchecked Sendable {
     private let trail: Trail
     private let folder: URL
@@ -58,32 +59,46 @@ final class SiteModel: ModelSource, @unchecked Sendable {
     func engine() async -> Engine? {
         do {
             let part = try await manifest()
+            // A version that failed its self-test here is never tried, nor
+            // downloaded, again: the same bytes would fail the same way.
+            // A new version published is a new name, and its own chance.
+            let refused = folder.appendingPathComponent("\(part.version).refused")
+            if FileManager.default.fileExists(atPath: refused.path) {
+                throw ModelError(words: "this version failed its self-test on this phone; waiting for another")
+            }
             let compiled = try await compiledModel(part)
             let expected = try await selfTest(part)
-            let loading = Date()
-            let configuration = MLModelConfiguration()
-            configuration.computeUnits = .all
-            let model = try await MLModel.load(contentsOf: compiled, configuration: configuration)
-            trail.mark("model: loaded in \(SiteModel.ms(since: loading)) ms")
-            let engine = CoreMLEngine(model: model, part: part)
-            let testing = Date()
-            var got: [[Float]] = []
-            for name in SelfTest.names {
-                guard let input = SelfTest.pattern(name, size: part.inputSize) else {
-                    throw ModelError(words: "no self-test input")
+            // Where Core ML wants first (the Neural Engine, in 16-bit
+            // floats), then on the CPU alone, which computes differently:
+            // a phone whose Neural Engine gives other numbers still gets a
+            // model, slower.
+            for units in [MLComputeUnits.all, .cpuOnly] {
+                let place = units == .all ? "where Core ML puts it" : "on the CPU alone"
+                let loading = Date()
+                let configuration = MLModelConfiguration()
+                configuration.computeUnits = units
+                let model = try await MLModel.load(contentsOf: compiled, configuration: configuration)
+                trail.mark("model: loaded \(place) in \(SiteModel.ms(since: loading)) ms")
+                let engine = CoreMLEngine(model: model, part: part)
+                let testing = Date()
+                var got: [[Float]] = []
+                for name in SelfTest.names {
+                    guard let input = SelfTest.pattern(name, size: part.inputSize) else {
+                        throw ModelError(words: "no self-test input")
+                    }
+                    got.append(try await engine.embed(input))
                 }
-                got.append(try await engine.embed(input))
+                let least = SelfTest.least(got, expected)
+                trail.mark("model: self-test \(String(format: "%.4f", least)), floor \(String(format: "%.2f", expected.floor)), in \(SiteModel.ms(since: testing)) ms")
+                if least >= expected.floor {
+                    trail.mark("model: ready, \(part.version), \(place)")
+                    return engine
+                }
             }
-            let least = SelfTest.least(got, expected)
-            trail.mark("model: self-test \(String(format: "%.4f", least)), floor \(String(format: "%.2f", expected.floor)), in \(SiteModel.ms(since: testing)) ms")
-            guard least >= expected.floor else {
-                // Not this file again: the next start downloads it anew.
-                try? FileManager.default.removeItem(at: compiled)
-                trail.mark("model: refused, its vectors are not the original model's")
-                return nil
-            }
-            trail.mark("model: ready, \(part.version)")
-            return engine
+            // Kept on the phone, and marked: no download a minute later.
+            try? Data().write(to: refused)
+            trail.mark("model: refused, its vectors are not the original model's; not tried again")
+            return nil
         } catch let failure as ModelError {
             trail.mark("model: \(failure.words)")
             return nil
