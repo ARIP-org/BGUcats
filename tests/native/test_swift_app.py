@@ -3491,3 +3491,160 @@ def test_the_walk_keeps_the_cases_pictures_in_both_looks():
     # The README no longer lists them as missing.
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "My cases" not in missing
+
+
+# ------------------------------------------------ cases, responders (#209)
+
+
+def server_number(name):
+    """A number in src/common/cases.py, found by its name alone: a later
+    line that keeps the value keeps this test (#205)."""
+    server = (REPO / "src" / "common" / "cases.py").read_text()
+    return int(re.search(rf"\b{name}\s*=\s*(\d+)", server).group(1))
+
+
+def test_a_responder_sends_only_the_statuses_and_outcomes_the_server_takes():
+    # Matched loosely: the names of the server's tuples and their words,
+    # never a whole line, so a change to its code that keeps the values
+    # keeps this test.
+    models = sources()["Models.swift"]
+    case = models.split("struct CatCase:")[1].split("\n}\n")[0]
+    outcomes = re.findall(r'"(\w+)"', re.search(r"static let outcomes = \[([^\]]*)\]", case).group(1))
+    assert outcomes == server_tuple("OUTCOMES")
+    assert int(re.search(r"static let messageLimit = (\d+)", case).group(1)) == server_number("MESSAGE_MAX")
+    # A move is one of the statuses after `sent`, in the server's order,
+    # and only forward: what `moves_forward` takes.
+    statuses = server_tuple("STATUSES")
+    moves = case.split("var moves: [String] {")[1].split("\n    }\n")[0]
+    assert "CatCase.steps[(here + 1)...]" in moves and "isOpen" in moves
+    assert "def moves_forward(" in (REPO / "src" / "common" / "cases.py").read_text()
+    words = sources()["Cases.swift"].split("enum CasesWords {")[1]
+    move = words.split("static func move(")[1].split("\n    }\n")[0]
+    assert re.findall(r'case "(\w+)": "', move) == statuses[1:-1]
+    # Every outcome has words to close with, "A false report" asked plainly.
+    close = words.split("static func closeAs(")[1].split("\n    }\n")[0]
+    assert '"false_report" ? "A false report"' in close and "self.outcome(outcome)" in close
+    # The stand-in takes what the server takes, and nothing else.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    move_case = stand_in.split("func moveCase(")[1].split("\n    }\n")[0]
+    assert "CatCase.steps.dropFirst().contains(status)" in move_case
+    assert "CatCase.outcomes.contains(outcome" in move_case
+
+
+def test_the_responders_go_by_the_routes_of_the_api():
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'call("GET", "/cases", as: "open cases")' in live
+    assert '"/cases?state=closed" + next' in live and '"&cursor=" + Auth.encode($0)' in live
+    assert 'exchange("PUT", "/cases/\\(Auth.encode(id))/status"' in live
+    assert '"POST", "/cases/\\(Auth.encode(caseId))/messages"' in live
+    assert 'body: ["messageId": messageId, "text": text]' in live
+    # A 409 carries the case as it is now.
+    assert 'current: status == 409 ? (json["case"] as? [String: Any]).flatMap(Read.catCase) : nil' in live
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    for name in ("_list_cases", "_set_case_status", "_post_case_message"):
+        assert re.search(rf'\("(GET|PUT|POST)", r?f?"\^/api/v1/cases[^"]*", {name}, "user"\)', handler), name
+    assert '"/status$"' not in handler and "/status$" in handler and "/messages$" in handler
+    assert 'details={"case": case_view(' in handler
+    for field in ("reporter", "falseReports", "messages"):
+        assert f'"{field}"' in python_function(handler, "case_view"), field
+    view = python_function(handler, "_message_view")
+    models = sources()["Models.swift"]
+    read = models.split("static func caseMessage(")[1].split("\n    }\n")[0]
+    for key in ("messageId", "from", "name", "text", "at", "mine"):
+        assert f'"{key}"' in view, key
+        assert f'json["{key}"]' in read, key
+    assert '((json["cases"] as? [String: Any])?["responder"] as? Bool) ?? false' in models
+    assert 'text(json["cursor"])' in models
+
+
+def test_the_responders_side_shows_only_for_a_responder():
+    code = sources()
+    profile = code["ProfileView.swift"]
+    assert "if me.casesResponder {\n                        NavigationLink {\n                            ResponderCasesView(world: world, session: session)" in profile
+    assert profile.index('"row.my-cases"') < profile.index('"row.responder-cases"')
+    assert [name for name, text in code.items() if "ResponderCasesView(" in text and name != "CasesResponders.swift"] == ["ProfileView.swift"]
+    # A responder's page only from the responders' lists.
+    assert [name for name, text in code.items() if "asResponder: true" in text] == ["CasesResponders.swift"]
+    assert "casesResponder: responder" in code["Backend.swift"]
+    assert '"-responder"' in code["BGUCatsApp.swift"] and '"-noOpenCases"' in code["BGUCatsApp.swift"]
+    # The number to call is the reporter's: never on a responder's page.
+    assert 'if shown.status == "sent" && !asResponder {' in code["Cases.swift"]
+
+
+def test_a_case_moves_only_when_a_responder_says_so():
+    cases = sources()["Cases.swift"]
+    view = cases.split("struct CaseView: View {")[1].split("\nprivate struct CloseCaseSheet")[0]
+    # Opening the page reads it; only a tap moves it.
+    task = view.split(".task {")[1].split("\n        }\n")[0]
+    assert "moveCase" not in task and "await load()" in task
+    assert [name for name, text in sources().items() if "backend.moveCase(" in text] == ["Cases.swift"]
+    move = view.split("private func move(")[1].split("\n    }\n")[0]
+    assert move.index("termsFirst(") < move.index("backend.moveCase(")
+    # Someone else's move: the case as the answer carries it, and said.
+    assert 'refusal.code == "changed" || refusal.code == "closed"' in move
+    assert "phase = .loaded(current)" in move and "notice = CasesWords.someoneElse" in move
+    # A false report is asked about once more before it is sent.
+    sheet = cases.split("private struct CloseCaseSheet")[1].split("\n}\n")[0]
+    assert 'if outcome == "false_report" {\n                                falseAsked = true' in sheet
+    assert '.alert(CasesWords.falseAsk, isPresented: $falseAsked)' in sheet
+
+
+def test_a_message_has_one_id_until_the_server_has_it():
+    cases = sources()["Cases.swift"]
+    view = cases.split("struct CaseView: View {")[1].split("\nprivate struct CloseCaseSheet")[0]
+    assert "@State private var messageId = Ulid.make()" in view
+    send = view.split("private func sendMessage() async {")[1].split("\n    }\n")[0]
+    assert send.index("termsFirst(") < send.index("backend.sendCaseMessage(") < send.index("messageId = Ulid.make()")
+    # A failure leaves the words in the field: only a success empties it.
+    assert send.count('draft = ""') == 1 and send.index('draft = ""') < send.index("} catch {")
+    assert 'case "closed":\n                messagesClosed = true' in send
+    words = cases.split("enum CasesWords {")[1]
+    assert 'static let messagesLimit = "That is enough messages on this case for today."' in words
+    assert 'case "rate_limited": messagesLimit' in words.split("static func messageRefused(")[1]
+    # The field only while the case is open, up to the server's length.
+    assert "} else if shown.isOpen {" in view and "CatCase.messageLimit" in view
+
+
+def test_the_trail_marks_the_responders_side_and_never_what_was_written():
+    code = sources()
+    marks = re.findall(r"trail\.mark\((.*)\)", code["Cases.swift"] + code["CasesResponders.swift"])
+    for line in ('"cases: list"', '"cases: closed list"', '"case: moved"', '"case: message sent"'):
+        assert line in marks, line
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            for word in ("text", "draft", "words", "name", "outcome", "status)", "caseId", "reporter", "message.", "sent."):
+                assert word not in taken, mark
+    live = code["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'marked("case status")' in live and 'marked("case message")' in live
+    assert 'trail.mark("api: \\(name) \\(answer.status) in \\(Int(Date().timeIntervalSince(began) * 1000)) ms")' in live
+    assert 'trail.mark("api: \\(name) refused (\\(refusal.code ?? "\\(refusal.status)"))")' in live
+
+
+def test_the_walk_keeps_the_responders_pictures_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    for look in ("light", "dark"):
+        assert f'func testResponders{"In" + look.title()}() {{\n        responders(look: "{look}")' in tests, look
+    whole = tests.split("private func responders(look: String) {")[1].split("\n    /// Profile, then Cases to look at")[0]
+    for name in (
+        "cases-open", "cases-none", "cases-closed", "case-responder",
+        "case-going", "case-close-ask", "case-closed-responder",
+        "case-messages", "case-messages-closed",
+    ):
+        assert f'keep(app, "{name}-\\(look)")' in whole, name
+    # Sent to going to closed, found under Closed and on the reporter's page.
+    for line in ('"case status CA4 going"', '"case status CA4 closed vet"', '"closed cases 2"', '"case message CA3 from reporter"'):
+        assert line in whole, line
+    assert "openMyCases(app)" in whole and '"Someone else updated this case."' in whole
+    assert '["-uiTesting", "-look", look, "-responder", "-noOpenCases"]' in whole
+    # A member who is not a responder finds no row.
+    cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
+    assert cases.count('XCTAssertFalse(find(app, "row.responder-cases").exists') == 2
+    # The stand-in: a responder's account, cases in each status from other
+    # people, and a case with messages.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    others = stand_in.split("private var othersCases")[1].split("\n    }\n")[0]
+    for status in ("sent", "seen", "closed"):
+        assert f'status: "{status}"' in others, status
+    assert 'case "CA3":' in stand_in.split("private func madeUpMessages(")[1].split("\n    }\n")[0]
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "Cases to look at" not in missing
