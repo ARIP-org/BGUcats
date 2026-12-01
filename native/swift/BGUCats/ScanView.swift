@@ -54,13 +54,17 @@ struct ScanView: View {
                 case .new:
                     NewCatPage(world: world, session: session, outbox: outbox)
                 default:
-                    WhichCatPage(world: world, outbox: outbox)
+                    WhichCatPage(world: world, outbox: outbox, recognizer: world.recognizer, admin: admin)
                 }
             }
         }
         // The place is asked for while this screen is open: a camera photo
-        // carries the latest fix, and nothing waits for one.
-        .onAppear { world.places.start() }
+        // carries the latest fix, and nothing waits for one. The model
+        // starts in the background, so it is ready by "Which cat?".
+        .onAppear {
+            world.places.start()
+            world.recognizer.prepare(admin: admin)
+        }
         .onDisappear { world.places.stop() }
         .fullScreenCover(isPresented: $camera) {
             CameraView(took: { image in took(image) }, close: { camera = false })
@@ -92,6 +96,12 @@ struct ScanView: View {
             flow.step = step
             outbox.keepFlow(flow)
         })
+    }
+
+    /// An admin's phone also makes the vectors no phone has made yet, and
+    /// sees how close each guess is.
+    private var admin: Bool {
+        session.me?.role == "admin"
     }
 
     private var noteShown: Binding<Bool> {
@@ -264,6 +274,8 @@ struct ScanView: View {
                 try await world.outbox.send(photos, lateFix: world.places.fix)
                 chosen = []
                 world.trail.mark("scan: sent \(photos.count) photos")
+                // The model looks at them while they upload.
+                world.recognizer.look(photos.map { (id: $0.id, jpeg: $0.jpeg) })
             } catch {
                 world.trail.mark("scan: not kept (\(Auth.kind(error)))")
                 note = "The photos could not be kept on this phone, so nothing was sent. Is its storage full?"
