@@ -225,12 +225,11 @@ day per person (CA8); and `RATE#{userId}#messages#{caseId}#{day}`: thirty
 messages a day per person per case (#200), deleted with the account by
 the events Lambda, which finds the cases through `CASEMSGBY#`.
 
-**Not yet in AWS:** the desk's role reaches only the partitions listed in
-`infra/main/admin_api.tf` (`tests/admin/test_admin_role.py`), and
-`SETTINGS#*` is not one of them, so until the owner adds it the desk's
-`GET` and `PUT /api/cases/settings` are refused by DynamoDB there. The
-code needs `GetItem` and `UpdateItem` on it, both already in that
-statement.
+The desk's role reaches only the partitions listed in
+`infra/main/admin_api.tf` (`tests/admin/test_admin_role.py`); `SETTINGS#*`
+is one of them since #199, with `GetItem` and `UpdateItem` only, so the
+desk's `GET` and `PUT /api/cases/settings` work once that change is
+deployed.
 
 ### Limits
 

@@ -1510,7 +1510,9 @@ with its milestones: **cases** for a cat that is hurt or sick
   in production, given to the member API in `FLAGS` and to the phone in
   `GET /api/v1/me`. Nothing reads it yet. The desk's Lambda gets the
   same `FLAGS` since #192 (`infra/main/admin_api.tf`), so the People
-  screen's cases switches (#187) show where the flag is on.
+  screen's cases switches (#187) show where the flag is on. Since #199
+  the desk's role reaches `SETTINGS#*` too, so the number to call
+  (`SETTINGS#cases`, #193) can be set from the desk once it is deployed.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.
