@@ -2725,7 +2725,14 @@ final class ScreensUITests: XCTestCase {
         }
         let button = tabButton(app, name)
         XCTAssertTrue(button.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        let wasOpen = button.isSelected
         button.tap()
+        // The open tab, tapped, goes back to its first page; but a small bar
+        // only grows at the first tap, so the tab is tapped once more (the
+        // walk found no App info row under My cases, 2026-12-01).
+        if wasOpen {
+            button.tap()
+        }
     }
 
     /// A tab's button. The bar shrinks to the open tab once a page is
