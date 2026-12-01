@@ -23,7 +23,7 @@ pytest-cov==7.1.0
 moto[s3,dynamodb,server]==5.2.6
 # Drives a headless Chromium through the app's screens (tests/web). The
 # browser itself is not a pip package: `playwright install chromium`.
-playwright==1.65.0
+playwright==1.65.2
 ruff==0.17.6
 boto3-stubs[s3,dynamodb]
 pre-commit==4.7.0
