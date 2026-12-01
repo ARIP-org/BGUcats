@@ -542,7 +542,7 @@ struct ScanView: View {
     // ------------------------------------------------------------ which cat
 
     /// The last photo, still, behind "Which cat is it?". Before anything is
-    /// said, the way back is "Retake": the camera, every photo kept (the
+    /// said, the way back is "Retake" (top trailing, §13): the camera, every photo kept (the
     /// question about leaving is asked there, where no sheet is up). Once
     /// the photos are sent (back from the cat met), the way out sends
     /// them as "Not sure".
@@ -561,13 +561,14 @@ struct ScanView: View {
         }
         .overlay(alignment: .top) {
             HStack {
+                Spacer()
                 if outbox.flow == nil {
                     Button {
                         world.trail.mark("scan: retake")
                         selected = nil
                         stage = .camera
                     } label: {
-                        Label("Retake", systemImage: "chevron.left")
+                        Label("Retake", systemImage: "arrow.counterclockwise")
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 8)
@@ -580,7 +581,6 @@ struct ScanView: View {
                         Task { await sendUnsure() }
                     }
                 }
-                Spacer()
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
