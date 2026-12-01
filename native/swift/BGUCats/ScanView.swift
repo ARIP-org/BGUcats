@@ -28,6 +28,9 @@ struct ScanView: View {
     @State private var drawn = 0
     /// The case form, opened from the encounter's line; nil when shut.
     @State private var caseDraft: CaseDraft?
+    /// Scan is a full-screen task over the tabs: closing it goes back to
+    /// the tab that was open.
+    @Environment(\.dismiss) private var dismiss
     /// "A cat needs help" was tapped: the photos being taken are a case's.
     @State private var alone = false
 
@@ -49,6 +52,15 @@ struct ScanView: View {
                 }
             }
             .navigationTitle("Scan a cat")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Close", systemImage: "xmark") {
+                        world.trail.mark("scan: closed")
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("scan.close")
+                }
+            }
             .alert("That did not work", isPresented: noteShown) {
                 Button("OK", role: .cancel) {}
             } message: {
