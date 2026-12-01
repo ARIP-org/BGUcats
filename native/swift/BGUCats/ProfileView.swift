@@ -130,6 +130,16 @@ struct ProfileView: View {
                         }
                         .accessibilityIdentifier("row.my-cases")
                     }
+                    // Only for responders (`GET /me`'s `cases.responder`), after
+                    // My cases: the open cases, most urgent first (H3).
+                    if me.casesResponder {
+                        NavigationLink {
+                            ResponderCasesView(world: world, session: session)
+                        } label: {
+                            Label(CasesWords.toLookAt, systemImage: "stethoscope")
+                        }
+                        .accessibilityIdentifier("row.responder-cases")
+                    }
                 }
 
                 Section {
