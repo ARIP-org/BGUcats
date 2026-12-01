@@ -6,6 +6,7 @@ import SwiftUI
 /// and searched on the phone, as the API's own note says. A cover opens
 /// the cat's page on the tab's own stack, and coming back finds the
 /// gallery as it was left: the search, the sort, the place in the list.
+/// The map button in the toolbar opens the map on the whole campus.
 struct CatsView: View {
     let world: World
     let session: Session
@@ -13,6 +14,7 @@ struct CatsView: View {
     @State private var search = ""
     /// Nil until chosen: the first of `sorts`, as the web app opens.
     @State private var sort: CatSort?
+    @State private var showsMap = false
 
     init(world: World, session: Session) {
         self.world = world
@@ -27,8 +29,17 @@ struct CatsView: View {
                 .navigationDestination(for: CatRoute.self) { route in
                     CatView(world: world, session: session, catId: route.id)
                 }
+                .navigationDestination(isPresented: $showsMap) {
+                    MapView(world: world, session: session, regionId: nil)
+                }
                 .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search cats")
                 .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(MapWords.campusMap, systemImage: "map") {
+                            showsMap = true
+                        }
+                        .accessibilityIdentifier("cats.map")
+                    }
                     ToolbarItem(placement: .topBarTrailing) {
                         sortMenu
                     }

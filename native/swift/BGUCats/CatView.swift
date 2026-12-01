@@ -7,10 +7,16 @@ import SwiftUI
 /// "I fed this cat" (`FeedingView.swift`, with the `feeding` flag on), the
 /// name poll (`NamePoll.swift`), and below them the cat's posts (`GET /cats/{catId}/posts`) on the feed's own card, like and menu
 /// and all, and an author opens their page. What the server leaves out is left out here.
+/// "Show on map" in the toolbar opens the map on the cat's own place
+/// (`MapView.swift`), or on the whole campus for a cat with none.
 struct CatView: View {
     let world: World
     let session: Session
     let catId: String
+    /// False on a page opened from the map, which is in the stack already.
+    let showsMap: Bool
+    /// The map, open on this place (nil: the whole campus).
+    @State private var map: MapRoute?
     /// The person whose page is open, from a post's author.
     @State private var author: Person?
     /// The cat the feeding sheet is up for.
@@ -27,10 +33,11 @@ struct CatView: View {
         case failed(String)
     }
 
-    init(world: World, session: Session, catId: String) {
+    init(world: World, session: Session, catId: String, showsMap: Bool = true) {
         self.world = world
         self.session = session
         self.catId = catId
+        self.showsMap = showsMap
         _posts = StateObject(wrappedValue: FeedModel(world: world, session: session, source: .cat(catId)))
         _poll = StateObject(wrappedValue: PollModel(world: world, session: session, catId: catId))
     }
@@ -42,6 +49,19 @@ struct CatView: View {
             .postActions(posts, world: world)
             .navigationDestination(item: $author) { person in
                 PersonView(world: world, session: session, person: person)
+            }
+            .navigationDestination(item: $map) { route in
+                MapView(world: world, session: session, regionId: route.regionId)
+            }
+            .toolbar {
+                if showsMap, case .loaded(let detail) = phase {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button(MapWords.showOnMap, systemImage: "map") {
+                            map = MapRoute(regionId: detail.cat.regionId)
+                        }
+                        .accessibilityIdentifier("cat.map")
+                    }
+                }
             }
             .sheet(item: $feeding) { cat in
                 FeedingSheet(world: world, session: session, cat: cat, name: title) { at in
@@ -180,6 +200,11 @@ struct CatView: View {
             phase = .failed(why)
         }
     }
+}
+
+/// Where a cat's page opens the map: its place, or nil for the campus.
+struct MapRoute: Hashable {
+    let regionId: String?
 }
 
 /// The photos, square, one at a time; more than one are swiped, with the

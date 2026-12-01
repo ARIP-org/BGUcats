@@ -1397,6 +1397,25 @@ What landed before the list below is in the roadmap.
   after Scan a cat's (one under `-noProposals`), not a fourteenth
   test. Pictured in a simulator only (`my-proposals`,
   `my-proposals-none`, `cat-from-proposal`): not tried on a phone yet.
+- **The map, Apple's** (#188, built 2026-11-30; E5 on the Swift app,
+  the owner's answer in #181): `MapView.swift` draws, with MapKit, each
+  place of the app's copy of `web/regions.json` as a circle at its
+  `lat`/`lon` and `radiusM`, its name, and up to three of its cats'
+  covers; `CampusMap.swift` holds what it shows (the places, the cats
+  of each by `regionId` from `GET /cats`, which is chosen) with no
+  MapKit in it, so the map of the app's own design replaces the drawing
+  alone. A tap on a place, on the map or in the sheet below it, opens
+  the habitat's sheet: its name, "{count} cat(s) live(s) here" or "No
+  named cats here yet. Spotted one? Scan it.", and each cat with its
+  photo, name and grade, which opens its page. "Show on map" in a cat's
+  page's toolbar opens it on the cat's place, and a map button in the
+  Cats tab on the whole campus. It never shows where the phone is: no
+  permission, nothing in the privacy manifest or `Info.plist`, held by
+  a Linux test. One quiet line says the places are stand-ins while the
+  file says `placeholder`. A launch after the feeding's, not a
+  fourteenth test. Pictured in a simulator only (`map`, `map-habitat`,
+  `map-empty-habitat`, and `cat` with "Show on map"): not tried on a
+  phone yet.
 
 ---
 

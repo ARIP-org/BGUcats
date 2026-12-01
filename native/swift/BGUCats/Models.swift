@@ -181,7 +181,7 @@ struct Cat: Equatable, Identifiable {
     var coverMedium: URL? = nil
     /// Where the shown name came from: `poll`, `admin` or `none`.
     var nameSource: String? = nil
-    /// A campus place's id (`Campus.places`).
+    /// A campus place's id (`Campus.places`): where the map puts it.
     var regionId: String? = nil
     /// A coat's id (`Campus.coats`).
     var coat: String? = nil
@@ -348,14 +348,31 @@ enum Campus {
     ]
 
     /// "Where does it hang out?": the places, then "Somewhere else".
-    static let places = [
-        Choice(id: "engineering", name: "Building 96 · Engineering"),
-        Choice(id: "library", name: "Aranne Library"),
-        Choice(id: "union", name: "Student Union"),
-        Choice(id: "dorms", name: "Dorms"),
-        Choice(id: "lawn", name: "Sports lawn"),
-    ]
+    static let places = regions.map { Choice(id: $0.id, name: $0.name) }
     static let elsewhere = Choice(id: "elsewhere", name: "Somewhere else")
+
+    /// A campus place where it is (`regions` in web/regions.json): its
+    /// middle and how far it reaches, which the map draws as a circle.
+    struct Region: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let lat: Double
+        let lon: Double
+        let radiusM: Double
+    }
+
+    /// The places, in the file's order, with its English names.
+    static let regions = [
+        Region(id: "engineering", name: "Building 96 · Engineering", lat: 31.2635, lon: 34.8005, radiusM: 120),
+        Region(id: "library", name: "Aranne Library", lat: 31.2620, lon: 34.8030, radiusM: 100),
+        Region(id: "union", name: "Student Union", lat: 31.2610, lon: 34.8015, radiusM: 100),
+        Region(id: "dorms", name: "Dorms", lat: 31.2655, lon: 34.8040, radiusM: 200),
+        Region(id: "lawn", name: "Sports lawn", lat: 31.2600, lon: 34.8050, radiusM: 150),
+    ]
+
+    /// The file's `placeholder`: the places are stand-ins until the
+    /// owner's real ones (O12), and the map says so.
+    static let placeholder = true
 
     /// A feeding spot (`feedingSpots` in web/regions.json): the campus's
     /// set places to leave food or water, each in one of the places.
