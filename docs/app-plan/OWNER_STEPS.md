@@ -40,7 +40,7 @@ set its row here to done with the date.
 | O18 | Approve, merge, tag, flip flags | always | GitHub | |
 | O19 | The daily desk after launch | L2 onward | the labeling desk | |
 | O20 | Photos for the re-rank experiment | R0 | a codespace | |
-| O21 | Cases: the first responders and the number to call | H5, the drill (not the code) | in person; then the desk | |
+| O21 | Cases: the number to call, and a few volunteers for the drill | H5, the drill (not the code) | in person; then the desk | no responders to name since 2026-12-01 |
 
 ---
 
@@ -392,23 +392,23 @@ entering the history; the one command that runs the experiment and
 roughly what it will cost; where the result lands and which numbers to
 bring back; deleting the photos from the codespace afterwards.
 
-## O21. Cases: the first responders and the number to call
+## O21. Cases: the number to call, and a few volunteers for the drill
 
 Cases (`09-cases.md`) promise that a person looks. Before the drill on
 staging (H5), and long before any real case:
 
-- **The first responders.** A few people who already care for the
-  campus cats, who agree to look at cases and to be woken by a push
-  for one. Once H1 is built an admin marks each of them in the app's
-  people list. **Their names never go into the repository,** an issue
-  or a pull request: it is public.
+- **A few volunteers for the drill.** Since 2026-12-01 nobody is named
+  or marked: anyone who turns on case alerts is told (CA13). For the
+  drill, ask a few people who already care for the campus cats to turn
+  them on in the app. **Their names never go into the repository,** an
+  issue or a pull request: it is public.
 - **The number to call** when a cat needs help faster than volunteers
   can give it: a vet, a rescue line, the city. It is set as a setting
   of the account from the desk (H1 builds the place for it), never in
   the code, since it may be a person's phone. Without it the form does
   not open.
 
-**The brief must cover** (when H1 is built): where in the desk the
-responders are marked and the number is set; how to see that a test
-case reached every responder's phone; what to say to a responder about
-what they are agreeing to (CA4's two hours, CA10's numbers).
+**The brief must cover** (when H6 is built): where in the desk the
+number is set; how to see that a test case reached every volunteer's
+phone; what to tell a volunteer they are agreeing to (one push per case,
+CA4's two hours, CA10's numbers).
