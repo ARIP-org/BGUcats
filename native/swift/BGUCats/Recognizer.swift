@@ -34,6 +34,11 @@ final class Recognizer: ObservableObject {
     static let refresh: TimeInterval = 5 * 60
     /// A model that could not be had is tried again after this long.
     static let retry: TimeInterval = 60
+    /// How long a guess waits for an admin's phone still learning the
+    /// labeled photos: long enough for a campus of today's size (47 photos
+    /// in 16 s on the owner's phone, 2026-12-01), not so long that a
+    /// campus of hundreds holds the guess for minutes.
+    static let learningWait: TimeInterval = 20
     /// An admin's phone shares this many vectors a call (`VECTOR_WRITE_BATCH`).
     static let batch = 25
 
@@ -131,6 +136,17 @@ final class Recognizer: ObservableObject {
         guard let engine = await ready() else { return nil }
         if templates.isEmpty, let learning {
             await learning.value
+        }
+        // An admin's phone may still be learning the labeled photos (the
+        // first Scan of a new model): the guess waits a little for them,
+        // so it is not made against half the campus. The list is on
+        // screen meanwhile.
+        let waiting = Date()
+        while learning != nil, Date().timeIntervalSince(waiting) < Recognizer.learningWait {
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        if learning != nil {
+            trail.mark("model: guessing before it has learned every labeled photo, from \(templates.count)")
         }
         guard !templates.isEmpty else { return nil }
         let began = Date()
