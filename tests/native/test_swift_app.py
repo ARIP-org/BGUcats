@@ -789,7 +789,7 @@ def test_the_queue_is_kept_where_the_app_keeps_its_own_and_a_test_keeps_nothing_
     live = app.split("static func current")[1].split("static func standIn")[0]
     assert "Outbox(folder: Outbox.home" in live and "DevicePlaces()" in live
     stand_in = app.split("static func standIn")[1]
-    assert "temporaryDirectory" in stand_in and "StandInPlaces()" in stand_in and "Outbox.home" not in stand_in
+    assert "temporaryDirectory" in stand_in and "StandInPlaces(" in stand_in and "Outbox.home" not in stand_in
     assert ".applicationSupportDirectory" in code["Outbox.swift"]
     # The queue goes on at the start, signed in, with no tap.
     assert "world.outbox.open()" in code["RootView.swift"]
@@ -3592,8 +3592,10 @@ def test_the_responders_side_shows_only_for_a_responder():
     assert [name for name, text in code.items() if "asResponder: true" in text] == ["CasesResponders.swift"]
     assert "casesResponder: responder" in code["Backend.swift"]
     assert '"-responder"' in code["BGUCatsApp.swift"] and '"-noOpenCases"' in code["BGUCatsApp.swift"]
-    # The number to call is the reporter's: never on a responder's page.
-    assert 'if shown.status == "sent" && !asResponder {' in code["Cases.swift"]
+    # The number to call is the reporter's: never on a responder's page,
+    # quietly while nobody has looked yet, plainly once that is overdue.
+    assert 'if shown.status == "sent" && !asResponder && !shown.overdue {' in code["Cases.swift"]
+    assert "if !asResponder && shown.overdue {\n            OverdueSection(" in code["Cases.swift"]
 
 
 def test_a_case_moves_only_when_a_responder_says_so():
@@ -3689,6 +3691,158 @@ def test_the_walk_keeps_the_responders_pictures_in_both_looks():
     assert 'case "CA3":' in stand_in.split("private func madeUpMessages(")[1].split("\n    }\n")[0]
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "Cases to look at" not in missing
+
+
+# ---------------------------- cases: where, nobody yet, on its own (#221)
+
+
+def test_a_case_carries_the_phones_exact_place_as_the_server_takes_it():
+    code = sources()
+    places = code["Places.swift"]
+    # Exact: a struct of its own, never `Fix`, which rounds for photos.
+    exact = places.split("struct ExactPlace")[1].split("\n}\n")[0]
+    assert "rounded" not in exact and "accuracyM" in exact
+    assert "var exact: ExactPlace? { get }" in places
+    device = places.split("final class DevicePlaces")[1].split("final class StandInPlaces")[0]
+    accuracy_max = server_number("PLACE_ACCURACY_MAX_M")
+    assert f"horizontalAccuracy <= {accuracy_max}" in device and "horizontalAccuracy > 0" in device
+    # The body: `place` with `lat`, `lon`, `accuracyM`, only when there is
+    # one (matched loosely: the server's names, not its lines).
+    server = (REPO / "src" / "common" / "cases.py").read_text()
+    assert "def clean_place(" in server and '"accuracyM"' in server
+    body = code["Backend.swift"].split("struct CaseBody")[1].split("\n}\n")[0]
+    assert "var place: ExactPlace? = nil" in body
+    assert 'body["place"] = ["lat": place.lat, "lon": place.lon, "accuracyM": place.accuracyM]' in body
+    # The form reads it at "Send", and says before it whether it goes.
+    form = code["Cases.swift"].split("struct CaseForm")[1].split("private struct CallButton")[0]
+    send = form.split("private func send()")[1].split("\n    }\n")[0]
+    assert "let place = world.places.exact" in send and "place: place" in send
+    assert 'world.trail.mark(place == nil ? "case: no place" : "case: place sent")' in send
+    for words in ("CasesWords.placeSent", "CasesWords.noPlace"):
+        assert words in form, words
+    # Never in the trail: no mark of the cases' files holds a place.
+    for name in ("Cases.swift", "CasesResponders.swift", "ScanView.swift", "Places.swift"):
+        for mark in re.findall(r"trail\.mark\((.*)\)", code[name]):
+            for taken in re.findall(r"\\\((.*?)\)", mark):
+                # Whether there is one may be said; never what it is.
+                taken = re.sub(r'"[^"]*"', "", taken.replace("place == nil", ""))
+                for word in ("lat", "lon", "accuracy", "place", "exact", "fix"):
+                    assert word not in taken.lower(), (name, mark)
+
+
+def test_the_reporter_never_reads_a_cases_place():
+    code = sources()
+    cases = code["Cases.swift"]
+    # The page reads `place` only in the responder's branch.
+    page = cases.split("struct CaseView")[1].split("private struct CloseCaseSheet")[0]
+    assert page.count(".place") == 1
+    assert "if asResponder {\n            reporter(shown)\n            // Where the cat is: the responder's page alone (CA3).\n            CasePlaceSection(world: world, place: shown.place" in page
+    # My cases and the form never read a case's place.
+    mine = cases.split("struct MyCasesView")[1].split("enum CasesWords")[0]
+    assert "place" not in mine.lower()
+    draft = cases.split("struct CaseDraft")[1].split("struct CaseSheet")[0]
+    assert "place" not in draft.lower()
+    form = cases.split("struct CaseForm")[1].split("private struct CallButton")[0]
+    assert re.search(r"\.place\b(?!-)", form.replace("world.places", "")) is None
+    # The stand-in, as `case_view`: never a place in the reporter's view;
+    # a closed case's rounded with no accuracy.
+    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
+    view = stand_in.split("private func view(")[1].split("\n    }\n")[0]
+    reporter = view.split("guard responder && !asReporter else {")[1].split("return made")[0]
+    assert 'made["place"] = nil' in reporter
+    assert '== "closed"' in view and "* 1000).rounded() / 1000" in view
+    # It has a case with a place, one without, and a closed one with one.
+    others = stand_in.split("private var othersCases")[1].split("\n    }\n")[0]
+    assert others.count("place: [") == 2
+    assert others.split('"CB2"')[1].split("madeUpCase(")[0].count("place:") == 0
+
+
+def test_a_responder_sees_where_the_cat_is_and_can_open_maps():
+    code = sources()
+    section = code["CasesResponders.swift"].split("struct CasePlaceSection")[1]
+    for words in ("placeTitle", "placeApproximate", "noPlaceSent", "openInMaps"):
+        assert f"CasesWords.{words}" in section, words
+    assert "closed || place.accuracyM == nil" in section
+    assert 'world.trail.mark("case: opened in Maps")' in section
+    assert 'URLComponents(string: "https://maps.apple.com/")' in section
+    # The map is drawn where MapKit is, and asks nothing of the phone.
+    case_map = code["MapView.swift"].split("struct CaseMap")[1]
+    assert "MapCircle(center: point, radius: accuracyM)" in case_map and "Marker(" in case_map
+    for asking in ("UserAnnotation", "MapUserLocationButton", "world.places"):
+        assert asking not in case_map
+    read = code["Models.swift"].split("static func casePlace(")[1].split("\n    }\n")[0]
+    assert "(-90...90).contains(lat)" in read and "(-180...180).contains(lon)" in read
+
+
+def test_nobody_having_looked_is_said_plainly_from_the_servers_waiting():
+    code = sources()
+    server = (REPO / "src" / "common" / "cases.py").read_text()
+    assert "def waiting(" in server and '"overdue"' in server and "WAIT_FOR_A_PERSON" in server
+    models = code["Models.swift"]
+    assert 'json["waiting"]' in models and 'waiting["overdue"]' in models
+    assert "waiting?.overdue == true" in models
+    cases = code["Cases.swift"]
+    overdue = cases.split("struct OverdueSection")[1].split("\n}\n")[0]
+    assert "CasesWords.overdue" in overdue and "CallButton(" in overdue
+    words = cases.split("enum CasesWords {")[1]
+    assert 'static let overdue = "No one has looked at this case yet."' in words
+    assert 'static let waitingLong = "Waiting over two hours"' in words
+    # My cases says it above its list; the responders' rows mark it and
+    # keep the server's order.
+    mine = cases.split("struct MyCasesView")[1].split("enum CasesWords")[0]
+    assert mine.index("OverdueSection(") < mine.index("ForEach(cases)")
+    row = code["CasesResponders.swift"].split("struct CaseRow")[1].split("\n}\n")[0]
+    assert "if shown.overdue {" in row and "CasesWords.waitingLong" in row
+    listed = code["CasesResponders.swift"].split("struct ResponderCasesView")[1].split("struct ClosedCasesView")[0]
+    assert "sorted" not in listed
+    # Never a promise of help.
+    assert "help is coming" not in words.lower()
+
+
+def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
+    code = sources()
+    scan = code["ScanView.swift"]
+    start = scan.split("private var caseStart: some View {")[1].split("\n    }\n")[0]
+    assert "if session.me?.casesMember == true {" in start
+    assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in start
+    # Through the same queue, then straight to the form.
+    send = scan.split("private func send() {")[1].split("\n    }\n")[0]
+    assert "world.outbox.send(photos, lateFix: world.places.fix, alone: forCase)" in send
+    assert "caseDraft = CaseDraft(flow: flow)" in send
+    # Never "Which cat?" for its photos.
+    assert "if let flow = outbox.flow, !flow.ended, !flow.isAlone {" in scan
+    flow = code["ScanFlow.swift"]
+    assert "var alone: Bool?" in flow
+    assert "!isAlone || (step == .sent && catId == nil && !unsure && proposal == nil && postId == nil)" in flow
+    outbox = code["Outbox.swift"]
+    assert "func send(_ photos: [Chosen], lateFix: Fix?, alone: Bool = false)" in outbox
+    assert "startFlow(encounterId: encounter.id, photos: photos, alone: alone)" in outbox
+
+
+def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    # Launches of the cases' and the responders' tests: the step holds
+    # eighteen tests, and a pair of its own would be the nineteenth.
+    cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
+    assert "\n        caseAlone(look: look)\n    }" in cases.split("private func caseSent(")[0]
+    alone = cases.split("private func caseAlone(look: String) {")[1]
+    for name in ("scan-with-case-entry", "case-form-alone", "case-overdue"):
+        assert f'keep(app, "{name}-\\(look)")' in alone, name
+    assert '"case 1 kinds limping urgency today stay back cat none photos 1 no-note"' in alone
+    assert '$0.hasPrefix("pick") || $0.hasPrefix("proposal") || $0.hasPrefix("post")' in alone
+    assert 'expect(app, "case.place-line", "Your exact location is sent' in cases
+    assert 'keep(app, "case-form-\\(look)")' in cases
+    assert 'XCTAssertFalse(find(app, "scan.case-start").exists' in cases
+    responders = tests.split("private func responders(look: String) {")[1].split("\n    /// Profile, then Cases to look at")[0]
+    assert "\n        casePlaces(look: look)\n    }" in responders.split("private func responderMoves(")[0]
+    for name in ("case-responder-no-place", "cases-open"):
+        assert f'keep(app, "{name}-\\(look)")' in responders, name
+    places = tests.split("private func casePlaces(look: String) {")[1].split("\n    }\n")[0]
+    assert '["-uiTesting", "-look", look, "-responder"]' in places
+    for name in ("case-responder-place", "case-closed-place"):
+        assert f'keep(app, "{name}-\\(look)")' in places, name
+    assert 'expect(app, "case.place.accuracy", "Within about 9 m")' in places
+    assert '"Waiting over two hours"' in responders
 
 
 # ------------------------------------------------------------ recognition

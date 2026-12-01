@@ -75,10 +75,15 @@ struct ScanFlow: Codable, Equatable {
     /// The model's guess, as "Which cat?" showed it. Absent with no model,
     /// and from a flow kept before the app had one.
     var guess: Guess?
+    /// "A cat needs help" (#221): the photos are a case's alone. The flow
+    /// goes to the case form, never to "Which cat?": no pick, no proposal,
+    /// no post. Absent from a flow kept before this existed.
+    var alone: Bool?
 
-    init(encounterId: String, photos: [Shot]) {
+    init(encounterId: String, photos: [Shot], alone: Bool = false) {
         self.encounterId = encounterId
         self.photos = photos
+        self.alone = alone ? true : nil
         step = .sent
         unsure = false
         text = ""
@@ -113,6 +118,11 @@ struct ScanFlow: Codable, Equatable {
         return kept
     }
 
+    /// Photos taken for a case alone ("A cat needs help").
+    var isAlone: Bool {
+        alone == true
+    }
+
     /// "Post" or "Just add" was tapped: what follows is in the queue, and
     /// nothing in the flow changes any more.
     var ended: Bool {
@@ -137,7 +147,9 @@ struct ScanFlow: Codable, Equatable {
             !(unsure && catId != nil),
             proposal == nil || (catId == nil && !unsure && proposal?.whole == true),
             proposalId.map(ScanFlow.isUlid) ?? true,
-            guess?.whole ?? true
+            guess?.whole ?? true,
+            // A case's photos alone never leave the first step.
+            !isAlone || (step == .sent && catId == nil && !unsure && proposal == nil && postId == nil)
         else { return false }
         if let catId, catId.isEmpty {
             return false

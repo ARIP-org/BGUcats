@@ -1477,6 +1477,34 @@ What landed before the list below is in the roadmap.
   `cases-none`, `cases-closed`, `case-responder`, `case-going`,
   `case-close-ask`, `case-closed-responder`, `case-messages`,
   `case-messages-closed`): not tried on a phone yet.
+- **Cases: where the cat is, "nobody has looked yet", and a case on its
+  own** (#221, built 2026-12-01; H2 and H3 of `09-cases.md` on the
+  Swift app, against #208's `place` and #214's `waiting`). All three
+  only for the circle and the responders. **Where the cat is:** the
+  case form says "Your exact location is sent with this case, …" (or
+  "No location: describe where the cat is in the note." with no
+  position after ten seconds), and "Send" carries `place` `{lat, lon,
+  accuracyM}` as exact as the phone gives it (`Places.exact`, never
+  the photos' rounded `Fix`), or none. The reporter never sees it back.
+  A responder's page shows it on a small map of the system's (a pin,
+  the accuracy as a circle) with "Open in Maps" (Apple's maps address);
+  a closed case's rounded place "Approximate: …"; none, "No location
+  was sent." **Nobody has looked yet:** a case `waiting.overdue` says
+  "No one has looked at this case yet." with the number to call above
+  everything on its page and at the top of My cases; the responders'
+  list marks it "Waiting over two hours", in the server's order. **A
+  case on its own:** "A cat needs help" on Scan a cat's first page
+  opens the same camera; its photos go through the same queue as an
+  encounter (`ScanFlow.alone`) and then straight to the case form: no
+  pick, no proposal, no post. The trail says "case: place sent", "case:
+  no place", "case: opened in Maps", "case: started on its own", never
+  where. No change to the API; the privacy manifest already declares a
+  case's precise place. Launches of the cases' and the responders'
+  tests, not a pair of their own (a nineteenth test would not fit the
+  step). Pictured in a simulator only (`case-form`, `case-form-alone`,
+  `scan-with-case-entry`, `case-overdue`, `cases-open`,
+  `case-responder-place`, `case-responder-no-place`,
+  `case-closed-place`): not tried on a phone yet.
 
 ---
 

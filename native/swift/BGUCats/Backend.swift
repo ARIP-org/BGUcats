@@ -358,6 +358,9 @@ struct CaseBody: Codable, Equatable {
     let urgency: String
     let canStay: String
     let catId: String?
+    /// Where the phone was when "Send" was tapped, as exact as it gave it
+    /// (CA3); nil with no position, and the case goes without one.
+    var place: ExactPlace? = nil
 
     var body: [String: Any] {
         var body: [String: Any] = [
@@ -373,6 +376,9 @@ struct CaseBody: Codable, Equatable {
         }
         if let catId {
             body["catId"] = catId
+        }
+        if let place {
+            body["place"] = ["lat": place.lat, "lon": place.lon, "accuracyM": place.accuracyM]
         }
         return body
     }
@@ -1441,6 +1447,13 @@ final class StandInBackend: Backend {
         made["history"] = [["status": "sent", "at": at]]
         made["outcome"] = NSNull()
         made["call"] = ["number": StandInBackend.callNumber, "label": StandInBackend.callLabel]
+        if let place = body.place {
+            guard (-90...90).contains(place.lat), (-180...180).contains(place.lon), place.accuracyM > 0, place.accuracyM <= 5000 else {
+                keep("case refused")
+                throw ApiError(status: 400, code: nil, message: "not a place the server takes")
+            }
+            made["place"] = ["lat": place.lat, "lon": place.lon, "accuracyM": place.accuracyM]
+        }
         let number = lock.withLock { () -> Int in
             let count = caseNumbers.count + 1
             caseNumbers[body.caseId] = count
@@ -1450,6 +1463,8 @@ final class StandInBackend: Backend {
         let shown = photos.compactMap { $0 }.map(String.init).joined(separator: " ")
         let note = (body.text ?? "").isEmpty ? "no-note" : "note"
         keep("case \(number) kinds \(body.kinds.joined(separator: ",")) urgency \(body.urgency) stay \(body.canStay) cat \(body.catId ?? "none") photos \(shown) \(note)")
+        // Whether a place came, never where: the walk asks for this line.
+        keep(body.place == nil ? "case \(number) no place" : "case \(number) place")
         return 200
     }
 
@@ -1500,7 +1515,8 @@ final class StandInBackend: Backend {
         cat: [String: Any]?,
         photos: [String],
         steps: [(String, Double)],
-        outcome: String?
+        outcome: String?,
+        place: [String: Double]? = nil
     ) -> [String: Any] {
         let at = { (hours: Double) -> String in
             ISO8601DateFormatter().string(from: self.start.addingTimeInterval(-hours * 3600))
@@ -1521,6 +1537,9 @@ final class StandInBackend: Backend {
         made["history"] = steps.map { step -> [String: String] in ["status": step.0, "at": at(step.1)] }
         made["outcome"] = outcome.map { $0 as Any } ?? NSNull()
         made["call"] = ["number": StandInBackend.callNumber, "label": StandInBackend.callLabel]
+        if let place {
+            made["place"] = place
+        }
         return made
     }
 
@@ -1566,7 +1585,8 @@ final class StandInBackend: Backend {
         [
             madeUpCase(
                 "CB3", status: "sent", kinds: ["hurt"], text: "By the bike racks, holding up a paw.", urgency: "now", stay: "stay",
-                cat: nil, photos: ["b3"], steps: [("sent", 1)], outcome: nil
+                cat: nil, photos: ["b3"], steps: [("sent", 1)], outcome: nil,
+                place: ["lat": 31.26187, "lon": 34.80236, "accuracyM": 9]
             ),
             madeUpCase(
                 "CB2", status: "seen", kinds: ["eyes", "thin"], text: "", urgency: "today", stay: "back",
@@ -1574,7 +1594,8 @@ final class StandInBackend: Backend {
             ),
             madeUpCase(
                 "CB1", status: "closed", kinds: ["other"], text: "", urgency: "wait", stay: "no",
-                cat: nil, photos: ["b1"], steps: [("sent", 120), ("seen", 110), ("closed", 100)], outcome: "treated"
+                cat: nil, photos: ["b1"], steps: [("sent", 120), ("seen", 110), ("closed", 100)], outcome: "treated",
+                place: ["lat": 31.26412, "lon": 34.80388, "accuracyM": 15]
             ),
         ]
     }
@@ -1642,7 +1663,24 @@ final class StandInBackend: Backend {
             made["history"] = ((made["history"] as? [[String: Any]]) ?? []) + change.steps
         }
         made["messages"] = madeUpMessages(tail) + notes
+        // As `case_view`: `waiting` from the clock while the case is sent,
+        // overdue after two hours (`WAIT_FOR_A_PERSON`); CA4, sent three
+        // hours before the stand-in's now, is overdue, CB3 not yet.
+        if (made["status"] as? String) == "sent" {
+            let since = (made["createdAt"] as? String) ?? ""
+            let opened = ISO8601DateFormatter().date(from: since) ?? start
+            made["waiting"] = ["since": since, "overdue": start.timeIntervalSince(opened) >= 2 * 3600] as [String: Any]
+        } else {
+            made["waiting"] = NSNull()
+        }
+        // The place: exact while open, rounded with no accuracy once
+        // closed; never in the reporter's view.
+        if let place = made["place"] as? [String: Any], (made["status"] as? String) == "closed" {
+            let round = { (value: Any?) -> Double in (((value as? NSNumber)?.doubleValue ?? 0) * 1000).rounded() / 1000 }
+            made["place"] = ["lat": round(place["lat"]), "lon": round(place["lon"])]
+        }
         guard responder && !asReporter else {
+            made["place"] = nil
             // To the reporter, the history never says who.
             made["history"] = ((made["history"] as? [[String: Any]]) ?? []).map { step -> [String: Any] in
                 var plain = step
@@ -1674,6 +1712,7 @@ final class StandInBackend: Backend {
             return named
         }
         made["falseReports"] = tail == "CB2" ? 1 : 0
+        made["place"] = made["place"] ?? NSNull()
         return made
     }
 

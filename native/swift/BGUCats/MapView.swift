@@ -273,3 +273,34 @@ private struct HabitatCat: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// The small map on a responder's page of a case (CasesResponders.swift,
+/// #221): a pin at the place, and the phone's accuracy as a circle when
+/// it was sent. Here with the rest of what MapKit draws. Like the map, it
+/// never shows or asks where this phone is: the place is the case's.
+struct CaseMap: View {
+    let lat: Double
+    let lon: Double
+    /// Nil once the place was rounded: no circle.
+    let accuracyM: Double?
+    let pin: String
+
+    var body: some View {
+        let point = CLLocationCoordinate2D(latitude: lat, longitude: lon)
+        // Wide enough for the circle and the paths around it.
+        let span = max((accuracyM ?? 100) * 6, 300)
+        Map(
+            initialPosition: .region(MKCoordinateRegion(center: point, latitudinalMeters: span, longitudinalMeters: span)),
+            interactionModes: [.zoom, .pan]
+        ) {
+            if let accuracyM {
+                MapCircle(center: point, radius: accuracyM)
+                    .stroke(Color.accentColor, lineWidth: 1.5)
+                    .foregroundStyle(Color.accentColor.opacity(0.18))
+            }
+            Marker(pin, systemImage: "cat", coordinate: point)
+                .tint(.red)
+        }
+        .mapStyle(.standard(pointsOfInterest: .excludingAll))
+    }
+}

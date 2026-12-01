@@ -64,6 +64,7 @@ struct World {
             // "-noCases": the member has opened no case yet.
             // "-responder": the member is a responder too (`cases.responder`).
             // "-noOpenCases": no case is open for the responders.
+            // "-noPlace": the phone never knows where it is.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
             // "-model": a stand-in model ranks the cats; otherwise there is
@@ -86,6 +87,7 @@ struct World {
                 noCases: arguments.contains("-noCases"),
                 responder: arguments.contains("-responder"),
                 noOpenCases: arguments.contains("-noOpenCases"),
+                noPlace: arguments.contains("-noPlace"),
                 model: arguments.contains("-model")
             )
             // "-look dark": the test names the look it is about to
@@ -138,6 +140,7 @@ struct World {
         noCases: Bool = false,
         responder: Bool = false,
         noOpenCases: Bool = false,
+        noPlace: Bool = false,
         model: Bool = false
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
@@ -198,7 +201,7 @@ struct World {
             // words read: twelve seconds were not, on a slow Mac
             // (2026-11-29, the scan walk read the words after the retry).
             outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [20]),
-            places: StandInPlaces(),
+            places: StandInPlaces(never: noPlace),
             drawn: true,
             recognizer: Recognizer(source: source, backend: backend, photos: photos, trail: trail)
         )

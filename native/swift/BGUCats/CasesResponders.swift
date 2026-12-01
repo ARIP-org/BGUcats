@@ -244,9 +244,78 @@ struct CaseRow: View {
                         .font(.subheadline)
                         .foregroundStyle(shown.status == "closed" ? Color.secondary : Color.primary)
                 }
+                // Marked, not moved: the order stays the server's.
+                if shown.overdue {
+                    Label(CasesWords.waitingLong, systemImage: "clock.badge.exclamationmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.orange)
+                }
             }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Where the cat is, on a responder's page of a case (CA3; #221): a small
+/// map of the system's (`CaseMap`, drawn in MapView.swift with the map)
+/// with a pin, and the phone's accuracy as a circle
+/// when it was sent; "Open in Maps", which hands the place to Apple's
+/// Maps. A closed case's place is rounded, and the page says it is
+/// approximate; a case with none says no location was sent. The place
+/// goes in no trail line: the trail says only that Maps was opened.
+struct CasePlaceSection: View {
+    let world: World
+    let place: CatCase.Place?
+    let closed: Bool
+    @Environment(\.openURL) private var openURL
+
+    /// Apple's Maps, by its own address (maps.apple.com), with a pin at the
+    /// place: iOS hands it to the Maps app.
+    static func maps(_ place: CatCase.Place) -> URL? {
+        var parts = URLComponents(string: "https://maps.apple.com/")
+        parts?.queryItems = [
+            URLQueryItem(name: "ll", value: "\(place.lat),\(place.lon)"),
+            URLQueryItem(name: "q", value: CasesWords.mapsName),
+        ]
+        return parts?.url
+    }
+
+    var body: some View {
+        Section(CasesWords.placeTitle) {
+            if let place {
+                CaseMap(lat: place.lat, lon: place.lon, accuracyM: place.accuracyM, pin: CasesWords.placeTitle)
+                    .frame(height: 200)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.placeTitle)
+                    .accessibilityIdentifier("case.place.map")
+                if closed || place.accuracyM == nil {
+                    Text(CasesWords.placeApproximate)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("case.place.approximate")
+                } else if let accuracy = place.accuracyM {
+                    Text(CasesWords.accuracy(accuracy))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("case.place.accuracy")
+                }
+                Button {
+                    world.trail.mark("case: opened in Maps")
+                    if let address = CasePlaceSection.maps(place) {
+                        openURL(address)
+                    }
+                } label: {
+                    Label(CasesWords.openInMaps, systemImage: "map")
+                }
+                .accessibilityIdentifier("case.place.open")
+            } else {
+                Label(CasesWords.noPlaceSent, systemImage: "location.slash")
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.noPlaceSent)
+                    .accessibilityIdentifier("case.place.none")
+            }
+        }
     }
 }
