@@ -1657,6 +1657,219 @@ final class ScreensUITests: XCTestCase {
         myProposalsLaunch(look: "dark")
     }
 
+    // Cases (#201): a pair of its own, cut by launch: a case sent from an
+    // encounter and found in My cases; the form with no number set and My
+    // cases with none; the member outside the circle, who sees nothing.
+    func testCasesInLight() {
+        cases(look: "light")
+    }
+
+    func testCasesInDark() {
+        cases(look: "dark")
+    }
+
+    private func cases(look: String) {
+        caseSent(look: look)
+        caseNotReady(look: look)
+        casesOff(look: look)
+    }
+
+    /// One photo sent and posted as Mitzi; the encounter's line, the form
+    /// with the number to call and the cat its pick named, a case sent
+    /// (the terms are accepted), its page; then My cases, the new case
+    /// first and one made-up case in each status, and the closed one's
+    /// page. What App info kept and the stand-in was asked last.
+    private func caseSent(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        scanOne(app)
+        find(app, "scan.which").tap()
+        let mitzi = find(app, "cat.c1")
+        XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "Which cat? does not list Mitzi. \(onScreen(app))")
+        mitzi.tap()
+        let post = app.buttons["post.send"].firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: patience), "Choosing a cat did not open the post. \(onScreen(app))")
+        post.tap()
+        expect(app, "scan.posted", "Posted")
+        let line = find(app, "scan.case")
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "The end of Scan a cat has no line for a cat that looks hurt. \(onScreen(app))")
+        XCTAssertEqual(line.label, "Does this cat look hurt or sick?")
+        XCTAssertEqual(app.alerts.count, 0, "The line came with an alert.")
+        keep(app, "scan-case-line-\(look)")
+
+        // The form: not an emergency service, the number and who answers,
+        // the photo chosen, the cat the pick named, nothing to send yet.
+        line.tap()
+        let call = find(app, "case.call")
+        XCTAssertTrue(call.waitForExistence(timeout: patience), "The case form has no number to call. \(onScreen(app))")
+        XCTAssertTrue(call.label.contains("Call 050-000-0000"), "The form does not say the number: \(call.label)")
+        XCTAssertTrue(call.label.contains("The made-up campus cat line"), "The form does not say who answers: \(call.label)")
+        XCTAssertTrue(find(app, "case.not-emergency").label.hasPrefix("This is not an emergency service."), "The form does not say it is not an emergency service. \(onScreen(app))")
+        XCTAssertEqual(find(app, "case.photo.1").value as? String, "chosen", "The encounter's photo is not chosen to begin with.")
+        let send = app.buttons["case.send"].firstMatch
+        XCTAssertTrue(send.exists, "The form has no Send. \(onScreen(app))")
+        XCTAssertFalse(send.isEnabled, "Send can be tapped with nothing said of the cat.")
+        keep(app, "case-form-\(look)")
+
+        // What is wrong, how urgent, whether the member can stay.
+        let hurt = find(app, "case.kind.hurt")
+        reveal(hurt, in: app)
+        hurt.tap()
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "chosen"), object: hurt)
+        XCTAssertEqual(XCTWaiter().wait(for: [chosen], timeout: patience), .completed, "Tapping a kind did not choose it. \(onScreen(app))")
+        let now = find(app, "case.urgency.now")
+        reveal(now, in: app)
+        now.tap()
+        let stay = find(app, "case.stay.stay")
+        reveal(stay, in: app)
+        stay.tap()
+        let named = find(app, "case.cat")
+        reveal(named, in: app)
+        XCTAssertEqual(named.label, "Mitzi", "The form does not name the cat the pick named.")
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "Send cannot be tapped with every answer given. \(onScreen(app))")
+        send.tap()
+
+        // Its page: sent, and never that help is coming.
+        expect(app, "case.not-looked", "Sent. A person has not looked yet.")
+        XCTAssertEqual(find(app, "case.step.sent").value as? String, "reached", "The page does not mark Sent.")
+        for step in ["seen", "going", "closed"] {
+            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, "not reached", "The page marks \(step) on a case just sent.")
+        }
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "help is coming")).firstMatch.exists, "The page promises help. \(onScreen(app))")
+        keep(app, "case-sent-\(look)")
+        app.buttons["case.close"].firstMatch.tap()
+        XCTAssertTrue(gone(find(app, "case.not-looked")), "Done did not close the case. \(onScreen(app))")
+
+        // My cases: the new one first, then one in each status.
+        openMyCases(app)
+        let fresh = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Hurt or bleeding")).firstMatch
+        XCTAssertTrue(fresh.waitForExistence(timeout: patience), "My cases does not list the case just sent. \(onScreen(app))")
+        XCTAssertTrue(fresh.label.contains("Sent"), "The case just sent does not say where it is: \(fresh.label)")
+        let sent = find(app, "case.01JC0000000000000000000CA4")
+        let seen = find(app, "case.01JC0000000000000000000CA3")
+        let going = find(app, "case.01JC0000000000000000000CA2")
+        let closed = find(app, "case.01JC0000000000000000000CA1")
+        let unknown = find(app, "case.01JC0000000000000000000CA0")
+        for (part, says) in [
+            (sent, ["Eyes or nose", "Opened ", "Sent"]),
+            (seen, ["Limping, Very thin", "Seen by a person"]),
+            (going, ["Not moving", "Someone is going"]),
+            (closed, ["A kitten alone", "Closed"]),
+        ] {
+            XCTAssertTrue(part.waitForExistence(timeout: patience), "My cases does not list \(part). \(onScreen(app))")
+            for words in says {
+                XCTAssertTrue(part.label.contains(words), "\(part.identifier) does not say \"\(words)\": \(part.label)")
+            }
+        }
+        XCTAssertTrue(fresh.frame.minY < sent.frame.minY, "The case just sent is not first. \(onScreen(app))")
+        keep(app, "my-cases-\(look)")
+        reveal(unknown, in: app)
+        XCTAssertEqual(unknown.label, "A case", "A case with a status this app does not know says more than it knows: \(unknown.label)")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "paused")).firstMatch.exists, "A status's raw word is on screen. \(onScreen(app))")
+
+        // The closed one: every step marked, how it ended, its cat.
+        reveal(closed, in: app)
+        closed.tap()
+        expect(app, "case.outcome", "Taken to a vet")
+        for step in ["sent", "seen", "going", "closed"] {
+            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, "reached", "The closed case does not mark \(step).")
+        }
+        XCTAssertFalse(find(app, "case.not-looked").exists, "A closed case says nobody has looked. \(onScreen(app))")
+        keep(app, "case-closed-\(look)")
+        let cat = find(app, "case.cat")
+        reveal(cat, in: app)
+        cat.tap()
+        let catName = find(app, "cat.name")
+        XCTAssertTrue(catName.waitForExistence(timeout: patience), "The case's cat did not open its page. \(onScreen(app))")
+        XCTAssertEqual(catName.label, "Mitzi")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(find(app, "case.outcome").waitForExistence(timeout: patience), "Back did not come to the case. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "Back did not come to My cases. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+
+        let shown = appInfo(app)
+        let asks = served(shown)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        XCTAssertTrue(asks.contains("case 1 kinds hurt urgency now stay stay cat c1 photos 1 no-note"), "The case did not go as the server takes it: \(asks)")
+        for line in ["case: form opened", "case: queued", "upload: a case queued", "upload: case 200", "case: sent", "my cases: opened", "my cases: 6 listed"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["hurt", "Hurt", "Mitzi", "050-000-0000", "campus cat line", "01JC"] {
+            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// "-casesNotReady -noCases": no number to call is set, so the form
+    /// says cases cannot be opened and offers nothing to send; and My
+    /// cases says the member has opened none.
+    private func caseNotReady(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-casesNotReady", "-noCases"]
+        app.launch()
+        scanOne(app)
+        let line = find(app, "scan.case")
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "Scan a cat has no line for a cat that looks hurt. \(onScreen(app))")
+        line.tap()
+        expect(app, "case.not-ready", "Cases cannot be opened right now.")
+        XCTAssertFalse(app.buttons["case.send"].firstMatch.exists, "A form that cannot be sent offers Send. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.call").exists, "A form with no number offers one. \(onScreen(app))")
+        keep(app, "case-form-not-ready-\(look)")
+        app.buttons["case.close"].firstMatch.tap()
+        XCTAssertTrue(gone(find(app, "case.not-ready")), "Cancel did not close the form. \(onScreen(app))")
+        openMyCases(app)
+        expect(app, "my-cases.none", "You have not opened a case.")
+        keep(app, "my-cases-none-\(look)")
+        app.terminate()
+    }
+
+    /// "-casesOff": the member is not in the small circle. The end of Scan
+    /// a cat has no line, and Profile no My cases: the app is what it was.
+    private func casesOff(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-casesOff"]
+        app.launch()
+        scanOne(app)
+        XCTAssertTrue(find(app, "scan.which").exists, "Scan a cat did not reach its end. \(onScreen(app))")
+        XCTAssertFalse(find(app, "scan.case").exists, "A member outside the circle is offered a case. \(onScreen(app))")
+        app.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        // My cases would be just above Sign out: scrolled to, it is drawn.
+        reveal(find(app, "profile.sign-out"), in: app)
+        XCTAssertTrue(find(app, "row.blocked").exists, "Profile is not scrolled to its last rows. \(onScreen(app))")
+        XCTAssertFalse(find(app, "row.my-cases").exists, "A member outside the circle has My cases. \(onScreen(app))")
+        let trail = appInfo(app)
+        XCTAssertFalse(trail.contains("case info") || trail.contains("my cases"), "A member outside the circle reached a cases route.")
+        app.terminate()
+    }
+
+    /// Profile, then My cases, the last row of Friends' section: below the
+    /// fold, where a list draws no row until it is scrolled to.
+    private func openMyCases(_ app: XCUIApplication) {
+        app.tabBars.buttons["Profile"].tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
+        let row = find(app, "row.my-cases")
+        reveal(row, in: app)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "My cases did not open. \(onScreen(app))")
+    }
+
+    /// Scan a cat with one photo from the stand-in camera, sent.
+    private func scanOne(_ app: XCUIApplication) {
+        openScan(app)
+        let take = find(app, "scan.take")
+        XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat has no way to take a photo. \(onScreen(app))")
+        take.tap()
+        expect(app, "scan.count", "1 photo")
+        find(app, "scan.send").tap()
+        expect(app, "scan.sent", "Sent: 1 photo")
+    }
+
     /// Scan a cat: six photos, two of them from the gallery, sent as one
     /// encounter, with the second photo's upload failing once; then "Which
     /// cat?", the post, and the feed with the post first, the server
@@ -2102,6 +2315,9 @@ final class ScreensUITests: XCTestCase {
             || name.hasPrefix("friends-menu-") || name.hasPrefix("friends-remove-")
             // A sheet leaves a dimmed strip of the page above it.
             || name.hasPrefix("invite-") || name.hasPrefix("feeding-")
+            // The case's form and its page after "Send" are a sheet; the
+            // closed case's page has its photos under its steps.
+            || name.hasPrefix("case-")
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.
