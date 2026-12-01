@@ -246,3 +246,30 @@ guesses every queue session blind and the live record accumulates in the
 labeling tool (CLAUDE.md, "Recognition in the app"). Round 1's
 finding applies directly: most campus cats have one session, and re-encounters
 are what will move these numbers.
+
+# Round 4 — the same model for the iPhone (Core ML)
+
+**2026-12-01.** The Swift app runs the model with Core ML, on the phone's
+Neural Engine where it can, rather than the browser's ONNX file on the CPU
+(`catreid/export_coreml.py`). Same model and wrapper as the browser's
+(normalisation and L2 inside), same input and output names. Two files were
+built and compared with the original PyTorch model, their weights rounded
+as each file stores them (activations at 32 bits, so this measures the
+weights alone):
+
+| File | Size | Self-test, least cosine | 16 random inputs, mean / least cosine |
+|---|---|---|---|
+| 16-bit weights | 53.6 MB | 1.0000 | 1.0000 / 1.0000 |
+| 8-bit weights (linear, per output channel) | 27.1 MB | 0.9994 | 0.9997 / 0.9996 |
+
+**What it says.** Eight bits cost nothing the ranking could notice — far
+closer to the original than the browser's int8 file is to Python (0.986,
+round 3) — at half the download. The owner chose the 8-bit file.
+
+**What it cannot say.** Core ML does not run on Linux, so these are the
+weights' rounding only; the phone computes in 16-bit floats, which this
+table does not measure. That is what the self-test is for: three inputs
+built from formulas, with the original model's vector for each, which the
+app runs through the file it downloaded before it uses it, and refuses
+below a cosine of 0.98. Its vectors are kept under a version of their own
+and never mixed with the browser's.
