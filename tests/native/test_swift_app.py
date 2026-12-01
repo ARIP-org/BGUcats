@@ -1271,10 +1271,12 @@ def test_the_trail_marks_a_new_cats_steps_and_never_its_answers():
 
 
 def test_the_cats_tab_is_built_on_the_systems_own_controls():
+    # Since the v4 design (docs/ui-v4-spec.md, §3, §6) the gallery is
+    # pushed from Feed's leading circle, on Feed's own stack.
     code = sources()
-    root = code["RootView.swift"]
-    tab = root.split('Tab("Cats"')[1].split("}")[0]
-    assert "CatsView(world: world, session: session)" in tab and "NotBuiltYet" not in tab
+    feed = code["FeedView.swift"]
+    assert "CatsView(world: world, session: session, embedded: true)" in feed
+    assert '.accessibilityIdentifier("feed.gallery")' in feed
     gallery = code["CatsView.swift"]
     for control in ("NavigationStack {", ".navigationDestination(for: CatRoute.self)", ".searchable(", "LazyVGrid(", ".refreshable {", "Menu {", "Picker("):
         assert control in gallery, control
@@ -4132,3 +4134,17 @@ def test_a_call_the_app_let_go_of_says_so():
     assert 'return "cancelled"' in auth
     backend = sources()["Backend.swift"]
     assert 'kind == "cancelled" ? "api: \\(name) cancelled, left before the answer" : "api: \\(name) not reached (\\(kind))"' in backend
+
+
+def test_three_tabs_and_scan_is_an_action_over_them():
+    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan opens a cover and
+    # never becomes the selected tab; the bar is the system's, tinted orange,
+    # and shrinks as a screen scrolls.
+    root = sources()["RootView.swift"]
+    tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
+    for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
+        assert tab in tabs, tab
+    assert "if chosen == .scan {\n                scanning = true" in tabs
+    assert ".fullScreenCover(isPresented: $scanning)" in tabs
+    assert ".tabBarMinimizeBehavior(.onScrollDown)" in tabs and ".tint(.orange)" in tabs
+    assert tabs.count("Tab(") == 3
