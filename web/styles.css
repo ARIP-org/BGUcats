@@ -2390,6 +2390,13 @@ a.btn {
   accent-color: var(--chart);
 }
 
+/* Cases stopped by two false reports (CA8), and the admin's "Lift". */
+.cases-stop {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 /* The number to call for cases (09-cases.md, CA4): what is set, or that
    nothing is, above the form that changes it. */
 .cases-number-now,
