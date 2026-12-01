@@ -34,6 +34,20 @@ def settings(name):
     return set(re.findall(rf"\b{name} = ([^;]+);", PROJECT))
 
 
+def python_function(source, name):
+    """The body of a top-level Python function, found by its name alone.
+
+    Tests here hold the Swift app to what the server writes, by reading
+    the server's code as text. Matching a whole signature broke `main`
+    on 2026-12-01, when one pull request added an argument to
+    `case_view` and another read it by its old one: the name up to the
+    opening bracket is enough, and a new argument changes nothing.
+    """
+    found = re.split(rf"^def {re.escape(name)}\(", source, maxsplit=1, flags=re.MULTILINE)
+    assert len(found) == 2, f"no function {name} in the source"
+    return found[1].split("\ndef ")[0]
+
+
 # ------------------------------------------------------------ the project
 
 
@@ -2045,7 +2059,7 @@ def test_friends_go_by_the_routes_of_the_api():
 
 def test_a_person_is_read_field_by_field_as_the_server_writes_them():
     handler = (REPO / "src" / "app" / "handler.py").read_text()
-    person = handler.split("def person(profile, friendship, me):")[1].split("\ndef ")[0]
+    person = python_function(handler, "person")
     for key in ('"userId"', '"username"', '"displayName"', '"avatar"', '"friend": "yes" if friendship else "no"', '"friendSince"', '"me"'):
         assert key in person, key
     assert 'row["found"] = ' in handler and '"mutual": mutual,' in handler
@@ -3044,7 +3058,7 @@ def test_my_proposals_goes_by_the_route_of_the_api():
     assert 'Read.proposals(try await call("GET", "/me/proposals", as: "my proposals"))' in live
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     assert '("GET", r"^/api/v1/me/proposals$", _my_proposals, "user")' in handler
-    view = handler.split("def proposal_view(item):")[1].split("\ndef ")[0]
+    view = python_function(handler, "proposal_view")
     for key in ("proposalId", "nameIdea", "regionId", "status", "catId", "createdAt"):
         assert f'"{key}":' in view, key
     # The trail names the call by its kind: "api: my proposals 200 in … ms".
@@ -3381,7 +3395,7 @@ def test_cases_go_by_the_routes_of_the_api():
         '("GET", rf"^/api/v1/cases/(?P<case_id>{ID})$", _get_case, "user")',
     ):
         assert route in handler, route
-    view = handler.split("def case_view(item, settings):")[1].split("\ndef ")[0]
+    view = python_function(handler, "case_view")
     for key in ("caseId", "status", "kinds", "text", "urgency", "canStay", "cat", "photos", "createdAt", "history", "outcome", "call"):
         assert f'"{key}":' in view, key
     # Read field by field: one with no id is skipped, anything else left

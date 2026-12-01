@@ -661,6 +661,21 @@ an hour that a sentence would have saved.
   Every menu is now opened through `openMenu`, as every dialog's button
   is answered through `answer`: tapped once it can be, and once more
   only if its item has not come and the button can still be tapped.
+- **Two answers with photos are equal only within one second.** A photo's
+  address is signed with the second it is made in, so two calls that
+  straddle a second answer the same photo with different addresses. On
+  2026-12-01 `test_the_open_list_is_most_urgent_first_then_oldest`
+  compared two whole lists of cases, passed in CI and failed in Deploy
+  on the same commit, and held `main` red (issue #205). Compare what
+  the test is about, or both answers through `unsigned` in
+  `tests/app/test_cases_open.py`, which takes each address's query off.
+- **A test that reads another part's code as text finds a function by
+  its name, never its whole signature.** Two pull requests merged a
+  quarter of an hour apart on 2026-12-01: one gave `case_view` two more
+  arguments, the other read it as `def case_view(item, settings):`.
+  Each passed alone; together the text was not found and `main` was red
+  (issue #205). `python_function` in `tests/native/test_swift_app.py`
+  finds a function by its name up to the bracket.
 
 ## Agents and sessions
 
