@@ -49,17 +49,19 @@ an answer.
 | **P2** | When does the app reach production? | Dark behind flags from the start; on at L3 | blocks F1 | Recommendation, and **the first production promote is postponed**: staging works, production is fixed later (2026-11-12) |
 | **P3** | Changing `CLAUDE.md`'s hard constraints | Agree in principle now; each pull request changes its own rule | blocks F4 | Recommendation (2026-11-12) |
 | **R1** | Roles: how many, and what a collaborator is | — | blocks F4 | **The owner, 2026-11-12:** two roles. A collaborator is a user, with nothing extra. An admin is an admin. Admin screens are designed later; user-facing work comes first. Below |
-| CA1 | Cases: who the responders are, and what they are | A mark on a user that opens the cases list; the owner names the first few | blocks H0 | Recommendation (2026-11-30) |
+| CA1 | Cases: who the responders are, and what they are | A mark on a user that opens the cases list; the owner names the first few | blocks H0 | **The owner, 2026-12-01:** no responders. Anyone who turns case alerts on is a volunteer and is told; everyone can look and act. Below |
 | CA2 | Cases: how an encounter offers one | One quiet line on the result screen, not a question every time | blocks H1 | Recommendation (2026-11-30) |
-| CA3 | Cases: an encounter behind every case; the exact place | Yes; the exact place on the case alone, seen by responders, rounded when it closes | blocks H1 | Recommendation (2026-11-30) |
-| CA4 | Cases: the promise, the number to call, when the reporter hears that nobody looked | Not an emergency service; the owner's number; two hours | blocks H0 | Recommendation (2026-11-30) |
+| CA3 | Cases: an encounter behind every case; the exact place | Yes; the exact place on the case alone, seen by responders, rounded when it closes | blocks H1 | **The owner, 2026-12-01:** the exact place is seen by every member while the case is open ("everyone should have full info about it"); rounded when it closes. Below |
+| CA4 | Cases: the promise, the number to call, when the reporter hears that nobody looked | Not an emergency service; the owner's number; two hours | blocks H0 | Recommendation (2026-11-30); **the owner, 2026-12-01 (#215):** one push per case, no reminder |
 | CA5 | Cases: how a responder and a reporter talk | Short messages on the case; no phone numbers | blocks H1 | Recommendation (2026-11-30) |
 | CA6 | Cases: outside bodies | None in the beta; a person forwards by hand; a body only once it has agreed | blocks H1 | Recommendation (2026-11-30) |
-| CA7 | Cases: who sees one | The reporter, responders, admins | blocks H1 | Recommendation (2026-11-30) |
-| CA8 | Cases: moderation | The circle only; three a day; two false reports stop a person; `graphic` never holds a case | blocks H1 | Recommendation (2026-11-30) |
+| CA7 | Cases: who sees one | The reporter, responders, admins | blocks H1 | **The owner, 2026-12-01:** every signed-in member, in full, while it is open. Not everyone is notified. Below |
+| CA8 | Cases: moderation | The circle only; three a day; two false reports stop a person; `graphic` never holds a case | blocks H1 | Recommendation (2026-11-30), **but any signed-in member opens a case (the owner, 2026-12-01)**; the rest stands. Below |
 | CA9 | Cases: where real cases run | Drills on staging; real cases in production for the circle, after its first promote | blocks H5 | Recommendation (2026-11-30) |
 | CA10 | Cases: the numbers before the circle grows | A person looks within an hour in nine of ten; every case ends with an outcome; twenty cases | blocks widening | Recommendation (2026-11-30) |
-| CA11 | Cases: the small circle | A `cases` flag per account and a mark per person | blocks H1 | Recommendation (2026-11-30) |
+| CA11 | Cases: the small circle | A `cases` flag per account and a mark per person | blocks H1 | **The owner, 2026-12-01:** no circle. The `cases` flag per account alone; the marks per person go |
+| CA12 | Cases: how one closes | Two people tap "The cat is OK", or an admin closes it; the reporter may delete their own | blocks H6 | **The owner, 2026-12-01** |
+| CA13 | Cases: who is told | Whoever turns case alerts on: one push per new case | blocks H6 | **The owner, 2026-12-01** |
 | LA1 | Lost animals: at all, and when | Measure first (T0); build after cases' beta has run | blocks T0 | |
 | LA2 | Lost animals: which animals | Cats only, until cats have numbers | blocks T1 | |
 | LA3 | Lost animals: who is told of a possible match | The person who lost the pet; the one who saw it only after "it's mine" | blocks T2 | |
@@ -737,6 +739,32 @@ case ends with an outcome within a week; at least twenty real cases.
 - *A `cases` flag per account and a mark per person, set by an admin;
   the API answers 404 to anyone without both (recommended).*
 - *A flag per account only.* Everyone on staging, or nobody.
+
+### Cases, the owner's answers of 2026-12-01
+
+The owner, in a session, for how cases start: "people on their own open
+the case … all the people who had subscribed getting notifications
+about the cases, they get the notification. They can look at this case
+… they also have to be able to somehow mark that this case has been
+resolved and the cat is all right. So it's like getting people notified
+and gathering the volunteering force." And: "everyone, not just
+volunteers. Everyone can see the case, not everyone gets notified, but
+everyone should have full info about it." And: "reporter should be able
+to delete the case also, 2 people is enough (or admin)."
+
+- **CA1, CA11:** no responders and no circle. Any signed-in member opens
+  a case and sees every open one; the `cases` flag of the account still
+  turns the whole feature on or off (staging on, production off).
+- **CA13:** a switch, "Tell me about cats that need help": whoever turns
+  it on is a volunteer and gets **one push per new case**, never a
+  second (#215).
+- **CA3, CA7:** every member sees an open case in full, its exact place
+  included; it is rounded when the case closes or is deleted.
+- **CA12:** a case closes when **two people** (not its reporter) tap
+  "The cat is OK", or when **an admin** closes it, with any outcome. The
+  reporter may **delete** their own case at any time.
+
+What these leave open is recommended in `09-cases.md`, as before.
 
 ---
 
