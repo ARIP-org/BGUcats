@@ -3892,3 +3892,26 @@ def test_the_app_reads_the_manifest_part_the_publisher_writes(tmp_path):
     selftest = sources()["Recognition.swift"].split("enum SelfTest")[1].split("enum Pixels")[0]
     for key in ('json["inputSize"]', 'json["floor"]', 'json["patterns"]', '$0["name"]', 'pattern["embedding"]'):
         assert key in selftest, key
+
+
+def test_a_guess_waits_a_little_for_an_admins_phone_still_learning():
+    # The owner's first Scan with the model (2026-12-01) guessed while the
+    # phone was still learning the 47 labeled photos: against half the
+    # campus. The guess now waits for the learning, a bounded while.
+    recognizer = sources()["Recognizer.swift"]
+    guess = recognizer.split("func guess(photoIds: [String], cats: Set<String>) async -> Guess? {")[1].split("\n    }\n")[0]
+    assert "while learning != nil, Date().timeIntervalSince(waiting) < Recognizer.learningWait {" in guess
+    assert "try? await Task.sleep(for: .milliseconds(250))" in guess
+    assert guess.index("Recognizer.learningWait") < guess.index("Ranking.rank(")
+    wait = float(re.search(r"static let learningWait: TimeInterval = (\d+)", recognizer)[1])
+    assert 10 <= wait <= 30
+
+
+def test_a_call_the_app_let_go_of_says_so():
+    # "api: cats not reached (network -999)" on the owner's phone was a tab
+    # left before the answer: URLError.cancelled, not the network.
+    auth = sources()["Auth.swift"]
+    assert 'case .cancelled:\n                // The app let go of the call itself' in auth
+    assert 'return "cancelled"' in auth
+    backend = sources()["Backend.swift"]
+    assert 'kind == "cancelled" ? "api: \\(name) cancelled, left before the answer" : "api: \\(name) not reached (\\(kind))"' in backend
