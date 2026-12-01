@@ -101,7 +101,9 @@ resource "aws_iam_role_policy" "admin_lambda_access" {
         # and marking a post for the events Lambda to hide, put back or
         # remove (POST#{id}). Since B8c: the list of the app's people
         # (ENTITY#USER on GSI2); a ban is a mark on a USER# item, which
-        # was already allowed. Nothing else there.
+        # was already allowed. Since H1 (#193): the number to call for
+        # cases (SETTINGS#cases, the only settings item in that table),
+        # read and set with Get and Update. Nothing else there.
         Action = [
           "dynamodb:GetItem",
           "dynamodb:UpdateItem",
@@ -113,7 +115,7 @@ resource "aws_iam_role_policy" "admin_lambda_access" {
         ]
         Condition = {
           "ForAllValues:StringLike" = {
-            "dynamodb:LeadingKeys" = ["IDENTITY#*", "USER#*", "PROPOSAL#*", "PROPOSALS#*", "CAT#*", "REPORT#*", "REPORTS#*", "POST#*", "ENTITY#USER"]
+            "dynamodb:LeadingKeys" = ["IDENTITY#*", "USER#*", "PROPOSAL#*", "PROPOSALS#*", "CAT#*", "REPORT#*", "REPORTS#*", "POST#*", "ENTITY#USER", "SETTINGS#*"]
           }
         }
       },
