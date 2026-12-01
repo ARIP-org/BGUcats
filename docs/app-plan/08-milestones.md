@@ -1548,6 +1548,14 @@ with its milestones: **cases** for a cat that is hurt or sick
   when the reporter deletes their account. That lifts `CLAUDE.md`'s
   rounding rule for this one item, in the same change. What is left of
   H1's backend is the reminders and push (H4).
+  H4's part with no clock is built (#214): a case's notifications
+  (a new case to every responder and admin, each move to the reporter,
+  a message to the other side), outside the daily cap, through B9's
+  sender; and `waiting: {since, overdue}` on a case still `sent`,
+  overdue after two hours. The events Lambda needs `FLAGS` from
+  `infra/main/events.tf` (the owner's lane) before it reads the flag.
+  What needs a clock (the 30-minute reminder, the reporter's push at two
+  hours) is a question to the owner.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.
