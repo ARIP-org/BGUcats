@@ -158,6 +158,24 @@ protocol Backend {
     /// `GET /cases/{caseId}`: one of them; `gone` for any other.
     func catCase(id: String) async throws -> CatCase
 
+    // The responders' side (H3), for `GET /me`'s `cases.responder` alone;
+    // a case's messages are its reporter's and every responder's.
+
+    /// `GET /cases`: every open case, most urgent first, the oldest first
+    /// within each, in the responder's view.
+    func openCases() async throws -> [CatCase]
+    /// `GET /cases?state=closed`: the newest closed first, a page at a
+    /// time; `cursor` is the one the last page sent.
+    func closedCases(cursor: String?) async throws -> CasePage
+    /// `PUT /cases/{caseId}/status` `{status, outcome?}`: the case as it is
+    /// now. `changed` (409, someone moved it first) and `closed` (409) carry
+    /// the case as the server has it in `ApiError.current`. Needs the terms.
+    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase
+    /// `POST /cases/{caseId}/messages` `{messageId, text}`: the message as
+    /// stored. The same `messageId` again is the same message. Needs the
+    /// terms; `closed` (409) and `rate_limited` refuse it.
+    func sendCaseMessage(caseId: String, messageId: String, text: String) async throws -> CatCase.Message
+
     /// The author removes their own post.
     func deletePost(postId: String) async throws
     /// Reports a thing. `reportId` is made once on the phone, so a retry is
@@ -366,6 +384,9 @@ struct ApiError: Error, Equatable {
     let code: String?
     /// Words for a person.
     let message: String
+    /// The case as the server has it now, sent with a 409 to a move
+    /// (`changed`, `closed`); nil with any other answer.
+    var current: CatCase? = nil
 }
 
 final class LiveBackend: Backend {
@@ -487,6 +508,70 @@ final class LiveBackend: Backend {
             throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
         }
         return read
+    }
+
+    func openCases() async throws -> [CatCase] {
+        Read.casePage(try await call("GET", "/cases", as: "open cases")).cases
+    }
+
+    /// The cursor goes after `state`: `exchange`'s own would start a
+    /// second query.
+    func closedCases(cursor: String?) async throws -> CasePage {
+        let next = cursor.map { "&cursor=" + Auth.encode($0) } ?? ""
+        return Read.casePage(try await call("GET", "/cases?state=closed" + next, as: "closed cases"))
+    }
+
+    /// The trail says "api: case status 200 in … ms", or "api: case status
+    /// refused (changed)" with the server's word: never the case or how it
+    /// ended.
+    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase {
+        var body: [String: Any] = ["status": status]
+        if let outcome {
+            body["outcome"] = outcome
+        }
+        let answer = try await marked("case status") {
+            try await self.exchange("PUT", "/cases/\(Auth.encode(id))/status", body: body, as: "case status", quiet: true)
+        }
+        guard let sent = answer.json["case"] as? [String: Any], let read = Read.catCase(sent) else {
+            throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
+        }
+        return read
+    }
+
+    /// The trail says "api: case message 200 in … ms", or "api: case
+    /// message refused (closed)": never the words or who wrote them.
+    func sendCaseMessage(caseId: String, messageId: String, text: String) async throws -> CatCase.Message {
+        let answer = try await marked("case message") {
+            try await self.exchange(
+                "POST", "/cases/\(Auth.encode(caseId))/messages",
+                body: ["messageId": messageId, "text": text], as: "case message", quiet: true
+            )
+        }
+        guard let sent = answer.json["message"] as? [String: Any], let read = Read.caseMessage(sent) else {
+            throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
+        }
+        return read
+    }
+
+    /// A write the trail marks by its kind alone: how long it took, or the
+    /// server's word for a refusal.
+    private func marked(
+        _ name: String,
+        _ send: () async throws -> (status: Int, json: [String: Any])
+    ) async throws -> (status: Int, json: [String: Any]) {
+        let began = Date()
+        do {
+            let answer = try await send()
+            trail.mark("api: \(name) \(answer.status) in \(Int(Date().timeIntervalSince(began) * 1000)) ms")
+            return answer
+        } catch let refusal as ApiError {
+            if refusal.status == 0 {
+                trail.mark("api: \(name) not reached (\(refusal.code ?? "no answer"))")
+            } else {
+                trail.mark("api: \(name) refused (\(refusal.code ?? "\(refusal.status)"))")
+            }
+            throw refusal
+        }
     }
 
     func rename(_ displayName: String) async throws -> Me {
@@ -803,7 +888,9 @@ final class LiveBackend: Backend {
             throw ApiError(
                 status: status,
                 code: json["code"] as? String,
-                message: (json["error"] as? String) ?? "The request failed (\(status))."
+                message: (json["error"] as? String) ?? "The request failed (\(status)).",
+                // A move someone made first answers the case as it is now.
+                current: status == 409 ? (json["case"] as? [String: Any]).flatMap(Read.catCase) : nil
             )
         }
         return (status, json)
@@ -860,6 +947,17 @@ final class StandInBackend: Backend {
     private let casesNotReady: Bool
     /// "-noCases": the member opened no case before this run.
     private let noCases: Bool
+    /// "-responder": the member is a responder too (`cases.responder`),
+    /// and the responders' routes answer them.
+    private let responder: Bool
+    /// "-noOpenCases": no case is open; the closed ones are still there.
+    private let noOpenCases: Bool
+    /// What responders did to cases in this run, by case: its status, how
+    /// it ended and the history's new steps; and the messages written.
+    private var moved: [String: (status: String, outcome: String?, steps: [[String: Any]])] = [:]
+    private var written: [String: [[String: Any]]] = [:]
+    /// The cases someone else moved first, once each.
+    private var raced: Set<String> = []
     /// The cases opened in this run, newest first, as `case_view` writes
     /// them; and their numbers, so the record says "case 1", never an id.
     private var opened: [[String: Any]] = []
@@ -924,9 +1022,13 @@ final class StandInBackend: Backend {
         noProposals: Bool = false,
         casesOff: Bool = false,
         casesNotReady: Bool = false,
-        noCases: Bool = false
+        noCases: Bool = false,
+        responder: Bool = false,
+        noOpenCases: Bool = false
     ) {
         self.start = start
+        self.responder = responder
+        self.noOpenCases = noOpenCases
         self.casesOff = casesOff
         self.casesNotReady = casesNotReady
         self.noCases = noCases
@@ -1384,18 +1486,287 @@ final class StandInBackend: Backend {
         return Read.cases(["cases": made + (noCases ? [] : madeUpCases)])
     }
 
-    /// Recorded as "case page"; `gone` for a case that is not the member's.
+    /// Recorded as "case page"; `gone` for a case that is neither the
+    /// member's nor, for a responder, anyone's. As `_get_case`, a
+    /// responder reads every case in the responder's view, their own too.
     func catCase(id: String) async throws -> CatCase {
         try await reach()
-        try inCircle()
-        let made = lock.withLock { () -> [[String: Any]] in
-            kept.append("case page")
-            return opened
+        if casesOff && !responder {
+            throw ApiError(status: 404, code: "not_found", message: "not found")
         }
-        guard let found = (made + madeUpCases).first(where: { ($0["caseId"] as? String) == id }), let read = Read.catCase(found) else {
+        keep("case page")
+        guard let found = stored(id), responder || found.reporter == StandInBackend.memberId,
+              let read = Read.catCase(view(found))
+        else {
             throw ApiError(status: 404, code: "gone", message: "no such case")
         }
         return read
+    }
+
+    /// The made-up member's id, as other people's cases name their
+    /// reporters by theirs.
+    private static let memberId = "u-me"
+
+    /// The cases of other people (a responder's list): one just sent and
+    /// most urgent, its reporter First Tester; one seen, whose reporter's
+    /// account went and who had a case closed as false before, which
+    /// someone else moves on while the member looks at it; and one closed.
+    /// Times hang on the stand-in's clock.
+    private var othersCases: [[String: Any]] {
+        [
+            madeUpCase(
+                "CB3", status: "sent", kinds: ["hurt"], text: "By the bike racks, holding up a paw.", urgency: "now", stay: "stay",
+                cat: nil, photos: ["b3"], steps: [("sent", 1)], outcome: nil
+            ),
+            madeUpCase(
+                "CB2", status: "seen", kinds: ["eyes", "thin"], text: "", urgency: "today", stay: "back",
+                cat: nil, photos: ["b2a", "b2b"], steps: [("sent", 50), ("seen", 49)], outcome: nil
+            ),
+            madeUpCase(
+                "CB1", status: "closed", kinds: ["other"], text: "", urgency: "wait", stay: "no",
+                cat: nil, photos: ["b1"], steps: [("sent", 120), ("seen", 110), ("closed", 100)], outcome: "treated"
+            ),
+        ]
+    }
+
+    /// Who reported each made-up case of other people, and who made each
+    /// later step ("u-gone": an account that went). The member's own
+    /// were reported by the member; their later steps by Second Tester.
+    private static let othersReporters = ["CB3": "u-a", "CB2": "u-gone", "CB1": "u-c"]
+    private static let othersSteppers = ["CB3": "u-b", "CB2": "u-b", "CB1": "u-c"]
+
+    /// The made-up messages, oldest first, by the case's id's end: a
+    /// responder's and the member's on CA3, a responder's on the closed
+    /// CA1. Never a phone number or an address.
+    private func madeUpMessages(_ tail: String) -> [[String: Any]] {
+        let at = { (hours: Double) -> String in
+            ISO8601DateFormatter().string(from: self.start.addingTimeInterval(-hours * 3600))
+        }
+        let line = { (id: String, from: String, name: String, text: String, hours: Double) -> [String: Any] in
+            ["messageId": "01JC00000000000000000000M\(id)", "from": from, "name": name, "text": text, "at": at(hours), "mine": from == "reporter"]
+        }
+        switch tail {
+        case "CA3":
+            return [
+                line("1", "responder", "Second Tester", "Seen it. Is it still near the steps?", 27),
+                line("2", "reporter", displayName, "Yes, under the bench by the steps.", 26),
+            ]
+        case "CA1":
+            return [line("3", "responder", "Second Tester", "Taken to the clinic. Thank you for telling us.", 191)]
+        default:
+            return []
+        }
+    }
+
+    /// Every case the stand-in holds, as stored, with its reporter: the
+    /// member's (opened in this run, then the made-up ones) and other
+    /// people's. Called outside the lock.
+    private func everyCase() -> [(raw: [String: Any], reporter: String?)] {
+        let made = lock.withLock { opened }
+        let mine = (made + (noCases ? [] : madeUpCases)).map { (raw: $0, reporter: Optional(StandInBackend.memberId)) }
+        let others = othersCases.map { raw -> (raw: [String: Any], reporter: String?) in
+            let tail = String(((raw["caseId"] as? String) ?? "").suffix(3))
+            let who = StandInBackend.othersReporters[tail]
+            return (raw: raw, reporter: who == "u-gone" ? nil : who)
+        }
+        return mine + others
+    }
+
+    private func stored(_ id: String) -> (raw: [String: Any], reporter: String?)? {
+        everyCase().first { ($0.raw["caseId"] as? String) == id }
+    }
+
+    /// A case as `case_view` writes it now: what responders did in this
+    /// run, its messages; and in a responder's view who reported it, who
+    /// made each step, and the reporter's false reports before.
+    private func view(_ found: (raw: [String: Any], reporter: String?)) -> [String: Any] {
+        var made = found.raw
+        let id = (made["caseId"] as? String) ?? ""
+        let tail = String(id.suffix(3))
+        let (change, notes) = lock.withLock { (moved[id], written[id] ?? []) }
+        if let change {
+            made["status"] = change.status
+            made["outcome"] = change.outcome.map { $0 as Any } ?? NSNull()
+            made["history"] = ((made["history"] as? [[String: Any]]) ?? []) + change.steps
+        }
+        made["messages"] = madeUpMessages(tail) + notes
+        guard responder else {
+            // To the reporter, the history never says who.
+            made["history"] = ((made["history"] as? [[String: Any]]) ?? []).map { step -> [String: Any] in
+                var plain = step
+                plain["by"] = nil
+                return plain
+            }
+            return made
+        }
+        let mine = found.reporter == StandInBackend.memberId
+        let person = { (userId: String?) -> Any in
+            guard let userId else { return NSNull() }
+            if userId == StandInBackend.memberId {
+                return ["userId": userId, "displayName": self.displayName]
+            }
+            guard let friend = StandInBackend.madeUpFriends.first(where: { $0.person.userId == userId }) else { return NSNull() }
+            return ["userId": userId, "displayName": friend.person.displayName]
+        }
+        made["reporter"] = found.reporter.map { userId -> Any in
+            var shown = (person(userId) as? [String: Any]) ?? [:]
+            shown["avatar"] = NSNull()
+            return shown
+        } ?? NSNull()
+        let stepper = mine ? "u-b" : StandInBackend.othersSteppers[tail]
+        made["history"] = ((made["history"] as? [[String: Any]]) ?? []).enumerated().map { index, step -> [String: Any] in
+            var named = step
+            if named["by"] == nil {
+                named["by"] = person(index == 0 ? found.reporter : stepper)
+            }
+            return named
+        }
+        made["falseReports"] = tail == "CB2" ? 1 : 0
+        return made
+    }
+
+    /// What every responders' route answers someone who is not one.
+    private func asResponder() throws {
+        if !responder {
+            throw ApiError(status: 404, code: "not_found", message: "not found")
+        }
+    }
+
+    /// As `_list_cases` with `state=open`: `now` first, then `today`,
+    /// then `wait`, the oldest first within each. Recorded as "open
+    /// cases"; "-noOpenCases": none.
+    func openCases() async throws -> [CatCase] {
+        try await reach()
+        try asResponder()
+        keep("open cases")
+        let shown = everyCase().map(view).filter { CatCase.steps.dropLast().contains(($0["status"] as? String) ?? "") }
+        let rank = { (made: [String: Any]) -> (Int, String) in
+            (CatCase.urgencies.firstIndex(of: (made["urgency"] as? String) ?? "") ?? CatCase.urgencies.count,
+             (made["createdAt"] as? String) ?? "")
+        }
+        let ordered = shown.sorted { rank($0) < rank($1) }
+        return Read.cases(["cases": noOpenCases ? [] : ordered])
+    }
+
+    /// As `_list_cases` with `state=closed`: the newest closed first, two a
+    /// page here (twenty on the server), so the walk reads a second page
+    /// through the cursor. Recorded as "closed cases 1" and "closed cases
+    /// 2"; a cursor this stand-in did not send is `bad_cursor`.
+    func closedCases(cursor: String?) async throws -> CasePage {
+        try await reach()
+        try asResponder()
+        let from: Int
+        if let cursor {
+            guard let page = Int(cursor.replacingOccurrences(of: "page-", with: "")), cursor.hasPrefix("page-") else {
+                throw ApiError(status: 400, code: "bad_cursor", message: "not a cursor from this API")
+            }
+            from = page
+        } else {
+            from = 0
+        }
+        keep("closed cases \(from / 2 + 1)")
+        let closed = everyCase().map(view).filter { ($0["status"] as? String) == "closed" }
+        let when = { (made: [String: Any]) -> String in
+            (((made["history"] as? [[String: Any]]) ?? []).last?["at"] as? String) ?? ""
+        }
+        let ordered = closed.sorted { when($0) > when($1) }
+        let page = Array(ordered.dropFirst(from).prefix(2))
+        var answer: [String: Any] = ["cases": page]
+        if from + 2 < ordered.count {
+            answer["cursor"] = "page-\(from + 2)"
+        }
+        return Read.casePage(answer)
+    }
+
+    /// As `_set_case_status`: the terms first; forward only, any open
+    /// status straight to closed; the same change again answers the case;
+    /// a closed case is `closed`, a move backwards `changed`, each with the
+    /// case as it is now. CB2 is moved on by someone else (to going) the
+    /// first time the member moves it. Recorded as "case status CA4 going"
+    /// or "case status CA4 closed vet", and "case status CB2 changed".
+    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase {
+        try await reach()
+        try asResponder()
+        try termsFirst()
+        guard let found = stored(id) else {
+            throw ApiError(status: 404, code: "gone", message: "no such case")
+        }
+        guard CatCase.steps.dropFirst().contains(status),
+              status == "closed" ? CatCase.outcomes.contains(outcome ?? "") : outcome == nil
+        else {
+            throw ApiError(status: 400, code: nil, message: "not a status or an outcome the server takes")
+        }
+        let tail = String(id.suffix(3))
+        let at = ISO8601DateFormatter().string(from: start)
+        let first = lock.withLock { () -> Bool in
+            guard tail == "CB2", !raced.contains(id) else { return false }
+            raced.insert(id)
+            moved[id] = (status: "going", outcome: nil, steps: [["status": "going", "at": at, "by": ["userId": "u-c", "displayName": "Third Tester"]]])
+            return true
+        }
+        let now = view(found)
+        let current = (now["status"] as? String) ?? ""
+        if first {
+            keep("case status \(tail) changed")
+            throw ApiError(status: 409, code: "changed", message: "someone changed this case first", current: Read.catCase(now))
+        }
+        if current == status && (now["outcome"] as? String) == outcome {
+            keep("case status \(tail) again")
+            return Read.catCase(now)!
+        }
+        if current == "closed" {
+            keep("case status \(tail) closed already")
+            throw ApiError(status: 409, code: "closed", message: "this case is closed", current: Read.catCase(now))
+        }
+        guard let here = CatCase.steps.firstIndex(of: current), let there = CatCase.steps.firstIndex(of: status), there > here else {
+            keep("case status \(tail) changed")
+            throw ApiError(status: 409, code: "changed", message: "someone changed this case first", current: Read.catCase(now))
+        }
+        lock.withLock {
+            let before = moved[id]?.steps ?? []
+            moved[id] = (status: status, outcome: outcome, steps: before + [["status": status, "at": at, "by": ["userId": StandInBackend.memberId, "displayName": displayName]]])
+        }
+        keep("case status \(tail) \(status)\(outcome.map { " \($0)" } ?? "")")
+        return Read.catCase(view(found))!
+    }
+
+    /// As `_post_case_message`: the reporter or a responder; the terms
+    /// first; the same id again answers the first message; `closed` on a
+    /// closed case; thirty a day per case. Recorded as "case message CA3
+    /// from reporter": never the words.
+    func sendCaseMessage(caseId: String, messageId: String, text: String) async throws -> CatCase.Message {
+        try await reach()
+        guard let found = stored(caseId), responder || (found.reporter == StandInBackend.memberId && !casesOff) else {
+            throw ApiError(status: 404, code: "gone", message: "no such case")
+        }
+        try termsFirst()
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard ScanFlow.isUlid(messageId), !words.isEmpty, ScanFlow.length(words) <= CatCase.messageLimit else {
+            throw ApiError(status: 400, code: nil, message: "not a message the server takes")
+        }
+        let tail = String(caseId.suffix(3))
+        if let again = lock.withLock({ (written[caseId] ?? []).first { ($0["messageId"] as? String) == messageId } }) {
+            keep("case message \(tail) again")
+            return Read.caseMessage(again)!
+        }
+        if (view(found)["status"] as? String) == "closed" {
+            keep("case message \(tail) closed")
+            throw ApiError(status: 409, code: "closed", message: "this case is closed")
+        }
+        if lock.withLock({ (written[caseId] ?? []).count >= 30 }) {
+            keep("case message \(tail) rate_limited")
+            throw ApiError(status: 429, code: "rate_limited", message: "Too many of these for now. Try again later.")
+        }
+        let from = found.reporter == StandInBackend.memberId ? "reporter" : "responder"
+        let message: [String: Any] = [
+            "messageId": messageId, "from": from, "name": displayName, "text": words,
+            "at": ISO8601DateFormatter().string(from: start), "mine": true,
+        ]
+        lock.withLock {
+            written[caseId, default: []].append(message)
+        }
+        keep("case message \(tail) from \(from)")
+        return Read.caseMessage(message)!
     }
 
     /// Recorded as "achievements", or "achievements 503" under
@@ -1890,7 +2261,8 @@ final class StandInBackend: Backend {
                 inviteCode: StandInBackend.ownCode,
                 achievements: true,
                 feeding: !feedingOff,
-                casesMember: !casesOff
+                casesMember: !casesOff,
+                casesResponder: responder
             )
         }
     }
