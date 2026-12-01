@@ -1217,10 +1217,16 @@ RATE_ACTIONS = {
 }
 # Counted once per cat as well: `{userId}#suggestions#{catId}`.
 RATE_ACTIONS_PER_CAT = {86400: ("suggestions",)}
+# Counted per case only: `{userId}#messages#{caseId}` (H1, messages on a
+# case). Deleted by `clear_case_messages`, which knows the cases.
+RATE_ACTIONS_PER_CASE = {86400: ("messages",)}
 RATE_LOOKBACK_S = 4 * 86400
 # What a report about a deleted person names instead of their id.
 DELETED = "deleted"
 REPORT_STATUSES = ("open", "actioned", "dismissed")
+# Where a case can be (src/common/cases.py's STATUSES; this Lambda does
+# not import it, and a test holds the two lists together).
+CASE_STATUSES = ("sent", "seen", "going", "closed")
 
 
 def _being_deleted(user_pk):
@@ -1580,7 +1586,11 @@ def clear_cases(profile):
     (`GSI1`), and every change of status they made names `deleted`. The
     case keeps its encounter and photos, which the dataset keeps (D14).
     Found through the reporter's index: a case is opened before the person
-    asked to be deleted, so the index has had time to hold it."""
+    asked to be deleted, so the index has had time to hold it.
+
+    A responder's changes of status on anyone's case name `deleted` too,
+    found through the list of cases by status (`GSI2`). Their messages on
+    a case (`clear_case_messages`) are treated the same way."""
     me = profile["userId"]
     for case in _gsi("GSI1", "GSI1PK", f"CASESBY#{me}"):
         history = [
@@ -1593,6 +1603,52 @@ def clear_cases(profile):
                 UpdateExpression="SET history = :history REMOVE reporterId, GSI1PK, GSI1SK",
                 ConditionExpression="reporterId = :me",
                 ExpressionAttributeValues={":me": me, ":history": history},
+            )
+        except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+            pass  # done already
+    for status in CASE_STATUSES:
+        for case in _gsi("GSI2", "GSI2PK", f"CASES#{status}"):
+            _clear_case_history(case, me)
+    clear_case_messages(profile)
+
+
+def _clear_case_history(case, me):
+    """`by` names `deleted` where it named this person; written only while
+    the history is still the one read, read again if it moved."""
+    for _ in range(DELETE_ATTEMPTS):
+        old = case.get("history") or []
+        if not any(h.get("by") == me for h in old):
+            return
+        new = [{**h, "by": DELETED} if h.get("by") == me else h for h in old]
+        try:
+            social_table.update_item(
+                Key={"PK": case["PK"], "SK": "META"},
+                UpdateExpression="SET history = :new",
+                ConditionExpression="history = :old",
+                ExpressionAttributeValues={":new": new, ":old": old},
+            )
+            return
+        except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+            case = _get(case["PK"], "META") or {}
+
+
+def clear_case_messages(profile):
+    """A person's messages on cases stay, as their cases do, with them cut
+    out: the writer's id names `deleted`, and the person's own index of
+    them (`GSI1`) goes; which side wrote it (`from`) and the words stay.
+    Their message counters, one per case, go first, while the index still
+    says which cases they wrote on."""
+    me = profile["userId"]
+    messages = _gsi("GSI1", "GSI1PK", f"CASEMSGBY#{me}")
+    for rate_pk in _case_rate_keys(me, {m["caseId"] for m in messages}, time.time()):
+        social_table.delete_item(Key={"PK": rate_pk, "SK": "META"})
+    for message in messages:
+        try:
+            social_table.update_item(
+                Key={"PK": message["PK"], "SK": message["SK"]},
+                UpdateExpression="SET authorId = :deleted REMOVE GSI1PK, GSI1SK",
+                ConditionExpression="authorId = :me",
+                ExpressionAttributeValues={":me": me, ":deleted": DELETED},
             )
         except social_table.meta.client.exceptions.ConditionalCheckFailedException:
             pass  # done already
@@ -1637,6 +1693,18 @@ def _rate_keys(me, cats, now):
                 keys.append(f"RATE#{me}#{action}#{start}")
             for action in per_cat:
                 keys += [f"RATE#{me}#{action}#{cat}#{start}" for cat in cats]
+            start -= window
+    return keys
+
+
+def _case_rate_keys(me, case_ids, now):
+    """Every message counter this person may still have on these cases."""
+    keys = []
+    for window, actions in RATE_ACTIONS_PER_CASE.items():
+        start = int(now // window) * window
+        while start > now - RATE_LOOKBACK_S - window:
+            for action in actions:
+                keys += [f"RATE#{me}#{action}#{case}#{start}" for case in sorted(case_ids)]
             start -= window
     return keys
 

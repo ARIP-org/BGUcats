@@ -93,7 +93,7 @@ KINDS = {
         (
             "What a person writes or chooses: posts, name ideas and votes, likes, "
             "feedings, new-cat proposals, reports, cases for a cat that is hurt or "
-            "sick, and which cat they said they met."
+            "sick with the messages on them, and which cat they said they met."
         ),
     ),
     USER_ID: (
@@ -189,7 +189,7 @@ KEYS = {
     "META": ((), "the main item of whatever its partition is"),
     # ---- bgucats-social: people
     "USER#": ((USER_ID,), "everything of one account, under its id"),
-    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, and the two cases marks an admin sets (may open a case, responder; H1), never sent to another member"),
+    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, the two cases marks an admin sets (may open a case, responder; H1), and how many of their cases were closed as false reports with whether that stopped their cases (CA8), never sent to another member"),
     "IDENTITY#": ((EMAIL, USER_ID), "sign-in: from an email to its account"),
     "USERNAME#": ((USER_ID,), "from a username to its account"),
     "INVITE#": ((USER_ID,), "from an invite code to its account"),
@@ -245,6 +245,9 @@ KEYS = {
     "CASE#": ((CONTENT, PHOTOS), "a case: who reported it, what is wrong with the cat (an animal's health), their words, and which of their photos"),
     "CASES#": ((), "an index: cases by state"),
     "CASESBY#": ((USER_ID,), "an index: a person's own cases"),
+    "MSG#": ((CONTENT,), "a message on a case, between its reporter and a responder: who wrote it, from which side, and their words"),
+    "MSG": ((CONTENT,), "a message on a case, between its reporter and a responder: who wrote it, from which side, and their words"),
+    "CASEMSGBY#": ((USER_ID,), "an index: a person's own messages on cases"),
     "SETTINGS#": ((EMAIL,), "the account's number to call for cases and the admin who set it, by email; the number may be someone's phone, not the app user's (see Phone Number)"),
 }
 
@@ -260,7 +263,7 @@ ELSEWHERE = [
 NOTES = [
     "**Tracking: no.** Nothing is shared with a data broker or joined with anyone else's data for advertising. There is no advertising SDK and no analytics SDK in the app.",
     "**Who else holds it.** Amazon Web Services stores and runs everything, as a processor. Google is asked who a person is at sign-in and is sent nothing else. When moderation is built (C1) Google will also be sent what is about to become public; this file changes with it.",
-    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made and cases they opened stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
+    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made, cases they opened and their messages on cases stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
     "**Not from the iPhone app.** The Telegram bot's contributors are in the same tables (`SUBMITTER#`, `TGMSG#`) under a salted hash, and the landing page counts visits with no visitor in them. Neither is the app's collection.",
 ]
 

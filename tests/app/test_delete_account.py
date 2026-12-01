@@ -52,6 +52,10 @@ REPORT_BY = "01JD0000000000000000000RP1"
 REPORT_OF = "01JD0000000000000000000RP2"
 PHONE = "phone-0001"
 CASE = "01JD0000000000000000000CS1"
+ADMINS_CASE = "01JD0000000000000000000CS2"
+MESSAGE = "01JD0000000000000000000MS1"
+ADMINS_MESSAGE = "01JD0000000000000000000MS2"
+RESPONDERS_MESSAGE = "01JD0000000000000000000MS3"
 
 
 def jpeg():
@@ -228,6 +232,55 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=HELPER,
         )
     )
+    # On their case they wrote a message, and the admin (a responder with
+    # the flag on) answered and saw it (H1, third piece).
+    ok(
+        call(
+            "POST",
+            f"/api/v1/cases/{CASE}/messages",
+            {"messageId": MESSAGE, "text": "Still under the bench."},
+            email=HELPER,
+        )
+    )
+    ok(
+        call(
+            "POST",
+            f"/api/v1/cases/{CASE}/messages",
+            {"messageId": ADMINS_MESSAGE, "text": "On my way."},
+            email=ADMIN,
+        )
+    )
+    ok(call("PUT", f"/api/v1/cases/{CASE}/status", {"status": "seen"}, email=ADMIN))
+    # And as a responder they moved on, and wrote on, the admin's case.
+    campus["social"].update_item(
+        Key={"PK": f"USER#{ids[HELPER]}", "SK": "PROFILE"},
+        UpdateExpression="SET casesResponder = :on",
+        ExpressionAttributeValues={":on": True},
+    )
+    ok(
+        call(
+            "POST",
+            "/api/v1/cases",
+            {
+                "caseId": ADMINS_CASE,
+                "sessionId": SECOND,
+                "photoIds": [SECOND_PHOTO],
+                "kinds": ["thin"],
+                "urgency": "wait",
+                "canStay": "no",
+            },
+            email=ADMIN,
+        )
+    )
+    ok(call("PUT", f"/api/v1/cases/{ADMINS_CASE}/status", {"status": "going"}, email=HELPER))
+    ok(
+        call(
+            "POST",
+            f"/api/v1/cases/{ADMINS_CASE}/messages",
+            {"messageId": RESPONDERS_MESSAGE, "text": "I can look this evening."},
+            email=HELPER,
+        )
+    )
     # A phone, and a profile photo.
     ok(
         call(
@@ -384,7 +437,29 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
     case = get(social, f"CASE#{CASE}", "META")
     assert "reporterId" not in case and "GSI1PK" not in case
     assert case["history"][0]["by"] == events.DELETED
-    assert (case["status"], case["sessionId"]) == ("sent", THIRD_SESSION)
+    assert case["history"][1]["by"] == world["ids"][ADMIN]
+    assert (case["status"], case["sessionId"]) == ("seen", THIRD_SESSION)
+    # Their messages stay too, the same way: the side they wrote from and
+    # the words, the writer `deleted`, off their index. The admin's stay
+    # the admin's.
+    theirs = get(social, f"CASE#{CASE}", f"MSG#{MESSAGE}")
+    assert (theirs["authorId"], theirs["from"]) == (events.DELETED, "reporter")
+    assert theirs["text"] == "Still under the bench." and "GSI1PK" not in theirs
+    admins = get(social, f"CASE#{CASE}", f"MSG#{ADMINS_MESSAGE}")
+    assert admins["authorId"] == world["ids"][ADMIN]
+    # As a responder: their change of status on the admin's case names
+    # `deleted`, and their message there is cut out of the same way.
+    other = get(social, f"CASE#{ADMINS_CASE}", "META")
+    assert [h["by"] for h in other["history"]] == [world["ids"][ADMIN], events.DELETED]
+    assert other["reporterId"] == world["ids"][ADMIN] and other["status"] == "going"
+    answer = get(social, f"CASE#{ADMINS_CASE}", f"MSG#{RESPONDERS_MESSAGE}")
+    assert (answer["authorId"], answer["from"]) == (events.DELETED, "responder")
+    # Read by the admin: the deleted person is nobody.
+    status, read = call("GET", f"/api/v1/cases/{ADMINS_CASE}", email=ADMIN)
+    assert status == 200, read
+    assert read["case"]["history"][1]["by"] is None
+    assert read["case"]["messages"][0]["name"] is None
+    assert read["case"]["messages"][0]["from"] == "responder"
     # The proposal stays for the desk, with no proposer.
     proposal = get(social, f"PROPOSAL#{PROPOSAL}", "META")
     assert proposal["status"] == "open" and "proposerId" not in proposal
@@ -575,17 +650,22 @@ def test_the_rate_counters_are_the_member_apis_own():
     ).read_text()
     found = set()
     for match in re.finditer(
-        r'limits\.take\(\s*social_table,\s*f"\{[^}]+\}#(\w+)(#\{cat_id\})?",\s*\w+,\s*(\d+)',
+        r'limits\.take\(\s*social_table,\s*f"\{[^}]+\}#(\w+)(#\{(?:cat|case)_id\})?",\s*\w+,\s*(\d+)',
         source,
     ):
-        action, per_cat, window = match.group(1), match.group(2), int(match.group(3))
-        found.add((action, window, bool(per_cat)))
+        action, per, window = match.group(1), match.group(2), int(match.group(3))
+        found.add((action, window, (per or "").strip("#{}") or None))
     expected = {
-        (a, w, False) for w, actions in events.RATE_ACTIONS.items() for a in actions
+        (a, w, None) for w, actions in events.RATE_ACTIONS.items() for a in actions
     }
     expected |= {
-        (a, w, True)
+        (a, w, "cat_id")
         for w, actions in events.RATE_ACTIONS_PER_CAT.items()
+        for a in actions
+    }
+    expected |= {
+        (a, w, "case_id")
+        for w, actions in events.RATE_ACTIONS_PER_CASE.items()
         for a in actions
     }
     assert found == expected
@@ -751,3 +831,11 @@ def test_with_no_cognito_user_recorded_the_job_still_runs(pool):
     assert world["cognito"].calls == []
     assert holding(world["social"], me) == set()
     assert HELPERS_SIGN_IN in users(world)
+
+
+def test_the_job_knows_every_status_a_case_can_have():
+    """The job finds a responder's changes through the list of cases by
+    status (`CASES#{status}`): it must know every status there is."""
+    from common import cases
+
+    assert events.CASE_STATUSES == cases.STATUSES
