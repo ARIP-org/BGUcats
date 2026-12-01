@@ -40,6 +40,9 @@ struct World {
     /// The Scan screen hands out drawn photos instead of opening the camera
     /// or the gallery (a UI test: the simulator has neither).
     let drawn: Bool
+    /// The model: it looks at an encounter's photos and ranks the cats for
+    /// "Which cat?".
+    let recognizer: Recognizer
 
     /// The real one, or the stand-in when a UI test started the app.
     @MainActor
@@ -63,6 +66,8 @@ struct World {
             // "-noOpenCases": no case is open for the responders.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
+            // "-model": a stand-in model ranks the cats; otherwise there is
+            // none, as on a phone that has none yet.
             var world = World.standIn(
                 signedIn: !arguments.contains("-signedOut"),
                 ends: arguments.contains("-signInEnds"),
@@ -80,7 +85,8 @@ struct World {
                 casesNotReady: arguments.contains("-casesNotReady"),
                 noCases: arguments.contains("-noCases"),
                 responder: arguments.contains("-responder"),
-                noOpenCases: arguments.contains("-noOpenCases")
+                noOpenCases: arguments.contains("-noOpenCases"),
+                model: arguments.contains("-model")
             )
             // "-look dark": the test names the look it is about to
             // picture. Asking the simulator to change its appearance did
@@ -95,6 +101,7 @@ struct World {
         let trail = Trail()
         let auth = Auth(vault: KeychainVault(), trail: trail)
         let backend = LiveBackend(auth: auth, trail: trail)
+        let photos = NetPhotos()
         return World(
             trail: trail,
             now: Date.init,
@@ -102,10 +109,11 @@ struct World {
             look: nil,
             gate: auth,
             backend: backend,
-            photos: NetPhotos(),
+            photos: photos,
             outbox: Outbox(folder: Outbox.home, backend: backend, trail: trail),
             places: DevicePlaces(),
-            drawn: false
+            drawn: false,
+            recognizer: Recognizer(source: SiteModel(trail: trail), backend: backend, photos: photos, trail: trail)
         )
     }
 
@@ -129,7 +137,8 @@ struct World {
         casesNotReady: Bool = false,
         noCases: Bool = false,
         responder: Bool = false,
-        noOpenCases: Bool = false
+        noOpenCases: Bool = false,
+        model: Bool = false
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
         var tick = 0.0
@@ -175,6 +184,8 @@ struct World {
                 + #""proposal":{"nameIdea":"","coat":"purple","traits":[]}}"#
             try? Data(kept.utf8).write(to: queue.appendingPathComponent("flow.json"))
         }
+        let photos = DrawnPhotos()
+        let source: ModelSource = model ? StandInModel(trail: trail) : NoModel()
         return World(
             trail: trail,
             now: { start },
@@ -182,13 +193,14 @@ struct World {
             look: nil,
             gate: gate,
             backend: backend,
-            photos: DrawnPhotos(),
+            photos: photos,
             // A retry waits long enough for its picture to be taken and its
             // words read: twelve seconds were not, on a slow Mac
             // (2026-11-29, the scan walk read the words after the retry).
             outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [20]),
             places: StandInPlaces(),
-            drawn: true
+            drawn: true,
+            recognizer: Recognizer(source: source, backend: backend, photos: photos, trail: trail)
         )
     }
 }
