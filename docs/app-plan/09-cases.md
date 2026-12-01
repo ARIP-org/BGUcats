@@ -293,8 +293,9 @@ through a pointer the desk writes on the profile when the mark is set
 scan. A case still `sent` carries `waiting: {since, overdue}` in every
 view, `overdue` once two hours have passed (`WAIT_FOR_A_PERSON`),
 worked out when it is read. Nothing is sent until a phone registers (N2)
-and Apple's key is set (O7). Left for the owner's lane: the events
-Lambda's `FLAGS` variable in `infra/main/events.tf` (until then it reads
-no `cases` flag and tells nothing of a case). Left for a question to the
+and Apple's key is set (O7). The events Lambda gets the account's
+`FLAGS` from `infra/main/events.tf` since #220 (the owner's lane), the
+same value the member API and the desk get, so where `cases` is on it
+tells of a case once that is deployed. Left for a question to the
 owner: the second push after 30 minutes and the reporter's push at two
 hours, which need something that runs on a clock.
