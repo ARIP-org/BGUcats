@@ -86,7 +86,9 @@ def embed(model, inputs):
     import torch
 
     with torch.inference_mode():
-        return np.stack([model(torch.from_numpy(x))[0].numpy() for x in inputs]).astype(np.float32)
+        return np.stack([model(torch.from_numpy(x))[0].numpy() for x in inputs]).astype(
+            np.float32
+        )
 
 
 def rounded(model, how):
@@ -107,7 +109,11 @@ def rounded(model, how):
         for module in copied.modules():
             for name, param in list(module.named_parameters(recurse=False)):
                 data = param.data
-                if how == "w8" and name == "weight" and isinstance(module, nn.Linear | nn.Conv2d):
+                if (
+                    how == "w8"
+                    and name == "weight"
+                    and isinstance(module, nn.Linear | nn.Conv2d)
+                ):
                     flat = data.reshape(data.shape[0], -1)
                     scale = flat.abs().amax(dim=1).clamp_min(1e-12) / 127
                     q = torch.round(flat / scale[:, None]).clamp(-127, 127)
@@ -129,13 +135,19 @@ def patch_int_cast():
     """
     from coremltools.converters.mil import Builder as mb
     from coremltools.converters.mil.frontend.torch.ops import _get_inputs
-    from coremltools.converters.mil.frontend.torch.torch_op_registry import register_torch_op
+    from coremltools.converters.mil.frontend.torch.torch_op_registry import (
+        register_torch_op,
+    )
 
     @register_torch_op(torch_alias=["int"], override=True)
     def _int(context, node):
         x = _get_inputs(context, node, expected=1)[0]
         if x.val is not None:
-            context.add(mb.const(val=np.int32(int(np.asarray(x.val).reshape(-1)[0])), name=node.name))
+            context.add(
+                mb.const(
+                    val=np.int32(int(np.asarray(x.val).reshape(-1)[0])), name=node.name
+                )
+            )
         else:
             context.add(mb.cast(x=x, dtype="int32", name=node.name))
 
@@ -149,13 +161,19 @@ def convert(model, out_dir, variant):
     traced = torch.jit.trace(model, torch.rand(1, 3, INPUT_SIZE, INPUT_SIZE))
     fp16 = ct.convert(
         traced,
-        inputs=[ct.TensorType(name="image", shape=(1, 3, INPUT_SIZE, INPUT_SIZE), dtype=np.float32)],
+        inputs=[
+            ct.TensorType(
+                name="image", shape=(1, 3, INPUT_SIZE, INPUT_SIZE), dtype=np.float32
+            )
+        ],
         outputs=[ct.TensorType(name="embedding", dtype=np.float32)],
         convert_to="mlprogram",
         compute_precision=ct.precision.FLOAT16,
         minimum_deployment_target=ct.target.iOS18,
     )
-    fp16.short_description = f"MegaDescriptor-{variant}, zero-shot, for the BGU Cats app"
+    fp16.short_description = (
+        f"MegaDescriptor-{variant}, zero-shot, for the BGU Cats app"
+    )
     fp16.license = "CC BY-NC 4.0 (BVRA/MegaDescriptor)"
     w8 = ct.optimize.coreml.linear_quantize_weights(
         fp16,
@@ -176,7 +194,9 @@ def convert(model, out_dir, variant):
 
 
 def size_mb(path):
-    return round(sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file()) / 2**20, 1)
+    return round(
+        sum(f.stat().st_size for f in Path(path).rglob("*") if f.is_file()) / 2**20, 1
+    )
 
 
 def main(argv=None):
@@ -184,7 +204,9 @@ def main(argv=None):
     parser.add_argument("--out", default="research/runs/coreml")
     parser.add_argument("--variant", default="T-224")
     parser.add_argument("--random-inputs", type=int, default=16)
-    parser.add_argument("--no-convert", action="store_true", help="the checks only, no coremltools")
+    parser.add_argument(
+        "--no-convert", action="store_true", help="the checks only, no coremltools"
+    )
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 
@@ -196,10 +218,18 @@ def main(argv=None):
 
     tests = [pattern(name) for name in PATTERNS]
     rng = np.random.default_rng(0)
-    random = [rng.random((1, 3, INPUT_SIZE, INPUT_SIZE), dtype=np.float32) for _ in range(args.random_inputs)]
+    random = [
+        rng.random((1, 3, INPUT_SIZE, INPUT_SIZE), dtype=np.float32)
+        for _ in range(args.random_inputs)
+    ]
     reference = embed(model, tests + random)
 
-    report = {"model": args.variant, "selftest_floor": SELFTEST_FLOOR, "files": {}, "simulated": {}}
+    report = {
+        "model": args.variant,
+        "selftest_floor": SELFTEST_FLOOR,
+        "files": {},
+        "simulated": {},
+    }
     for how in ("fp16", "w8"):
         got = embed(rounded(model, how), tests + random)
         cos = (got * reference).sum(axis=1)
