@@ -66,32 +66,50 @@ struct FailedView: View {
     }
 }
 
-/// The four tabs. The bar is the system's own, so its glass is iOS's and
-/// follows the phone's settings (transparency, contrast, text size).
+/// The three tabs of the design (docs/ui-v4-spec.md, §3): Feed, Scan and
+/// Social. The bar is the system's own, so its glass is iOS's and follows
+/// the phone's settings (transparency, contrast, text size), and it
+/// shrinks to one circle as a screen scrolls down. Scan is an action, not
+/// a place: it opens the camera over everything, a task with an end, and
+/// the tab that was open stays selected under it. The cats' gallery is
+/// pushed from Feed, the member's own page from Social.
 enum AppTab: String, CaseIterable {
-    case cats, scan, home, profile
+    case feed, scan, social
 }
 
 struct TabsView: View {
     let world: World
     @ObservedObject var session: Session
     let me: Me
-    @State private var tab: AppTab = .home
+    @State private var tab: AppTab = .feed
+    @State private var scanning = false
 
     var body: some View {
-        TabView(selection: $tab) {
-            Tab("Cats", systemImage: "cat", value: AppTab.cats) {
-                CatsView(world: world, session: session)
+        TabView(selection: Binding(get: { tab }, set: { chosen in
+            if chosen == .scan {
+                scanning = true
+                world.trail.mark("tab: scan")
+            } else {
+                tab = chosen
             }
-            Tab("Scan a cat", systemImage: "camera", value: AppTab.scan) {
-                ScanView(world: world, session: session)
-            }
-            Tab("Home", systemImage: "house", value: AppTab.home) {
+        })) {
+            Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed) {
                 FeedView(world: world, session: session)
             }
-            Tab("Profile", systemImage: "person.crop.circle", value: AppTab.profile) {
+            Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {
+                Color.clear
+            }
+            Tab("Social", systemImage: "person.2.fill", value: AppTab.social) {
                 ProfileView(world: world, session: session, me: me)
             }
+        }
+        .tint(.orange)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .fullScreenCover(isPresented: $scanning) {
+            // The terms are asked over the camera too: a dialog of the
+            // tabs' cannot show while the cover is up.
+            ScanView(world: world, session: session)
+                .termsDialog(session)
         }
         .onChange(of: tab) { _, opened in
             world.trail.mark("tab: \(opened.rawValue)")
