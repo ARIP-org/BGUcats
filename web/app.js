@@ -1892,7 +1892,8 @@ const ROLE_HELP = {
 // lifted. An admin is not banned (the API refuses), so admins have no
 // button. With the account's `cases` flag on (09-cases.md, H1), each person
 // also has the two cases marks: "May open cases" (the small circle) and
-// "Responder". An admin is both whatever the switches say.
+// "Responder". An admin is both whatever the switches say. A person whose
+// cases two false reports stopped has "Lift" beside them.
 function appPeoplePanel(people, admins, casesOn = false) {
   if (!people.length) return null;
   const roles = Object.fromEntries(admins.map((a) => [a.email, a.role]));
@@ -1933,6 +1934,7 @@ function appPeoplePanel(people, admins, casesOn = false) {
             : isAdminToo
               ? el("span", { className: "tag", textContent: "admin: opens and acts on cases" })
               : casesSwitches(p),
+          casesOn && p.casesStopped ? casesStop(p) : null,
         ]);
       }),
     ),
@@ -1966,6 +1968,29 @@ function casesSwitches(p) {
   return el("span", { className: "cases-switches" }, [
     one("member", "casesMember", "May open cases", { on: "may open cases", off: "may no longer open cases" }),
     one("responder", "casesResponder", "Responder", { on: "is a responder", off: "is no longer a responder" }),
+  ]);
+}
+
+// Two of a person's cases closed as false reports stop their cases (CA8):
+// they open none until an admin looks and lifts it here. The count stays,
+// so the next false report stops them again.
+function casesStop(p) {
+  const lift = button("Lift", "btn btn-sm", async () => {
+    const ok = await confirmAction({
+      title: `Lift the stop on @${p.username}'s cases?`,
+      text: "Two of their cases were closed as false reports. Once lifted they can open cases again; the next false report stops them again.",
+      ok: "Lift",
+      danger: false,
+    });
+    if (!ok) return;
+    await put(`/people/${p.userId}/cases`, { stopped: false });
+    toast(`@${p.username} can open cases again`);
+    render();
+  });
+  lift.setAttribute("aria-label", `Lift the stop on @${p.username}'s cases`);
+  return el("span", { className: "cases-stop" }, [
+    el("span", { className: "tag", textContent: "cases stopped: false reports" }),
+    lift,
   ]);
 }
 
