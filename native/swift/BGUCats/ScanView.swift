@@ -9,6 +9,11 @@ import UIKit
 /// (ScanPages.swift), pages
 /// pushed over this one by the flow's step (`ScanFlow`). Leaving after
 /// "Send" makes no post: the photos are sent either way.
+///
+/// For the small circle, "A cat needs help" beside it (#221): the same
+/// camera, the same queue and write order, then straight to the case form
+/// (Cases.swift), never "Which cat?". Leaving before the form is sent
+/// leaves an encounter with its photos and no case.
 struct ScanView: View {
     let world: World
     let session: Session
@@ -23,6 +28,8 @@ struct ScanView: View {
     @State private var drawn = 0
     /// The case form, opened from the encounter's line; nil when shut.
     @State private var caseDraft: CaseDraft?
+    /// "A cat needs help" was tapped: the photos being taken are a case's.
+    @State private var alone = false
 
     init(world: World, session: Session) {
         self.world = world
@@ -67,11 +74,23 @@ struct ScanView: View {
         }
         .onDisappear { world.places.stop() }
         .fullScreenCover(isPresented: $camera) {
-            CameraView(took: { image in took(image) }, close: { camera = false })
+            CameraView(took: { image in took(image) }, close: {
+                camera = false
+                // Closed with no photo: back to the first page as it was.
+                if chosen.isEmpty && !working {
+                    alone = false
+                }
+            })
                 .ignoresSafeArea()
         }
         .onChange(of: picked) { _, items in
             Task { await read(items) }
+        }
+        // Every photo of a case's removed: the first page as it was.
+        .onChange(of: chosen.isEmpty) { _, empty in
+            if empty {
+                alone = false
+            }
         }
         .sheet(item: $caseDraft) { draft in
             CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
@@ -127,6 +146,25 @@ struct ScanView: View {
             if working {
                 ProgressView()
             }
+            caseStart
+        }
+    }
+
+    /// A quiet second entry for the small circle alone (`cases.member`):
+    /// the same camera, for a case on its own.
+    @ViewBuilder private var caseStart: some View {
+        if session.me?.casesMember == true {
+            Button {
+                world.trail.mark("case: started on its own")
+                alone = true
+                take()
+            } label: {
+                Label(CasesWords.start, systemImage: "cross.case")
+                    .font(.subheadline)
+            }
+            .buttonStyle(.borderless)
+            .padding(.top, 8)
+            .accessibilityIdentifier("scan.case-start")
         }
     }
 
@@ -155,9 +193,17 @@ struct ScanView: View {
                 Text(chosen.count == 1 ? "1 photo" : "\(chosen.count) photos")
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("scan.count")
+                if alone {
+                    Label(CasesWords.startHint, systemImage: "cross.case")
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("scan.case-hint")
+                }
                 VStack(alignment: .leading) {
                     takeButton
-                    galleryButton
+                    // A case's photos come from the camera alone.
+                    if !alone {
+                        galleryButton
+                    }
                 }
                 .buttonStyle(.glass)
                 if working {
@@ -166,7 +212,7 @@ struct ScanView: View {
                 Button {
                     send()
                 } label: {
-                    Label("Send", systemImage: "paperplane")
+                    Label(alone ? CasesWords.next : "Send", systemImage: alone ? "arrow.forward" : "paperplane")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.glassProminent)
@@ -180,12 +226,7 @@ struct ScanView: View {
 
     @ViewBuilder private var takeButton: some View {
         Button {
-            if world.drawn {
-                drawn += 1
-                took(DrawnPhotos.draw("camera \(drawn)"))
-            } else {
-                camera = true
-            }
+            take()
         } label: {
             Label("Take a photo", systemImage: "camera")
         }
@@ -215,6 +256,16 @@ struct ScanView: View {
                 Label("Choose from the gallery", systemImage: "photo.on.rectangle")
             }
             .accessibilityIdentifier("scan.gallery")
+        }
+    }
+
+    /// The camera; in UI tests, a drawn photo at once.
+    private func take() {
+        if world.drawn {
+            drawn += 1
+            took(DrawnPhotos.draw("camera \(drawn)"))
+        } else {
+            camera = true
         }
     }
 
@@ -267,13 +318,19 @@ struct ScanView: View {
 
     private func send() {
         let photos = chosen
+        let forCase = alone
         working = true
         Task {
             defer { working = false }
             do {
-                try await world.outbox.send(photos, lateFix: world.places.fix)
+                try await world.outbox.send(photos, lateFix: world.places.fix, alone: forCase)
                 chosen = []
+                alone = false
                 world.trail.mark("scan: sent \(photos.count) photos")
+                // A case on its own: straight to its form.
+                if forCase, let flow = world.outbox.flow {
+                    caseDraft = CaseDraft(flow: flow)
+                }
                 // The model looks at them while they upload.
                 world.recognizer.look(photos.map { (id: $0.id, jpeg: $0.jpeg) })
             } catch {
@@ -308,7 +365,7 @@ struct ScanView: View {
                         }
                     }
                 }
-                if let flow = outbox.flow, !flow.ended {
+                if let flow = outbox.flow, !flow.ended, !flow.isAlone {
                     Text("Say which cat it was, and post it if you like. Or leave it here: the photos are sent either way.")
                         .foregroundStyle(.secondary)
                     Button {
@@ -335,15 +392,29 @@ struct ScanView: View {
     /// no alert, no badge, nothing to dismiss. It opens the case form.
     @ViewBuilder private var caseLine: some View {
         if session.me?.casesMember == true, let flow = outbox.flow {
-            Button {
-                world.trail.mark("case: line tapped")
-                caseDraft = CaseDraft(flow: flow)
-            } label: {
-                Label(CasesWords.line, systemImage: "cross.case")
-                    .font(.subheadline)
+            if flow.isAlone {
+                // A case's photos alone: the way back to its form.
+                Button {
+                    world.trail.mark("case: form again")
+                    caseDraft = CaseDraft(flow: flow)
+                } label: {
+                    Label(CasesWords.toForm, systemImage: "cross.case")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .controlSize(.large)
+                .accessibilityIdentifier("scan.case")
+            } else {
+                Button {
+                    world.trail.mark("case: line tapped")
+                    caseDraft = CaseDraft(flow: flow)
+                } label: {
+                    Label(CasesWords.line, systemImage: "cross.case")
+                        .font(.subheadline)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityIdentifier("scan.case")
             }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("scan.case")
         }
     }
 
