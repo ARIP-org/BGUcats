@@ -376,7 +376,10 @@ defined, one iOS version, nothing that signs.
   Engine where it can. "Send" hands it the encounter's photos, up to
   eight spread over it, each read at 1024 px, its centre square scaled
   to 224 (the web app's `pixelsOfBlob`); their vectors stay in memory.
-  "Which cat?" shows the list at once and the guess when it comes:
+  "Which cat?" shows the list at once and the guess when it comes (on an
+  admin's phone still learning the labeled photos, it waits up to twenty
+  seconds for them, so the first guess is not made against half the
+  campus):
   "Is it one of these?" over the three closest, each with how often the
   model has met it ("Met 2×") and, for an admin, the similarity. Each
   cat scores the mean over the photos of its best labeled photo (the
