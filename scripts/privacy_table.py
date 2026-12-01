@@ -71,7 +71,11 @@ KINDS = {
             "rounded to three decimal places (about 100 m) before it is stored. "
             "Apple calls three decimal places or more precise. A photo that arrives "
             "as a file (the phone's own camera, or the library) is stored as it is, "
-            "with whatever position it carries."
+            "with whatever position it carries. One exception: a case for a cat that "
+            "is hurt or sick may hold the exact place the phone gave while the case is "
+            "open, seen only by responders and admins, never by the reporter's own "
+            "view or another member; it is rounded like any other when the case "
+            "closes, or at once when the reporter deletes their account."
         ),
     ),
     CONTACTS: (
@@ -242,7 +246,7 @@ KEYS = {
     "RUN#": ((), "a moderation run (not written yet)"),
     "SPEND#": ((), "the day's use of the moderation service (not written yet)"),
     # ---- bgucats-social: cases (H1 of docs/app-plan/09-cases.md)
-    "CASE#": ((CONTENT, PHOTOS), "a case: who reported it, what is wrong with the cat (an animal's health), their words, and which of their photos"),
+    "CASE#": ((CONTENT, PHOTOS, LOCATION), "a case: who reported it, what is wrong with the cat (an animal's health), their words, which of their photos, and the exact place the phone gave while it is open, for responders and admins only, rounded when it closes (CA3)"),
     "CASES#": ((), "an index: cases by state"),
     "CASESBY#": ((USER_ID,), "an index: a person's own cases"),
     "MSG#": ((CONTENT,), "a message on a case, between its reporter and a responder: who wrote it, from which side, and their words"),

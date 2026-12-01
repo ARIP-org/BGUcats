@@ -2692,6 +2692,18 @@ def case_view(item, settings, viewer_id=None, responder=False):
             for h in history
         ]
         view["falseReports"] = _false_reports_before(item)
+        # The exact place the phone gave, while the case is open; rounded
+        # once it is closed (CA3). Only ever in a responder's view.
+        view["place"] = _place_view(item.get("place"))
+    return view
+
+
+def _place_view(place):
+    if not place:
+        return None
+    view = {"lat": float(place["lat"]), "lon": float(place["lon"])}
+    if place.get("accuracyM") is not None:
+        view["accuracyM"] = float(place["accuracyM"])
     return view
 
 
@@ -2699,9 +2711,11 @@ def _create_case(user, role, body, **_):
     """`POST /cases`: a case for a cat that is hurt or sick (09-cases.md,
     "What a case holds"). Its id is made on the phone, so the same request
     again answers the same case. It points at the caller's own encounter
-    (CA3) and writes nothing to the dataset; it stores no place (the
-    encounter keeps its rounded one; the exact place is a later piece).
-    Moderation never holds it (CA8): nothing here waits on a check."""
+    (CA3) and writes nothing to the dataset. It may hold the exact place
+    the phone gave (`place`, CA3), stored as sent, for responders only,
+    and rounded when the case closes; the encounter keeps its own rounded
+    place as before. Never logged. Moderation never holds it (CA8):
+    nothing here waits on a check."""
     _require_circle(user, role)
     require_terms(user)
     me = user["userId"]
@@ -2741,6 +2755,7 @@ def _create_case(user, role, body, **_):
         api.ulid_param(body, "catId")
         if tables.get_one(data_table, f"CAT#{cat_id}") is None:
             raise ApiError(400, "no such cat")
+    place = cases.clean_place(body.get("place"))
 
     settings = _cases_settings()
     existing = tables.get_one(social_table, f"CASE#{case_id}")
@@ -2774,6 +2789,7 @@ def _create_case(user, role, body, **_):
         "urgency": urgency,
         "canStay": stay,
         "catId": cat_id,
+        **({"place": place} if place else {}),
         "status": "sent",
         "history": [{"status": "sent", "at": now, "by": me}],
         "outcome": None,
@@ -2923,6 +2939,12 @@ def _set_case_status(user, role, case_id, body, **_):
             # Closed cases are listed newest closed first.
             sets += ["outcome = :outcome", "closedAt = :now", "GSI2SK = :now"]
             values[":outcome"], values[":now"] = outcome, now
+            if item.get("place"):
+                # CA3: the exact place goes with the case's being open.
+                # Rounded like every other stored place, the accuracy
+                # dropped, in the write that closes it.
+                sets.append("place = :place")
+                values[":place"] = cases.rounded_place(item["place"])
         writes = [
             {
                 "Update": {

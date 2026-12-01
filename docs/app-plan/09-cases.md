@@ -260,3 +260,21 @@ writer `deleted`; a responder's changes of status name `deleted` too.
 Nothing new reaches the events Lambda. Next: the exact place (the
 owner's lane), the reminders and push (H4), and the iPhone app's
 screens (H2, H3).
+
+H1, the exact place (2026-12-01, #208; the owner's lane, CA3): **a case
+holds where the cat was seen, for responders, while it is open.** `POST
+/cases` takes an optional `place`, `{lat, lon, accuracyM}` from the phone
+at that moment (latitude and longitude in range, the accuracy more than
+0 and at most 5 km; anything else is 400, and the error never repeats
+what was sent). It is stored on the case as sent, not rounded, and
+given only in a responder's view (an admin is one): never in the
+reporter's own, in `GET /cases/mine`, in any other answer, or in a log
+line. The write that closes the case rounds it to three decimals and
+drops the accuracy, in the same conditional write; a closed case gives
+responders the rounded place. When the reporter deletes their account
+while the case is open, the events Lambda rounds it at once, in the
+write that cuts them out: it is where they stood, and they are gone. The
+encounter keeps its own rounded place; nothing in `bgucats-data`
+changes. `CLAUDE.md` says the one exception where it says places are
+rounded. Next: the reminders and push (H4), and the iPhone app's
+screens (H2, H3), whose responders' page opens this place in Maps.

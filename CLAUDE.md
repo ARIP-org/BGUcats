@@ -318,7 +318,10 @@ product). Its old sessions and photos stay in the table with
   client marks `origin = "gallery"` (picked from the phone's gallery,
   #108) keeps no place at all: not the one sent with it, not its EXIF's,
   and it never places its encounter; the member API shows it as not
-  made on the spot.
+  made on the spot. The one exception to the rounding: an open case
+  (`docs/app-plan/09-cases.md`, CA3) holds the exact place the phone
+  gave, seen by responders and admins only, and rounded like any other
+  when the case closes.
 - **Installed app only.** A browser tab gets the install page (web/install.js:
   what the app is for, how to use it, how to install it — Hebrew, English,
   Russian, Arabic) instead of the app. It is a front door, not security: the
@@ -667,7 +670,10 @@ actual product question.
 - Derivatives: 256px thumbnail, 1024px medium, WebP.
 - EXIF: extract capture timestamp and GPS into the record, then **strip all EXIF
   from every derivative**. Store location rounded to ~100m — it must not reveal
-  precisely where a contributor was standing.
+  precisely where a contributor was standing. The one exception: an open
+  case (`docs/app-plan/09-cases.md`, CA3) holds the exact place the phone
+  gave, seen by responders and admins only, and rounded like any other
+  when the case closes.
 
 ## Data sources
 

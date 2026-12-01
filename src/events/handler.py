@@ -32,6 +32,7 @@ import os
 import time
 from collections import Counter
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import boto3
@@ -1227,6 +1228,9 @@ REPORT_STATUSES = ("open", "actioned", "dismissed")
 # Where a case can be (src/common/cases.py's STATUSES; this Lambda does
 # not import it, and a test holds the two lists together).
 CASE_STATUSES = ("sent", "seen", "going", "closed")
+# How a case's place is rounded (src/common/cases.py's PLACE_DECIMALS, held
+# together by a test): like every other stored place, about 100 m.
+CASE_PLACE_DECIMALS = 3
 
 
 def _being_deleted(user_pk):
@@ -1586,7 +1590,10 @@ def clear_cases(profile):
     (`GSI1`), and every change of status they made names `deleted`. The
     case keeps its encounter and photos, which the dataset keeps (D14).
     Found through the reporter's index: a case is opened before the person
-    asked to be deleted, so the index has had time to hold it.
+    asked to be deleted, so the index has had time to hold it. The exact
+    place an open case holds (CA3) is rounded at once, in the same write,
+    as a close rounds it, and its accuracy dropped: it is where the
+    reporter stood, and they are gone. Responders keep the rounded place.
 
     A responder's changes of status on anyone's case name `deleted` too,
     found through the list of cases by status (`GSI2`). Their messages on
@@ -1597,12 +1604,16 @@ def clear_cases(profile):
             {**h, "by": DELETED} if h.get("by") == me else h
             for h in case.get("history") or []
         ]
+        sets, values = ["history = :history"], {":me": me, ":history": history}
+        if case.get("place"):
+            sets.append("place = :place")
+            values[":place"] = _rounded_place(case["place"])
         try:
             social_table.update_item(
                 Key={"PK": case["PK"], "SK": "META"},
-                UpdateExpression="SET history = :history REMOVE reporterId, GSI1PK, GSI1SK",
+                UpdateExpression=f"SET {', '.join(sets)} REMOVE reporterId, GSI1PK, GSI1SK",
                 ConditionExpression="reporterId = :me",
-                ExpressionAttributeValues={":me": me, ":history": history},
+                ExpressionAttributeValues=values,
             )
         except social_table.meta.client.exceptions.ConditionalCheckFailedException:
             pass  # done already
@@ -1610,6 +1621,15 @@ def clear_cases(profile):
         for case in _gsi("GSI2", "GSI2PK", f"CASES#{status}"):
             _clear_case_history(case, me)
     clear_case_messages(profile)
+
+
+def _rounded_place(place):
+    """A case's place as a closed case keeps it: three decimals, no
+    accuracy (common.cases.rounded_place, which this Lambda does not
+    import)."""
+    return {
+        axis: round(Decimal(str(place[axis])), CASE_PLACE_DECIMALS) for axis in ("lat", "lon")
+    }
 
 
 def _clear_case_history(case, me):

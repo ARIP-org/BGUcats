@@ -144,7 +144,7 @@ responder's.
 | Route | Does |
 |---|---|
 | `GET /cases/info` | `{ready, stopped, number, label}`: whether a case can be opened now, and the number to call when it is an emergency with who answers it (CA4). `ready` is false, and `number` and `label` null, while no number is set. `stopped` is true, and `ready` false, while two of the caller's cases closed as false reports stop them (CA8); the number is still given |
-| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8). The case starts `sent`, with a history of one entry. It stores no place (the encounter keeps its rounded one) and writes nothing to the dataset. Moderation never holds it (CA8). Answers `{case}` |
+| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8). The case starts `sent`, with a history of one entry. The encounter keeps its own rounded place, and nothing is written to the dataset. Moderation never holds it (CA8). Since #208 (CA3), `place?`: `{lat, lon, accuracyM}`, the phone's position at that moment; `lat` −90 to 90, `lon` −180 to 180, `accuracyM` metres, more than 0 and at most 5000; anything else is 400 (the error never repeats it). Stored as sent, not rounded, while the case is open, and rounded to three decimals with `accuracyM` dropped by the write that closes it. Never logged. Answers `{case}` |
 | `GET /cases/mine` | The caller's cases, newest first: `{cases: [case]}` |
 | `GET /cases/{caseId}` | One case: to its reporter, the reporter's view; to a responder, the responder's. Anyone else, and a case that does not exist, is 404 `gone` |
 | `GET /cases?state=open\|closed` | Responders only (since #200). `open` (the default): every case `sent`, `seen` or `going`, `urgency` `now` first, then `today`, then `wait`, the oldest first within each. `closed`: the newest closed first, 20 a page, with `cursor` while there are more (send it back as `?cursor=`; 400 `bad_cursor` for anything else). `{cases: [case], cursor?}`, each in the responder's view |
@@ -159,8 +159,12 @@ post's), `createdAt`, `history` (`[{status, at}]`: never who), `outcome`
 is set) and `messages`. As a responder sees it, all of that and
 `reporter` (`{userId, displayName, avatar}`, null once the reporter's
 account is deleted), `history` as `[{status, at, by: {userId,
-displayName}}]` (`by` null for a deleted person) and `falseReports`: how
-many of the reporter's other cases were closed as false reports.
+displayName}}]` (`by` null for a deleted person), `falseReports`: how
+many of the reporter's other cases were closed as false reports, and
+`place` (since #208, CA3): `{lat, lon, accuracyM}` exactly as the phone
+sent it while the case is open, `{lat, lon}` rounded to three decimals
+once it is closed (or once the reporter's account is deleted), null when
+none was sent. The reporter's view never has `place`.
 
 A message: `{messageId, from, name, text, at, mine}`, oldest first.
 `from` is `reporter` or `responder`; `name` the writer's display name
