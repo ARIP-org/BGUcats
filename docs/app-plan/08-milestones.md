@@ -1416,6 +1416,38 @@ What landed before the list below is in the roadmap.
   fourteenth test. Pictured in a simulator only (`map`, `map-habitat`,
   `map-empty-habitat`, and `cat` with "Show on map"): not tried on a
   phone yet.
+- **Cases, the reporter's side** (#201, built 2026-12-01; H2 of
+  `09-cases.md` on the Swift app, against #193's routes): `Cases.swift`.
+  Only while `GET /me` says `cases.member`; for everyone else the app is
+  what it was, and a launch under `-casesOff` holds that. The end of
+  Scan a cat has one quiet line, "Does this cat look hurt or sick?",
+  under the encounter's photos (on the page after "Send" and on the
+  Posted or Added page alike; no alert, no badge). It opens a sheet: `GET
+  /cases/info` first, "Cases cannot be opened right now." when no number
+  is set; otherwise "not an emergency service" and the number to call,
+  which a tap dials (`tel:`, no `Info.plist` key), then the photos (the
+  first six chosen), what is wrong, a note of up to 280, how urgent,
+  whether the member can stay, and the cat when the encounter's pick
+  named one. "Send" asks for the terms, then queues `POST /cases`
+  behind the encounter's photos in `Outbox.swift`, its `caseId` made
+  when the form opened; `uploading` (425) and a lost signal go again
+  with no tap, `not_ready`, `rate_limited` and any other refusal are
+  said and the form stays. Sent, the sheet shows the case's page:
+  "Sent. A person has not looked yet." A "My cases" row in Profile, the
+  last of Friends' section, lists `GET /cases/mine` with what is wrong,
+  when and the status in words; a case's page (`GET /cases/{caseId}`,
+  read each time it opens and on a pull) marks the four steps the
+  server sent with their times, the number while it is `sent`, how a
+  closed one ended, what was reported, the photos and the cat. A
+  status or an outcome the app does not know is shown as nothing. The
+  words are the planner's draft, all in `CasesWords`; a Linux test holds
+  the kinds, urgencies, `canStay` values and statuses to
+  `src/common/cases.py`. No change to the API; the privacy manifest
+  gains nothing (photos and content a person writes are declared). A
+  test pair of its own (`testCasesIn…`, fifteen tests now, within the
+  sixteen the step holds). Pictured in a simulator only
+  (`scan-case-line`, `case-form`, `case-form-not-ready`, `case-sent`,
+  `my-cases`, `my-cases-none`, `case-closed`): not tried on a phone yet.
 
 ---
 
