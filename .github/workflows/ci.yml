@@ -110,7 +110,7 @@ jobs:
       # check (scripts/ci_plan.sh). Staging first: it is what merging this
       # pull request deploys. PR runs get no environment secrets, and these
       # roles can only read (infra/README.md).
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.roles.outputs.staging }}
           aws-region: us-east-1
@@ -120,7 +120,7 @@ jobs:
 
       # Production runs the latest v* tag, so its plan holds this change and
       # every merged change not promoted yet.
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ steps.roles.outputs.prod }}
           aws-region: us-east-1
