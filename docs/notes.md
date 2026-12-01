@@ -59,6 +59,13 @@ an hour that a sentence would have saved.
   item that names a person somewhere other than `USER#{id}` must be
   findable from that person, and `delete_account` must learn it: the
   test that scans for the id after a deletion is what notices.
+- **A list kept by the write that sets a mark only knows marks set
+  since.** The responders to tell of a new case are read from an index
+  entry the desk writes on the profile with `casesResponder` (H4, #214);
+  no role may Scan to find them otherwise. A responder marked before
+  that change is not on it until the mark is set again from the desk.
+  The same goes for any future "everyone with X" list built this way:
+  say how the people already marked get on it.
 - **Mocks are always consistent.** moto answers every read with the latest
   write, so none of the above can fail in a unit test. They were found by
   running real calls against a real table.
