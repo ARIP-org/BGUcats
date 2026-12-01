@@ -3,136 +3,187 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// "Scan a cat": take photos or choose them from the gallery, see them,
-/// and send them as one encounter (the upload queue, Outbox.swift). Then,
-/// if the member wants, "Which cat?", the new-cat form and the post
-/// (ScanPages.swift), pages
-/// pushed over this one by the flow's step (`ScanFlow`). Leaving after
-/// "Send" makes no post: the photos are sent either way.
+/// Scan (docs/ui-v4-spec.md, §12 to §16): a task over the tabs, with an
+/// end. The camera takes as many photos of one cat as the member likes,
+/// "Ready" asks "Which cat is it?" over the last one, with the model's
+/// three closest first, and "Meet" opens the cat met, where "Done" ends it
+/// with the meeting counted and "Post" goes on to the post.
 ///
-/// For the small circle, "A cat needs help" beside it (#221): the same
-/// camera, the same queue and write order, then straight to the case form
-/// (Cases.swift), never "Which cat?". Leaving before the form is sent
-/// leaves an encounter with its photos and no case.
+/// The photos stay on the phone until the member says which cat (or a new
+/// one, or closes "Which cat is it?" without saying): then they are sent as
+/// one encounter (the upload queue, Outbox.swift), in the order they were
+/// taken, and nothing that follows waits for them. "Retake" before that
+/// goes back to the camera with every photo kept. What is said is kept with
+/// the flow (`ScanFlow`), so a launch after a crash finds the cat met again.
+///
+/// For whoever may open a case, "A cat needs help" on the camera (#221):
+/// the same camera and queue, then straight to the case form (Cases.swift).
 struct ScanView: View {
     let world: World
     let session: Session
     @ObservedObject private var outbox: Outbox
-    @State private var chosen: [Chosen] = []
+    @ObservedObject private var recognizer: Recognizer
+    @StateObject private var camera = CameraModel()
+    @Environment(\.dismiss) private var dismiss
+
+    enum Stage: Equatable {
+        case camera
+        case which
+        case met
+        case post
+    }
+
+    @State private var stage: Stage = .camera
+    /// This session's photos, not sent yet.
+    @State private var shots: [Chosen] = []
     @State private var picked: [PhotosPickerItem] = []
-    @State private var camera = false
-    /// Photos from the gallery being read, or the chosen ones being kept.
     @State private var working = false
     @State private var note: String?
     /// The stand-in camera's count, so each drawn photo differs.
     @State private var drawn = 0
-    /// The case form, opened from the encounter's line; nil when shut.
-    @State private var caseDraft: CaseDraft?
-    /// Scan is a full-screen task over the tabs: closing it goes back to
-    /// the tab that was open.
-    @Environment(\.dismiss) private var dismiss
-    /// "A cat needs help" was tapped: the photos being taken are a case's.
+    @State private var catFrame: CGRect?
+    /// A case on its own: the camera's photos go to the case form.
     @State private var alone = false
+    @State private var caseDraft: CaseDraft?
+    @State private var leaving = false
+    /// The photo the next screens show: the last one taken.
+    @State private var hero: UIImage?
+    // "Which cat is it?"
+    @State private var cats: [Cat] = []
+    @State private var catsFailed: String?
+    @State private var guess: Guess?
+    @State private var guessing = false
+    @State private var selected: String?
+    /// The cat met, as its page has it; nil until read, and for a new cat.
+    @State private var detail: CatDetail?
+    // The post.
+    @State private var text = ""
+    @State private var shareRegion = true
+    @State private var excluded: Set<String> = []
+    @State private var posting = false
 
     init(world: World, session: Session) {
         self.world = world
         self.session = session
         _outbox = ObservedObject(wrappedValue: world.outbox)
+        _recognizer = ObservedObject(wrappedValue: world.recognizer)
     }
 
     var body: some View {
-        NavigationStack(path: path) {
-            Group {
-                if !outbox.batch.isEmpty || outbox.flow != nil {
-                    sending
-                } else if chosen.isEmpty {
-                    empty
-                } else {
-                    choosing
-                }
-            }
-            .navigationTitle("Scan a cat")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Close", systemImage: "xmark") {
-                        world.trail.mark("scan: closed")
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("scan.close")
-                }
-            }
-            .alert("That did not work", isPresented: noteShown) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(note ?? "")
-            }
-            .navigationDestination(for: ScanFlow.Step.self) { step in
-                switch step {
-                case .post:
-                    PostPage(world: world, session: session, outbox: outbox)
-                case .new:
-                    NewCatPage(world: world, session: session, outbox: outbox)
-                default:
-                    WhichCatPage(world: world, outbox: outbox, recognizer: world.recognizer, admin: admin)
-                }
+        ZStack {
+            Color.black.ignoresSafeArea()
+            switch stage {
+            case .camera:
+                capture
+                    .environment(\.colorScheme, .dark)
+            case .which:
+                frozen
+                    .environment(\.colorScheme, .dark)
+            case .met:
+                MetScreen(
+                    world: world,
+                    session: session,
+                    outbox: outbox,
+                    recognizer: recognizer,
+                    hero: hero,
+                    detail: detail,
+                    admin: admin,
+                    back: { backToWhich() },
+                    done: { Task { await done() } },
+                    post: { goPost() },
+                    openCase: { openCase() }
+                )
+            case .post:
+                NewPostScreen(
+                    world: world,
+                    outbox: outbox,
+                    text: $text,
+                    shareRegion: $shareRegion,
+                    excluded: $excluded,
+                    posting: posting,
+                    cancel: { stage = .met },
+                    send: { Task { await post() } }
+                )
             }
         }
-        // The place is asked for while this screen is open: a camera photo
-        // carries the latest fix, and nothing waits for one. The model
-        // starts in the background, so it is ready by "Which cat?".
-        .onAppear {
-            world.places.start()
-            world.recognizer.prepare(admin: admin)
+        .sheet(isPresented: whichShown) {
+            WhichCatSheet(
+                world: world,
+                cats: cats,
+                failed: catsFailed,
+                guess: guess,
+                guessing: guessing,
+                admin: admin,
+                selected: $selected,
+                meet: { cat in Task { await meet(cat) } },
+                newCat: { proposal in Task { await newCat(proposal) } },
+                retry: { Task { await loadCats() } }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+            .interactiveDismissDisabled()
         }
-        .onDisappear { world.places.stop() }
-        .fullScreenCover(isPresented: $camera) {
-            CameraView(took: { image in took(image) }, close: {
-                camera = false
-                // Closed with no photo: back to the first page as it was.
-                if chosen.isEmpty && !working {
-                    alone = false
-                }
-            })
-                .ignoresSafeArea()
+        .sheet(item: $caseDraft, onDismiss: caseClosed) { draft in
+            CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
+        }
+        .alert("That did not work", isPresented: noteShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(note ?? "")
+        }
+        .alert("Send these photos without saying which cat?", isPresented: $leaving) {
+            Button("Send them") {
+                Task { await sendUnsure() }
+            }
+            Button("Discard them", role: .destructive) {
+                world.trail.mark("scan: discarded \(shots.count) photos")
+                close()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("They help the people who look after the cats, even unnamed.")
         }
         .onChange(of: picked) { _, items in
             Task { await read(items) }
         }
-        // Every photo of a case's removed: the first page as it was.
-        .onChange(of: chosen.isEmpty) { _, empty in
-            if empty {
-                alone = false
+        .onAppear {
+            world.places.start()
+            world.recognizer.prepare(admin: admin)
+            resume()
+            if !world.drawn && stage == .camera {
+                camera.start()
             }
         }
-        .sheet(item: $caseDraft) { draft in
-            CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
-        }
-    }
-
-    /// The pages over this one, from the flow's step; going back sets the
-    /// step to the page gone back to.
-    private var path: Binding<[ScanFlow.Step]> {
-        Binding(get: {
-            switch outbox.flow?.step {
-            case .which: return [.which]
-            case .new: return [.which, .new]
-            // A new cat's post is reached through its form.
-            case .post: return outbox.flow?.proposal != nil ? [.which, .new, .post] : [.which, .post]
-            default: return []
+        .onChange(of: stage) { _, now in
+            // The camera runs only while it is on screen.
+            guard !world.drawn else { return }
+            if now == .camera {
+                camera.start()
+            } else {
+                camera.stop()
             }
-        }, set: { pages in
-            guard var flow = outbox.flow, !flow.ended else { return }
-            let step = pages.last ?? .sent
-            guard step != flow.step else { return }
-            flow.step = step
-            outbox.keepFlow(flow)
-        })
+        }
+        .onDisappear {
+            world.places.stop()
+            camera.stop()
+        }
+        .task {
+            await loadCats()
+        }
     }
 
     /// An admin's phone also makes the vectors no phone has made yet, and
     /// sees how close each guess is.
     private var admin: Bool {
         session.me?.role == "admin"
+    }
+
+    private var caseMember: Bool {
+        session.me?.casesMember == true
+    }
+
+    private var whichShown: Binding<Bool> {
+        Binding(get: { stage == .which && caseDraft == nil }, set: { _ in })
     }
 
     private var noteShown: Binding<Bool> {
@@ -143,148 +194,299 @@ struct ScanView: View {
         })
     }
 
-    // ------------------------------------------------------------ choosing
+    // ------------------------------------------------------------ the camera
 
-    private var empty: some View {
-        ContentUnavailableView {
-            Label("Photos of one cat", systemImage: "camera")
-        } description: {
-            Text("Take photos of one cat, or choose them from the gallery. They are sent together, as one encounter.")
-        } actions: {
-            takeButton
-                .buttonStyle(.glassProminent)
-            galleryButton
-                .buttonStyle(.glass)
-            if working {
-                ProgressView()
+    private var capture: some View {
+        ZStack {
+            if world.drawn || camera.state != .running {
+                still
+            } else {
+                CameraPreview(session: camera.session, catBox: camera.catBox, catFrame: $catFrame)
+                    .ignoresSafeArea()
             }
-            caseStart
+            GeometryReader { geometry in
+                CatBrackets(frame: catFrame, size: geometry.size)
+            }
+            .ignoresSafeArea()
+            if camera.state == .denied && !world.drawn {
+                ContentUnavailableView {
+                    Label("The camera is off", systemImage: "camera.fill")
+                } description: {
+                    Text("Allow BGU Cats to use the camera in Settings, or choose photos from the library.")
+                } actions: {
+                    Button("Open Settings") {
+                        if let settings = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(settings)
+                        }
+                    }
+                    .buttonStyle(.glass)
+                }
+            }
         }
-    }
-
-    /// A quiet second entry for the small circle alone (`cases.member`):
-    /// the same camera, for a case on its own.
-    @ViewBuilder private var caseStart: some View {
-        if session.me?.casesMember == true {
-            Button {
-                world.trail.mark("case: started on its own")
-                alone = true
-                take()
-            } label: {
-                Label(CasesWords.start, systemImage: "cross.case")
-                    .font(.subheadline)
+        .overlay(alignment: .top) {
+            HStack(spacing: 12) {
+                circle("xmark", label: "Close", id: "scan.close") {
+                    if shots.isEmpty {
+                        world.trail.mark("scan: closed")
+                        close()
+                    } else {
+                        leaving = true
+                    }
+                }
+                Spacer()
+                if caseMember && !alone && shots.isEmpty {
+                    Button {
+                        world.trail.mark("case: started on its own")
+                        alone = true
+                    } label: {
+                        Image(systemName: "cross.case.fill")
+                            .font(.title3)
+                            .foregroundStyle(.red)
+                            .frame(width: 44, height: 44)
+                    }
+                    .glassEffect(.clear.interactive(), in: .circle)
+                    .accessibilityLabel(CasesWords.start)
+                    .accessibilityIdentifier("scan.case-start")
+                }
+                if !world.drawn && camera.state == .running {
+                    circle(camera.flashOn ? "bolt.fill" : "bolt.slash.fill", label: camera.flashOn ? "Flash on" : "Flash off", id: "scan.flash") {
+                        camera.flashOn.toggle()
+                    }
+                }
             }
-            .buttonStyle(.borderless)
+            .padding(.horizontal, 20)
             .padding(.top, 8)
-            .accessibilityIdentifier("scan.case-start")
         }
-    }
-
-    private var choosing: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                LazyVGrid(columns: ScanView.columns, spacing: 8) {
-                    ForEach(Array(chosen.enumerated()), id: \.element.id) { number, photo in
-                        Tile(image: photo.thumb, gallery: photo.gallery)
-                            .overlay(alignment: .topTrailing) {
-                                Button {
-                                    chosen.removeAll { $0.id == photo.id }
-                                    world.trail.mark("scan: removed a photo")
-                                } label: {
-                                    Image(systemName: "xmark")
-                                }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.circle)
-                                .controlSize(.small)
-                                .padding(4)
-                                .accessibilityLabel("Remove")
-                                .accessibilityIdentifier("scan.remove.\(number + 1)")
-                            }
-                    }
-                }
-                Text(chosen.count == 1 ? "1 photo" : "\(chosen.count) photos")
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("scan.count")
-                if alone {
-                    Label(CasesWords.startHint, systemImage: "cross.case")
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("scan.case-hint")
-                }
-                VStack(alignment: .leading) {
-                    takeButton
-                    // A case's photos come from the camera alone.
-                    if !alone {
-                        galleryButton
-                    }
-                }
-                .buttonStyle(.glass)
-                if working {
-                    ProgressView()
-                }
-                Button {
-                    send()
-                } label: {
-                    Label(alone ? CasesWords.next : "Send", systemImage: alone ? "arrow.forward" : "paperplane")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .disabled(working)
-                .accessibilityIdentifier("scan.send")
+        .overlay(alignment: .top) {
+            if alone {
+                Text(CasesWords.startHint)
+                    .font(.footnote.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassEffect(.clear, in: .capsule)
+                    .padding(.top, 64)
+                    .accessibilityIdentifier("scan.case-hint")
             }
-            .padding()
+        }
+        .overlay(alignment: .bottom) {
+            VStack(spacing: 18) {
+                if !shots.isEmpty {
+                    strip
+                }
+                HStack {
+                    library
+                    Spacer()
+                    shutter
+                    Spacer()
+                    if world.drawn || camera.state == .running {
+                        circle("arrow.triangle.2.circlepath", label: "Switch camera", id: "scan.flip") {
+                            camera.flip()
+                        }
+                    } else {
+                        Color.clear.frame(width: 56, height: 56)
+                    }
+                }
+                .padding(.horizontal, 32)
+            }
+            .padding(.bottom, 12)
         }
     }
 
-    @ViewBuilder private var takeButton: some View {
+    /// What the camera shows when there is no live picture: the last photo,
+    /// or a dark field (the simulator, a UI test, a camera refused).
+    @ViewBuilder private var still: some View {
+        if let last = shots.last?.thumb {
+            Image(uiImage: last)
+                .resizable()
+                .scaledToFill()
+                .ignoresSafeArea()
+                .blur(radius: 0)
+                .opacity(0.35)
+        } else {
+            LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        }
+    }
+
+    /// The photos taken so far, small, each with a way to take it out; and
+    /// "Ready" once there is one.
+    private var strip: some View {
+        HStack(spacing: 10) {
+            Text("\(shots.count)")
+                .font(.footnote.weight(.bold))
+                .monospacedDigit()
+                .frame(minWidth: 28, minHeight: 28)
+                .glassEffect(.clear, in: .circle)
+                .accessibilityLabel(shots.count == 1 ? "1 photo" : "\(shots.count) photos")
+                .accessibilityIdentifier("scan.count")
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    thumbnails
+                        .padding(.vertical, 8)
+                        .padding(.horizontal, 6)
+                }
+                .onChange(of: shots.count) {
+                    // The newest in sight, with its way out.
+                    if let last = shots.last {
+                        withAnimation(.snappy) {
+                            reader.scrollTo(last.id, anchor: .trailing)
+                        }
+                    }
+                }
+            }
+            .frame(height: 64)
+            readyButton
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var thumbnails: some View {
+        HStack(spacing: 8) {
+            ForEach(Array(shots.enumerated()), id: \.element.id) { number, photo in
+                Image(uiImage: photo.thumb)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 48, height: 48)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                    .overlay(alignment: .topTrailing) {
+                        Button {
+                            shots.removeAll { $0.id == photo.id }
+                            world.trail.mark("scan: removed a photo")
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.caption2.weight(.bold))
+                                .frame(width: 22, height: 22)
+                        }
+                        .glassEffect(.regular.interactive(), in: .circle)
+                        .offset(x: 6, y: -6)
+                        .accessibilityLabel("Remove")
+                        .accessibilityIdentifier("scan.remove.\(number + 1)")
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if photo.gallery {
+                            Image(systemName: "photo.on.rectangle")
+                                .font(.caption2)
+                                .padding(3)
+                                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 4))
+                                .padding(3)
+                                .accessibilityLabel("from the gallery")
+                                .accessibilityIdentifier("scan.mark.gallery")
+                        }
+                    }
+                    .id(photo.id)
+            }
+        }
+    }
+
+    private var readyButton: some View {
         Button {
-            take()
+            ready()
         } label: {
-            Label("Take a photo", systemImage: "camera")
+            Label(alone ? CasesWords.next : "Ready", systemImage: alone ? "arrow.forward" : "checkmark")
+                .font(.headline)
+                .padding(.horizontal, 6)
         }
-        .disabled(!world.drawn && !CameraView.available)
-        .accessibilityIdentifier("scan.take")
+        .buttonStyle(.glassProminent)
+        .tint(alone ? .red : .orange)
+        .controlSize(.large)
+        .disabled(working)
+        .accessibilityIdentifier("scan.send")
     }
 
-    /// The system's picker: it needs no permission, and the app sees only
-    /// the photos chosen.
-    @ViewBuilder private var galleryButton: some View {
-        if world.drawn {
+    /// The library: the system's picker, which needs no permission. A case's
+    /// photos come from the camera alone.
+    @ViewBuilder private var library: some View {
+        if alone {
+            Color.clear.frame(width: 56, height: 56)
+        } else if world.drawn {
             Button {
                 // The stand-in gallery hands out two drawn photos.
                 for word in ["gallery 1", "gallery 2"] {
-                    let image = DrawnPhotos.draw(word)
-                    if let made = Pictures.chosen(image: image, gallery: true, capturedAt: nil, place: nil) {
-                        chosen.append(made)
+                    if let made = Pictures.chosen(image: DrawnPhotos.draw(word), gallery: true, capturedAt: nil, place: nil) {
+                        shots.append(made)
                     }
                 }
                 world.trail.mark("scan: chose 2 from the gallery")
             } label: {
-                Label("Choose from the gallery", systemImage: "photo.on.rectangle")
+                libraryFace
             }
+            .accessibilityLabel("Choose from the gallery")
             .accessibilityIdentifier("scan.gallery")
         } else {
-            PhotosPicker(selection: $picked, matching: .images) {
-                Label("Choose from the gallery", systemImage: "photo.on.rectangle")
+            PhotosPicker(selection: $picked, maxSelectionCount: 20, matching: .images) {
+                libraryFace
             }
+            .accessibilityLabel("Choose from the gallery")
             .accessibilityIdentifier("scan.gallery")
         }
     }
 
-    /// The camera; in UI tests, a drawn photo at once.
+    private var libraryFace: some View {
+        Image(systemName: "photo.on.rectangle.angled")
+            .font(.title3)
+            .foregroundStyle(.white)
+            .frame(width: 56, height: 56)
+            .glassEffect(.clear.interactive(), in: .rect(cornerRadius: 14))
+    }
+
+    private var shutter: some View {
+        Button {
+            take()
+        } label: {
+            ZStack {
+                Circle()
+                    .strokeBorder(.white, lineWidth: 4)
+                    .frame(width: 84, height: 84)
+                Circle()
+                    .fill(.white)
+                    .frame(width: 70, height: 70)
+                Image(systemName: "pawprint.fill")
+                    .font(.title)
+                    .foregroundStyle(.orange)
+            }
+        }
+        .disabled(working)
+        .sensoryFeedback(.impact(weight: .medium), trigger: shots.count)
+        .accessibilityLabel("Take a photo")
+        .accessibilityIdentifier("scan.take")
+    }
+
+    private func circle(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+        }
+        .glassEffect(.clear.interactive(), in: .circle)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+
+    /// A photo from the camera, with where the phone is now if it knows. The
+    /// simulator and UI tests have no camera: a drawn photo.
     private func take() {
-        if world.drawn {
-            drawn += 1
-            took(DrawnPhotos.draw("camera \(drawn)"))
-        } else {
-            camera = true
-        }
-    }
-
-    /// A photo from the camera, with where the phone is now if it knows.
-    private func took(_ image: UIImage) {
         let place = world.places.fix
         let at = world.now()
+        if world.drawn || camera.state != .running {
+            guard world.drawn else { return }
+            drawn += 1
+            keep(DrawnPhotos.draw("camera \(drawn)"), place: place, at: at)
+            return
+        }
+        working = true
+        Task {
+            let image = await camera.shoot()
+            working = false
+            guard let image else {
+                note = "The camera gave no photo. Try again."
+                return
+            }
+            keep(image, place: place, at: at)
+        }
+    }
+
+    private func keep(_ image: UIImage, place: Fix?, at: Date) {
         working = true
         Task {
             let made = await Task.detached(priority: .userInitiated) {
@@ -292,7 +494,7 @@ struct ScanView: View {
             }.value
             working = false
             if let made {
-                chosen.append(made)
+                shots.append(made)
                 world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")")
             } else {
                 note = "The photo could not be made into a JPEG. Take it again."
@@ -315,7 +517,7 @@ struct ScanView: View {
                 Pictures.fromGallery(data)
             }.value
             if let made {
-                chosen.append(made)
+                shots.append(made)
             } else {
                 refused += 1
             }
@@ -328,254 +530,325 @@ struct ScanView: View {
         }
     }
 
-    private func send() {
-        let photos = chosen
-        let forCase = alone
-        working = true
-        Task {
+    // ------------------------------------------------------------ which cat
+
+    /// The last photo, still, behind "Which cat is it?". Before anything is
+    /// said, the way back is "Retake": the camera, every photo kept (the
+    /// question about leaving is asked there, where no sheet is up). Once
+    /// the photos are sent (back from the cat met), the way out sends
+    /// them as "Not sure".
+    private var frozen: some View {
+        ZStack {
+            if let hero {
+                Image(uiImage: hero)
+                    .resizable()
+                    .scaledToFill()
+                    .ignoresSafeArea()
+            }
+        }
+        .overlay(alignment: .top) {
+            HStack {
+                if outbox.flow == nil {
+                    Button {
+                        world.trail.mark("scan: retake")
+                        selected = nil
+                        stage = .camera
+                    } label: {
+                        Label("Retake", systemImage: "chevron.left")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(height: 44)
+                    }
+                    .glassEffect(.clear.interactive(), in: .capsule)
+                    .accessibilityIdentifier("scan.retake")
+                } else {
+                    circle("xmark", label: "Close", id: "which.close") {
+                        Task { await sendUnsure() }
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
+        }
+    }
+
+    /// "Ready": the model looks at the photos while the cats are listed. A
+    /// case's photos go to the case form instead.
+    private func ready() {
+        guard !shots.isEmpty else { return }
+        if alone {
+            Task { await sendForCase() }
+            return
+        }
+        world.trail.mark("scan: ready, \(shots.count) photos")
+        hero = shots.last.flatMap { UIImage(data: $0.jpeg) } ?? shots.last?.thumb
+        world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
+        guess = nil
+        selected = nil
+        stage = .which
+        Task { await makeGuess(photoIds: shots.map(\.id)) }
+    }
+
+    private func loadCats() async {
+        guard cats.isEmpty else { return }
+        catsFailed = nil
+        do {
+            cats = try await world.backend.cats()
+            world.trail.mark("scan: \(cats.count) cats listed")
+        } catch {
+            if (error as? ApiError)?.status == 401 { return }
+            catsFailed = (error as? ApiError)?.message ?? "The cats could not be read. Try again."
+        }
+    }
+
+    /// The model's guess, once per "Ready"; the best match is chosen first,
+    /// as the design asks (§13). With no model there is no guess, and the
+    /// member browses.
+    private func makeGuess(photoIds: [String]) async {
+        guard recognizer.phase == .loading || recognizer.phase == .ready else { return }
+        guessing = true
+        if cats.isEmpty {
+            await loadCats()
+        }
+        let found = await recognizer.guess(photoIds: photoIds, cats: Set(cats.map(\.id)))
+        guessing = false
+        guard stage == .which, let found else { return }
+        guess = found
+        if selected == nil {
+            selected = found.shownIds.first
+        }
+        world.trail.mark("scan: guess shown, \(min(found.ranked.count, Guess.shown)) cats")
+    }
+
+    /// The photos sent, once, as one encounter; then what was said, kept with
+    /// the flow.
+    private func commit(_ change: (inout ScanFlow) -> Void) async -> Bool {
+        if outbox.flow == nil {
+            let photos = shots
+            guard !photos.isEmpty else { return false }
+            working = true
             defer { working = false }
             do {
-                try await world.outbox.send(photos, lateFix: world.places.fix, alone: forCase)
-                chosen = []
-                alone = false
+                try await world.outbox.send(photos, lateFix: world.places.fix)
                 world.trail.mark("scan: sent \(photos.count) photos")
-                // A case on its own: straight to its form.
-                if forCase, let flow = world.outbox.flow {
-                    caseDraft = CaseDraft(flow: flow)
-                }
-                // The model looks at them while they upload.
-                world.recognizer.look(photos.map { (id: $0.id, jpeg: $0.jpeg) })
             } catch {
                 world.trail.mark("scan: not kept (\(Auth.kind(error)))")
                 note = "The photos could not be kept on this phone, so nothing was sent. Is its storage full?"
+                return false
             }
         }
+        guard var flow = outbox.flow else { return false }
+        if flow.guess == nil, let guess, guess.whole {
+            flow.guess = guess
+        }
+        change(&flow)
+        outbox.keepFlow(flow)
+        return true
     }
 
-    // ------------------------------------------------------------ sending
+    private func meet(_ cat: Cat) async {
+        let ok = await commit { flow in
+            flow.catId = cat.id
+            flow.catName = cat.name
+            flow.unsure = false
+            flow.proposal = nil
+            flow.proposalId = nil
+            flow.step = .post
+        }
+        guard ok else { return }
+        world.trail.mark("scan: cat chosen")
+        detail = nil
+        stage = .met
+        if let read = try? await world.backend.cat(id: cat.id) {
+            detail = read
+        }
+    }
 
-    /// After "Send": the photos and how far each is, with the way on to
-    /// "Which cat?"; after "Post", "Posted" above them, and after "Just
-    /// add", "Added".
-    private var sending: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if outbox.flow?.ended == true {
-                    posted
-                }
-                header
-                LazyVGrid(columns: ScanView.columns, spacing: 8) {
-                    ForEach(shots) { shown in
-                        VStack(spacing: 6) {
-                            Tile(image: shown.thumb, gallery: shown.gallery)
-                                .overlay(alignment: .topTrailing) {
-                                    StateMark(state: state(shown.id))
-                                        .padding(6)
-                                }
-                            ProgressView(value: fraction(state(shown.id)))
-                                .accessibilityHidden(true)
-                        }
-                    }
-                }
-                if let flow = outbox.flow, !flow.ended, !flow.isAlone {
-                    Text("Say which cat it was, and post it if you like. Or leave it here: the photos are sent either way.")
-                        .foregroundStyle(.secondary)
-                    Button {
-                        var going = flow
-                        going.step = .which
-                        outbox.keepFlow(going)
-                    } label: {
-                        Label("Which cat?", systemImage: "cat")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.glassProminent)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("scan.which")
-                }
-                caseLine
-                notes
+    private func newCat(_ proposal: ScanFlow.Proposal) async {
+        let ok = await commit { flow in
+            flow.catId = nil
+            flow.catName = nil
+            flow.unsure = false
+            flow.proposal = proposal
+            flow.proposalId = nil
+            flow.step = .post
+        }
+        guard ok else { return }
+        world.trail.mark("scan: new cat")
+        detail = nil
+        stage = .met
+    }
+
+    /// "Not this cat": back to the candidates. What was said is taken back;
+    /// the photos are sent already.
+    private func backToWhich() {
+        guard var flow = outbox.flow, !flow.ended else { return }
+        flow.catId = nil
+        flow.catName = nil
+        flow.proposal = nil
+        flow.proposalId = nil
+        flow.step = .which
+        outbox.keepFlow(flow)
+        world.trail.mark("scan: not this cat")
+        stage = .which
+    }
+
+    /// Closed with photos and no cat said: they go, as "Not sure".
+    private func sendUnsure() async {
+        let ok = await commit { flow in
+            flow.catId = nil
+            flow.catName = nil
+            flow.proposal = nil
+            flow.proposalId = nil
+            flow.unsure = true
+            flow.step = .post
+        }
+        guard ok, let flow = outbox.flow, let writes = flow.writes() else { return }
+        if writes.pick != nil {
+            outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: nil, post: nil)
+        }
+        world.trail.mark("scan: not sure")
+        close()
+    }
+
+    /// "Done": the meeting counts, with no post. A new cat's proposal asks
+    /// for the terms first, as every write for others does.
+    private func done() async {
+        guard var flow = outbox.flow, !flow.ended else {
+            close()
+            return
+        }
+        if flow.proposal != nil {
+            do {
+                guard try await session.termsFirst() else { return }
+            } catch {
+                if (error as? ApiError)?.status == 401 { return }
+                note = (error as? ApiError)?.message ?? "Try again."
+                return
             }
-            .padding()
+            guard let now = outbox.flow else { return }
+            flow = now
+            flow.proposalId = flow.proposalId ?? Ulid.make()
+        }
+        flow.postId = nil
+        outbox.keepFlow(flow)
+        guard let writes = flow.writes() else { return }
+        if writes.pick != nil || writes.proposal != nil {
+            outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: writes.proposal, post: nil)
+        }
+        world.trail.mark(writes.proposal != nil ? "scan: new cat added, no post" : "scan: met, no post")
+        close()
+    }
+
+    private func goPost() {
+        guard let flow = outbox.flow else { return }
+        text = flow.text
+        shareRegion = flow.shareRegion
+        excluded = []
+        stage = .post
+    }
+
+    /// "Post": the terms first; then the pick or the proposal and the post,
+    /// behind the photos, each made once so a retry is the same.
+    private func post() async {
+        guard !posting, outbox.flow != nil else { return }
+        posting = true
+        defer { posting = false }
+        do {
+            guard try await session.termsFirst() else { return }
+        } catch {
+            if (error as? ApiError)?.status == 401 { return }
+            note = (error as? ApiError)?.message ?? "Try again."
+            return
+        }
+        guard var flow = outbox.flow, !flow.ended else { return }
+        flow.text = ScanFlow.cut(text)
+        flow.shareRegion = shareRegion
+        flow.postId = flow.postId ?? Ulid.make()
+        if flow.proposal != nil {
+            flow.proposalId = flow.proposalId ?? Ulid.make()
+        }
+        outbox.keepFlow(flow)
+        guard let writes = flow.writes(), var made = writes.post else { return }
+        let chosen = made.photoIds.filter { !excluded.contains($0) }
+        made.photoIds = chosen.isEmpty ? made.photoIds : chosen
+        outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: writes.proposal, post: made)
+        let claim = writes.proposal != nil ? ", a new cat" : flow.catId == nil ? ", no cat" : ", with its cat"
+        world.trail.mark("scan: post queued\(claim)")
+        close()
+    }
+
+    // ------------------------------------------------------------ cases
+
+    private func openCase() {
+        guard let flow = outbox.flow else { return }
+        world.trail.mark("case: line tapped")
+        caseDraft = CaseDraft(flow: flow)
+    }
+
+    /// A case on its own: the photos sent, then the form.
+    private func sendForCase() async {
+        let photos = shots
+        working = true
+        defer { working = false }
+        do {
+            try await world.outbox.send(photos, lateFix: world.places.fix, alone: true)
+            world.trail.mark("scan: sent \(photos.count) photos")
+        } catch {
+            world.trail.mark("scan: not kept (\(Auth.kind(error)))")
+            note = "The photos could not be kept on this phone, so nothing was sent. Is its storage full?"
+            return
+        }
+        shots = []
+        alone = false
+        if let flow = outbox.flow {
+            caseDraft = CaseDraft(flow: flow)
         }
     }
 
-    /// One quiet line under the encounter's photos, for the small circle
-    /// alone (`GET /me`'s `cases.member`): not a question asked of everyone,
-    /// no alert, no badge, nothing to dismiss. It opens the case form.
-    @ViewBuilder private var caseLine: some View {
-        if session.me?.casesMember == true, let flow = outbox.flow {
-            if flow.isAlone {
-                // A case's photos alone: the way back to its form.
-                Button {
-                    world.trail.mark("case: form again")
-                    caseDraft = CaseDraft(flow: flow)
-                } label: {
-                    Label(CasesWords.toForm, systemImage: "cross.case")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.glassProminent)
-                .controlSize(.large)
-                .accessibilityIdentifier("scan.case")
-            } else {
-                Button {
-                    world.trail.mark("case: line tapped")
-                    caseDraft = CaseDraft(flow: flow)
-                } label: {
-                    Label(CasesWords.line, systemImage: "cross.case")
-                        .font(.subheadline)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityIdentifier("scan.case")
+    /// The form closed: a case on its own ends Scan, sent or not (its photos
+    /// are sent either way); one from a cat met goes back to it.
+    private func caseClosed() {
+        if outbox.flow?.isAlone == true {
+            close()
+        }
+    }
+
+    // ------------------------------------------------------------ the way out
+
+    /// What the last launch left: a flow half done opens where it was.
+    private func resume() {
+        guard let flow = outbox.flow else { return }
+        if flow.ended {
+            outbox.clear()
+            return
+        }
+        hero = flow.photos.last.flatMap { outbox.flowThumbs[$0.id] }
+        if flow.isAlone {
+            caseDraft = CaseDraft(flow: flow)
+        } else if flow.catId != nil || flow.proposal != nil {
+            stage = .met
+            if let catId = flow.catId {
+                Task { detail = try? await world.backend.cat(id: catId) }
             }
-        }
-    }
-
-    /// "Posted", and where the post is; or "Added", and where the new cat is.
-    private var posted: some View {
-        let added = outbox.flow?.step == .added
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
-                    .accessibilityHidden(true)
-                Text(added ? "Added" : "Posted")
-                    .accessibilityIdentifier(added ? "scan.added" : "scan.posted")
-            }
-            .font(.largeTitle.bold())
-            Text(postWords)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("scan.post-state")
-        }
-    }
-
-    private var postWords: String {
-        guard let flow = outbox.flow else { return "" }
-        if flow.step == .added {
-            switch outbox.posts[flow.encounterId] {
-            case .sent:
-                return "Thanks! An admin will look at your new cat."
-            case .failed(let why):
-                return "The new cat could not be added: \(why)"
-            default:
-                return "It goes to an admin as soon as its photos are sent. Nothing to wait for here."
-            }
-        }
-        switch outbox.posts[flow.encounterId] {
-        case .sent:
-            return flow.proposal != nil
-                ? "It is in your feed. Others see it once an admin has looked at the new cat."
-                : "It is in your feed. Others see it once it has been checked."
-        case .failed(let why):
-            return "The post could not be made: \(why)"
-        default:
-            return "It goes to the feed as soon as its photos are sent. Nothing to wait for here."
-        }
-    }
-
-    /// The batch's photos; after a launch that found them all sent, the
-    /// flow's.
-    private var shots: [Outbox.Shown] {
-        if !outbox.batch.isEmpty {
-            return outbox.batch
-        }
-        return (outbox.flow?.photos ?? []).map { Outbox.Shown(id: $0.id, gallery: $0.gallery, thumb: outbox.flowThumbs[$0.id]) }
-    }
-
-    /// A photo the queue no longer shows was sent.
-    private func state(_ photoId: String) -> Outbox.State? {
-        outbox.batch.isEmpty ? .sent : outbox.states[photoId]
-    }
-
-    @ViewBuilder private var header: some View {
-        let total = shots.count
-        let sent = outbox.batch.isEmpty ? total : outbox.sentCount
-        if outbox.busy {
-            Text("\(sent) of \(total) sent")
-                .font(.title2.bold())
-                .accessibilityIdentifier("scan.progress")
         } else {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(sent == total ? "Sent: \(total == 1 ? "1 photo" : "\(total) photos")" : "Sent: \(sent) of \(total) photos")
-                    .font(.title2.bold())
-                    .accessibilityIdentifier("scan.sent")
-            }
+            guess = flow.guess
+            selected = flow.guess?.shownIds.first
+            stage = .which
         }
     }
 
-    /// Why a photo is waiting, in words: one line per reason.
-    @ViewBuilder private var notes: some View {
-        let retrying = reasons { if case .retrying(let why) = $0 { return why } else { return nil } }
-        let failed = reasons { if case .failed(let why) = $0 { return why } else { return nil } }
-        ForEach(retrying, id: \.why) { reason in
-            Label {
-                Text("\(reason.count == 1 ? "One photo" : "\(reason.count) photos") did not go. \(reason.why) The others are not held up.")
-            } icon: {
-                Image(systemName: "arrow.clockwise")
-            }
-            .foregroundStyle(.orange)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("scan.retrying")
+    /// Scan ends: the flow leaves the screen (what it queued goes on), and
+    /// the tabs are back.
+    private func close() {
+        if outbox.flow != nil {
+            outbox.clear()
         }
-        ForEach(failed, id: \.why) { reason in
-            Label {
-                Text("\(reason.count == 1 ? "One photo" : "\(reason.count) photos") could not be sent: \(reason.why)")
-            } icon: {
-                Image(systemName: "exclamationmark.triangle")
-            }
-            .foregroundStyle(.red)
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("scan.failed")
-        }
-        if !outbox.busy {
-            if outbox.failedCount > 0 {
-                Button("Try again") {
-                    outbox.retryFailed()
-                }
-                .buttonStyle(.glass)
-            }
-            Button {
-                if let flow = outbox.flow, !flow.ended {
-                    world.trail.mark("scan: left without choosing")
-                }
-                outbox.clear()
-                chosen = []
-            } label: {
-                Label("Scan another cat", systemImage: "camera")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .accessibilityIdentifier("scan.another")
-        }
+        shots = []
+        dismiss()
     }
-
-    private struct Reason {
-        let why: String
-        let count: Int
-    }
-
-    private func reasons(_ pick: (Outbox.State) -> String?) -> [Reason] {
-        var order: [String] = []
-        var counts: [String: Int] = [:]
-        for shown in outbox.batch {
-            guard let state = outbox.states[shown.id], let why = pick(state) else { continue }
-            if counts[why] == nil {
-                order.append(why)
-            }
-            counts[why, default: 0] += 1
-        }
-        return order.map { Reason(why: $0, count: counts[$0] ?? 0) }
-    }
-
-    private func fraction(_ state: Outbox.State?) -> Double {
-        switch state {
-        case .sending(let value): return 0.1 + 0.85 * value
-        case .sent: return 1
-        default: return 0
-        }
-    }
-
-    private static let columns = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
 }
 
 /// One photo, square, with "from the gallery" on it when it is.
@@ -607,30 +880,6 @@ struct Tile: View {
                         .accessibilityIdentifier("scan.mark.gallery")
                 }
             }
-    }
-}
-
-/// A photo's state, as a sign in its corner.
-private struct StateMark: View {
-    let state: Outbox.State?
-
-    var body: some View {
-        switch state {
-        case .sent:
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.white, .green)
-                .accessibilityLabel("Sent")
-        case .retrying:
-            Image(systemName: "arrow.clockwise.circle.fill")
-                .foregroundStyle(.white, .orange)
-                .accessibilityLabel("Trying again")
-        case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(.white, .red)
-                .accessibilityLabel("Not sent")
-        default:
-            EmptyView()
-        }
     }
 }
 
