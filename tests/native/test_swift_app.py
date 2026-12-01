@@ -3813,10 +3813,21 @@ def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
     live = model.split("final class SiteModel")[1].split("actor CoreMLEngine")[0]
     # Every file by its size and hash, then the self-test, before use.
     assert "guard read.bytes == file.bytes, read.digest == file.sha256 else {" in live
-    assert "guard least >= expected.floor else {" in live
-    assert "try? FileManager.default.removeItem(at: compiled)" in live
+    assert "if least >= expected.floor {" in live
+    # A file that fails its self-test is tried once more on the CPU alone,
+    # then marked refused and kept: never downloaded again a minute later
+    # (the reviewer, #213), until another version is published.
+    assert "for units in [MLComputeUnits.all, .cpuOnly] {" in live
+    engine = live.split("func engine() async -> Engine? {")[1].split("private func manifest()")[0]
+    assert 'folder.appendingPathComponent("\\(part.version).refused")' in engine
+    assert engine.index(".refused") < engine.index("try await compiledModel(part)")
+    assert "try? Data().write(to: refused)" in engine
+    assert "removeItem" not in engine
+    # The marker is named after its version, so a new version's download
+    # clears it with the old files.
+    assert "where !name.hasPrefix(part.version)" in live
     assert "configuration.allowsConstrainedNetworkAccess = false" in live
-    assert "configuration.computeUnits = .all" in live
+    assert "configuration.computeUnits = units" in live
     assert "isExcludedFromBackup = true" in live
     assert 'Site.origin.appendingPathComponent("model/manifest.json")' in live
 
