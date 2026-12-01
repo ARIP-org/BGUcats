@@ -97,3 +97,16 @@ def test_the_job_clears_on_the_address_and_deletes_only_a_members_item():
 
 def test_the_lambda_is_told_which_table_the_dataset_is():
     assert "DATA_TABLE_NAME = aws_dynamodb_table.data.name" in TF
+
+
+def test_the_lambda_is_given_the_accounts_flags():
+    # Without FLAGS the handler reads no `cases` flag and tells nobody of
+    # a case (#220); it gets the value the member API and the desk get.
+    flags = "FLAGS = jsonencode(local.app_flags)"
+    assert flags in TF
+    assert 'os.environ.get("FLAGS")' in CODE
+    for other in ("app_api.tf", "admin_api.tf"):
+        assert re.search(
+            r"FLAGS\s*=\s*jsonencode\(local\.app_flags\)",
+            (REPO / "infra" / "main" / other).read_text(),
+        )

@@ -1580,8 +1580,9 @@ with its milestones: **cases** for a cat that is hurt or sick
   (a new case to every responder and admin, each move to the reporter,
   a message to the other side), outside the daily cap, through B9's
   sender; and `waiting: {since, overdue}` on a case still `sent`,
-  overdue after two hours. The events Lambda needs `FLAGS` from
-  `infra/main/events.tf` (the owner's lane) before it reads the flag.
+  overdue after two hours. The events Lambda gets `FLAGS` from
+  `infra/main/events.tf` since #220 (the owner's lane), so it reads the
+  `cases` flag once that is deployed.
   What needs a clock (the 30-minute reminder, the reporter's push at two
   hours) is a question to the owner.
 - **Lost animals:** every milestone needs LA1–LA9, which are not

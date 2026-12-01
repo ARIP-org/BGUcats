@@ -211,6 +211,10 @@ resource "aws_lambda_function" "events" {
       COGNITO_USER_POOL_ID = aws_cognito_user_pool.admins.id
       # Where a deleted account's address is cleared from (#135).
       DATA_TABLE_NAME = aws_dynamodb_table.data.name
+      # The account's flags, the same value the member API's and the
+      # desk's Lambdas get (app_api.tf, admin_api.tf): a case is told to
+      # anyone only when `cases` is on (src/events/handler.py, FLAGS).
+      FLAGS = jsonencode(local.app_flags)
     }
   }
 }
