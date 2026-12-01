@@ -201,6 +201,27 @@ final class ScreensUITests: XCTestCase {
         // above. It ends with the account deleted.
         profile(naming, look: look)
         naming.terminate()
+        // Profile again, with no drawn photos: the simulator has no
+        // camera, so the photo's menu offers none.
+        profileWithNoCamera(look: look)
+    }
+
+    /// A launch of its own, short, after the account's: no drawn photos,
+    /// so the app sees the simulator as it is, with no camera. The photo's
+    /// menu has "Choose from library" and no "Take photo".
+    private func profileWithNoCamera(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-noDrawn"]
+        app.launch()
+        let tab = app.tabBars.buttons["Profile"]
+        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        tab.tap()
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        let photo = app.buttons["profile.photo"].firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: patience), "Profile has no photo button. \(onScreen(app))")
+        openMenu(photo, in: app, until: "Choose from library")
+        XCTAssertFalse(item(app, "Take photo").exists, "With no camera, the menu offers to take a photo. \(onScreen(app))")
+        app.terminate()
     }
 
     /// Signed in, with the terms accepted: Home and a post's menus, Profile
@@ -674,8 +695,8 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile: a new name, which waits to be checked; a username refused
     /// under its field, which keeps what was typed; the profile photo,
-    /// chosen (a drawn picture with made-up EXIF), refused the second
-    /// time, and removed; My posts, with the
+    /// taken with the camera (a drawn picture with made-up EXIF), one
+    /// chosen from the library refused, and removed; My posts, with the
     /// member's post being checked and an older public one; and Delete
     /// account: Cancel sends nothing, then the account goes, the sign-in
     /// screen says so, and the made-up server was asked once, with the
@@ -711,32 +732,42 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(find(app, "profile.me").label.contains("@test.member"), "A refused username changed the account. \(onScreen(app))")
         keep(app, "profile-username-taken-\(look)")
 
-        // The profile photo. None yet: the menu on it has "Choose a photo"
-        // and nothing to remove. The stand-in hands over a drawn picture
-        // that carries made-up EXIF and GPS; the terms were accepted above.
+        // The profile photo. None yet: the menu on it has "Take photo",
+        // then "Choose from library", and nothing to remove. With drawn
+        // photos the camera hands over a drawn picture that carries
+        // made-up EXIF and GPS; the terms were accepted above.
         let photo = app.buttons["profile.photo"].firstMatch
         reveal(photo, in: app)
         XCTAssertEqual(photo.value as? String, "no photo", "The member has a photo to begin with. \(onScreen(app))")
-        let choosePhoto = openMenu(photo, in: app, until: "Choose a photo")
+        let takePhoto = openMenu(photo, in: app, until: "Take photo")
+        XCTAssertTrue(item(app, "Choose from library").exists, "The menu has no \"Choose from library\". \(onScreen(app))")
+        XCTAssertLessThan(takePhoto.frame.minY, item(app, "Choose from library").frame.minY, "\"Take photo\" is not first in the menu. \(onScreen(app))")
         XCTAssertFalse(item(app, "Remove photo").exists, "With no photo, the menu offers to remove one. \(onScreen(app))")
-        choosePhoto.tap()
-        // Taken: the new photo in place, with the web app's words that it
-        // is being checked.
+        takePhoto.tap()
+        // Taken: the new photo in place, "Photo saved", and the web app's
+        // words that it is being checked.
+        let photoSaved = find(app, "profile.photo-said")
+        XCTAssertTrue(photoSaved.waitForExistence(timeout: patience), "A photo taken does not say it was saved. \(onScreen(app))")
+        XCTAssertEqual(photoSaved.label, "Photo saved")
         let photoPending = find(app, "profile.photo-pending")
         XCTAssertTrue(photoPending.waitForExistence(timeout: patience), "A new photo does not say it is being checked. \(onScreen(app))")
         XCTAssertEqual(photoPending.label, "Others see your new photo once it has been checked.")
-        XCTAssertEqual(photo.value as? String, "photo, being checked", "The new photo is not in place. \(onScreen(app))")
-        keep(app, "profile-photo-pending-\(look)")
+        XCTAssertEqual(photo.value as? String, "photo, being checked", "The photo taken is not in place. \(onScreen(app))")
+        keep(app, "profile-photo-taken-\(look)")
 
-        // With a photo the menu also has "Remove photo". A second picture:
-        // the stand-in refuses it as the server refuses one it cannot use,
-        // said in the web app's words, and the photo from before stays.
+        // With a photo the menu also has "Remove photo", "Take photo" still
+        // first. A picture from the library: the stand-in refuses the
+        // second as the server refuses one it cannot use, said in the web
+        // app's words, and the photo from before stays.
         openMenu(photo, in: app, until: "Remove photo")
-        XCTAssertTrue(item(app, "Choose a photo").exists, "The menu has no \"Choose a photo\". \(onScreen(app))")
+        XCTAssertTrue(item(app, "Take photo").exists, "The menu has no \"Take photo\". \(onScreen(app))")
+        XCTAssertTrue(item(app, "Choose from library").exists, "The menu has no \"Choose from library\". \(onScreen(app))")
+        XCTAssertLessThan(item(app, "Take photo").frame.minY, item(app, "Choose from library").frame.minY, "\"Take photo\" is not first in the menu. \(onScreen(app))")
         keep(app, "profile-photo-menu-\(look)")
-        item(app, "Choose a photo").tap()
+        item(app, "Choose from library").tap()
         let photoNote = find(app, "profile.photo-note")
         XCTAssertTrue(photoNote.waitForExistence(timeout: patience), "A refused photo is not said. \(onScreen(app))")
+        XCTAssertFalse(find(app, "profile.photo-said").exists, "A refused photo still says the last one was saved. \(onScreen(app))")
         XCTAssertEqual(photoNote.label, "That picture could not be used. Try another one.", "The refusal is not in the web app's words.")
         XCTAssertEqual(photo.value as? String, "photo, being checked", "A refused photo took the old one's place. \(onScreen(app))")
         XCTAssertFalse(find(app, "profile.photo-retry").exists, "A photo refused for good offers to send it again. \(onScreen(app))")
@@ -839,6 +870,8 @@ final class ScreensUITests: XCTestCase {
             "account: delete cancelled",
             "account: deleting",
             "upload: everything waiting dropped",
+            "profile photo: camera",
+            "profile photo: taken",
             "avatar: chosen",
             "avatar: made ready, ",
             "avatar: refused (bad_photo)",

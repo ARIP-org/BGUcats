@@ -37,6 +37,7 @@ for both sides.
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
 | `AchievementsView.swift` | Achievements: the points, the level and its bar, three tiles, the badges, how points are earned |
+| `Camera.swift` | the system's camera, for Scan a cat's photos and the profile photo (front first) |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
@@ -532,9 +533,17 @@ defined, one iOS version, nothing that signs.
 - **The profile photo** (`ProfileView.swift`, `Avatar.swift`; the web
   app's `web/social/avatar.js`, its `Profile` and its `profile.photo*`
   words). The photo at the top of Profile is a system `Menu` ("Profile
-  photo"): "Choose a photo", which opens the system's `PhotosPicker`
-  (images only; it asks the phone for nothing), and "Remove photo" when
-  there is one. **The picture is made ready on the phone**, as the web
+  photo"), in the web app's order and words: "Take photo", which opens
+  the system camera the scan uses (`CameraView` in `Camera.swift`), the
+  front one first when the phone has one, and asks for nothing the scan
+  has not asked (the one camera sentence in the project's keys); "Choose
+  from library", which opens the system's `PhotosPicker` (images only;
+  it asks the phone for nothing); and "Remove photo" when there is one.
+  On a phone with no camera (the simulator) "Take photo" is not offered,
+  unless the app runs with drawn photos; cancelling the camera changes
+  nothing. A picture taken goes exactly the way a chosen one goes: it
+  is written as a file off the screen's thread and made ready as
+  below. **The picture is made ready on the phone**, as the web
   app does, with Core Graphics and ImageIO alone: read upright and no
   larger than needed, cut to a centred square, drawn anew at 512 px at
   most, and written as a JPEG at the web app's qualities until it is
@@ -547,7 +556,7 @@ defined, one iOS version, nothing that signs.
   the terms first as every write: `POST /me/avatar` (an id and a
   presigned upload), the bytes to it (twenty seconds, as every call),
   and `POST /me/avatar/{avatarId}/complete`, whose answer is `GET /me`'s
-  and the session's at once; while `avatarPending` the photo is the new
+  and the session's at once; the profile says "Photo saved", and while `avatarPending` the photo is the new
   one and the web app's sentence says others see it once it has been
   checked. A refusal (`bad_photo`, the five-a-day `rate_limited`) is
   said in the web app's words and the photo shown stays the one from
@@ -556,14 +565,19 @@ defined, one iOS version, nothing that signs.
   rather than spend another of the day's five. **"Remove photo"** asks
   with the system's alert, asks no terms (the API needs none) and sends
   `DELETE /me/avatar`; the profile says "Photo removed". Under
-  `-uiTesting` there is no picker: "Choose a photo" hands the screen a
-  drawn picture of 1200 by 900 with made-up EXIF, TIFF and GPS in it
-  (`DrawnPhotos.cameraFile`). The stand-in records each call ("avatar
+  `-uiTesting` there is no picker and no camera: "Take photo" and
+  "Choose from library" each hand the screen a drawn picture of 1200 by
+  900 with made-up EXIF, TIFF and GPS in it (`DrawnPhotos.cameraFile`).
+  The walk takes the first with "Take photo" (`profile-photo-taken`,
+  "Photo saved"), has the second, chosen from the library, refused, and
+  then, in a short launch with `-noDrawn` (no drawn photos, so the
+  simulator as it is), finds no "Take photo" in the menu. The stand-in records each call ("avatar
   start 1", "avatar upload 1 jpeg 143201 bytes 512x512 metadata none",
   read from the bytes themselves, "avatar complete 1", "avatar
   remove"), refuses the second picture of a launch with `bad_photo`, and
-  the walk reads the record in App info. The trail says "avatar:
-  chosen", "avatar: made ready, 143 KB", "api: avatar 200 in … ms",
+  the walk reads the record in App info. The trail says "profile
+  photo: camera", "profile photo: taken" or "profile photo: camera
+  cancelled", "avatar: chosen", "avatar: made ready, 143 KB", "api: avatar 200 in … ms",
   "avatar: refused (bad_photo)", "avatar: removed", never a file's
   name, an id or a place. A profile photo is a photo the person gives,
   shown with their account: the manifest's photos, declared with Scan a
@@ -1012,7 +1026,6 @@ defined, one iOS version, nothing that signs.
 In the feed: a page with the full terms (the
 dialog has their short text). In Scan a cat: a guess for an encounter
 kept from before a launch (its vectors are in memory only), video, and
-uploading while the app is closed. In Profile: taking the profile photo
-with the camera, and the language, theme and notification settings (the
-app follows the phone's). Then a string catalog for the four languages. Each is
+uploading while the app is closed. In Profile: the language, theme and
+notification settings (the app follows the phone's). Then a string catalog for the four languages. Each is
 its own issue, in the plan's order.

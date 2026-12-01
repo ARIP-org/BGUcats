@@ -1,11 +1,12 @@
 import PhotosUI
 import SwiftUI
+import UIKit
 
 /// Profile (the web app's `Profile` in web/social/home.js, and its words):
-/// who is signed in, with the profile photo chosen, replaced or removed
-/// from a menu on it; the display name and the username changed in their
-/// rows, the counters, My posts, My proposals, App info, Sign out, and Delete account
-/// last. The system's own `List`, fields, menu, picker and alerts.
+/// who is signed in, with the profile photo taken with the camera, chosen,
+/// replaced or removed from a menu on it; the display name and the
+/// username changed in their rows, the counters, My posts, My proposals, App info, Sign out, and Delete account
+/// last. The system's own `List`, fields, menu, camera, picker and alerts.
 struct ProfileView: View {
     let world: World
     @ObservedObject var session: Session
@@ -30,6 +31,8 @@ struct ProfileView: View {
     /// The system's photo picker is up, and what was chosen in it.
     @State private var picking = false
     @State private var picked: PhotosPickerItem?
+    /// The system's camera is up, for "Take photo".
+    @State private var camera = false
     /// The confirmation before the photo is removed.
     @State private var removeAsked = false
     /// Under UI tests: how many drawn pictures were handed out.
@@ -189,6 +192,19 @@ struct ProfileView: View {
             } message: {
                 Text(ProfileWords.photoRemoveBody)
             }
+            // The camera the scan uses, front first: what it hands over
+            // goes the way a chosen picture goes. Cancel changes nothing.
+            .fullScreenCover(isPresented: $camera) {
+                CameraView(front: true, took: { image in
+                    world.trail.mark("profile photo: taken")
+                    Task { await model.takePhoto(image) }
+                }, cancelled: {
+                    world.trail.mark("profile photo: camera cancelled")
+                }, close: {
+                    camera = false
+                })
+                .ignoresSafeArea()
+            }
             .alert("That did not work", isPresented: noteShown) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -249,11 +265,19 @@ struct ProfileView: View {
         .accessibilityIdentifier("row.achievements")
     }
 
-    /// The photo at the top, and the system's menu on it: "Choose a photo",
-    /// and "Remove photo" when there is one.
+    /// The photo at the top, and the system's menu on it, in the web app's
+    /// order: "Take photo" (on a phone with a camera, or with drawn photos),
+    /// "Choose from library", and "Remove photo" when there is one.
     private var photoMenu: some View {
         Menu {
             Section(ProfileWords.photoMenu) {
+                if world.drawn || CameraView.available {
+                    Button {
+                        take()
+                    } label: {
+                        Label(ProfileWords.photoTake, systemImage: "camera")
+                    }
+                }
                 Button {
                     choose()
                 } label: {
@@ -304,9 +328,10 @@ struct ProfileView: View {
         return me.avatarPending ? "photo, being checked" : "photo"
     }
 
-    /// Under the photo: while the new one waits to be checked, the web
-    /// app's sentence; why the last one was refused, in its words, with
-    /// "Try again" when sending it failed; or that it was removed.
+    /// Under the photo: why the last one was refused, in the web app's
+    /// words, with "Try again" when sending it failed; that it was saved
+    /// or removed; and while the new one waits to be checked, the web
+    /// app's sentence.
     @ViewBuilder private var photoNotes: some View {
         if let note = model.photoNote {
             Text(note)
@@ -321,20 +346,35 @@ struct ProfileView: View {
                 .accessibilityIdentifier("profile.photo-retry")
             }
         }
-        if me.avatarPending {
-            Text(ProfileWords.photoChecking)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .accessibilityIdentifier("profile.photo-pending")
-        } else if let said = model.photoSaid {
+        if let said = model.photoSaid {
             Text(said)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("profile.photo-said")
         }
+        if me.avatarPending {
+            Text(ProfileWords.photoChecking)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("profile.photo-pending")
+        }
     }
 
-    /// "Choose a photo": the system's picker, or under UI tests (where
+    /// "Take photo": the system's camera, or under UI tests (the simulator
+    /// has none) a drawn picture as a camera writes it, made-up EXIF and all.
+    private func take() {
+        world.trail.mark("profile photo: camera")
+        if world.drawn {
+            drawn += 1
+            let file = DrawnPhotos.cameraFile("avatar \(drawn)")
+            world.trail.mark("profile photo: taken")
+            Task { await model.choosePhoto(file) }
+        } else {
+            camera = true
+        }
+    }
+
+    /// "Choose from library": the system's picker, or under UI tests (where
     /// there is none to drive) a drawn picture with made-up EXIF in it.
     private func choose() {
         if world.drawn {
@@ -491,7 +531,9 @@ enum ProfileWords {
     static let myPosts = "My posts"
     static let photoChange = "Change profile photo"
     static let photoMenu = "Profile photo"
-    static let photoChoose = "Choose a photo"
+    static let photoTake = "Take photo"
+    static let photoChoose = "Choose from library"
+    static let photoSaved = "Photo saved"
     static let photoRemove = "Remove photo"
     static let photoRemoved = "Photo removed"
     static let photoChecking = "Others see your new photo once it has been checked."
@@ -641,6 +683,16 @@ final class ProfileModel: ObservableObject {
         await sendPhoto()
     }
 
+    /// A picture from the camera: written as a file (upright, as the scan
+    /// writes one), away from the screen's thread, then made ready and sent
+    /// exactly as a chosen one, which draws it anew so nothing the camera
+    /// wrote into it leaves the phone.
+    func takePhoto(_ image: UIImage) async {
+        guard !photoBusy else { return }
+        let file = await Task.detached(priority: .userInitiated) { Pictures.jpeg(image) }.value
+        await choosePhoto(file)
+    }
+
     /// The three calls, the terms first: where to send it, the bytes, the
     /// confirmation, whose answer is the account. Until the server has
     /// taken it the photo shown is the one from before. A refusal is said
@@ -680,6 +732,7 @@ final class ProfileModel: ObservableObject {
                 session.update(now)
                 ready = nil
                 started = nil
+                photoSaid = ProfileWords.photoSaved
                 world.trail.mark("avatar: saved, being checked")
                 return
             } catch {

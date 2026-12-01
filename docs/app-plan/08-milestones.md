@@ -1234,7 +1234,8 @@ What landed before the list below is in the roadmap.
   shown; a failure to reach the server or storage keeps the picture for
   "Try again". "Remove photo" asks with the system's alert, then
   `DELETE /me/avatar`. Pictured in a simulator only
-  (`profile-photo-menu`, `profile-photo-pending`,
+  (`profile-photo-menu`, `profile-photo-pending` (since #225
+  `profile-photo-taken`, with "Take photo"),
   `profile-photo-refused`, `profile-photo-removed`), the bytes sent
   checked by the walk: not tried on a phone yet, and no photo from a
   real gallery has been sent from it.
@@ -1505,6 +1506,25 @@ What landed before the list below is in the roadmap.
   `scan-with-case-entry`, `case-overdue`, `cases-open`,
   `case-responder-place`, `case-responder-no-place`,
   `case-closed-place`): not tried on a phone yet.
+- **Profile, taking the profile photo with the camera** (#225, built
+  2026-12-01; B1b and E6's last piece of the photo). Profile's photo
+  menu has the web app's "Take photo" first, then "Choose from library"
+  (the web app's words now, held to `profile.photoTake` and
+  `profile.photoChoose` by a Linux test), then "Remove photo". "Take
+  photo" opens the system camera the scan uses (`CameraView`, moved to
+  `Camera.swift` for both screens), the front one first, with the
+  permission sentence the scan already asks with; it is not offered on
+  a phone with no camera unless the app runs with drawn photos. The
+  picture goes the way a chosen one goes (`Avatar.swift` draws it anew,
+  so nothing the camera wrote leaves the phone), and a saved photo now
+  says "Photo saved" above "Others see your new photo once it has been
+  checked.", chosen or taken. Cancelling changes nothing. The trail says
+  "profile photo: camera", "profile photo: taken" or "profile photo:
+  camera cancelled". The walk takes the photo from the menu, and a short
+  launch after Profile's with `-noDrawn` finds no "Take photo". No
+  change to the API or the project. Pictured in a simulator only
+  (`profile-photo-taken`, `profile-photo-menu`): the real camera not
+  tried on a phone yet.
 
 ---
 

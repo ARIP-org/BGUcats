@@ -1960,16 +1960,23 @@ def test_the_profile_photo_uses_the_web_apps_words_and_never_a_code():
     for name, key in (
         ("photoChange", "profile.photoChange"),
         ("photoMenu", "profile.photoMenu"),
+        ("photoTake", "profile.photoTake"),
+        ("photoChoose", "profile.photoChoose"),
         ("photoRemove", "profile.photoRemove"),
+        ("photoSaved", "profile.photoSaved"),
         ("photoRemoved", "profile.photoRemoved"),
         ("photoChecking", "profile.photoChecking"),
         ("photoLimit", "profile.photoLimit"),
         ("photoBad", "profile.photoBad"),
     ):
         assert f'static let {name} = "{words[key]}"' in profile, name
-    # The issue's words for the menu's one way to choose: there is no
-    # camera here, so not the web app's "Choose from library".
-    assert 'static let photoChoose = "Choose a photo"' in profile
+    # The menu's words are the web app's (#225): "Take photo", then
+    # "Choose from library".
+    assert words["profile.photoTake"] == "Take photo"
+    assert words["profile.photoChoose"] == "Choose from library"
+    # A picture the server took says "Photo saved", as the web app's toast.
+    send = profile.split("func sendPhoto() async {")[1].split("static func photoWords(")[0]
+    assert send.index("session.update(now)") < send.index("photoSaid = ProfileWords.photoSaved")
     said = profile.split("static func photoWords(")[1].split("func removePhoto()")[0]
     assert 'case "bad_photo": ProfileWords.photoBad' in said
     assert 'case "rate_limited": ProfileWords.photoLimit' in said
@@ -1996,13 +2003,51 @@ def test_the_profile_photo_is_the_systems_menu_and_picker():
     profile = sources()["ProfileView.swift"]
     menu = profile.split("private var photoMenu: some View {")[1].split("private var photoNotes")[0]
     assert "Menu {" in menu and "if me.avatar != nil {" in menu
-    assert menu.index("ProfileWords.photoChoose") < menu.index("ProfileWords.photoRemove")
+    assert menu.index("ProfileWords.photoTake") < menu.index("ProfileWords.photoChoose") < menu.index("ProfileWords.photoRemove")
+    # "Take photo" only where there is a camera, or drawn photos for one.
+    assert menu.index("if world.drawn || CameraView.available {") < menu.index("ProfileWords.photoTake")
     assert '.accessibilityIdentifier("profile.photo")' in menu
     assert ".photosPicker(isPresented: $picking, selection: $picked, matching: .images)" in profile
     assert "item.loadTransferable(type: Data.self)" in profile
     # Under UI tests there is no picker to drive: a drawn picture instead.
     choose = profile.split("private func choose() {")[1].split("\n    }\n")[0]
     assert "if world.drawn {" in choose and "DrawnPhotos.cameraFile(" in choose and "picking = true" in choose
+    # "Take photo": the system's camera, or a drawn camera file, and the
+    # picture goes the way a chosen one goes.
+    take = profile.split("private func take() {")[1].split("\n    }\n")[0]
+    assert "if world.drawn {" in take and "DrawnPhotos.cameraFile(" in take and "camera = true" in take
+    assert "model.choosePhoto(file)" in take
+    model = profile.split("func takePhoto(_ image: UIImage) async {")[1].split("func sendPhoto()")[0]
+    assert "Pictures.jpeg(image)" in model and "Task.detached" in model and "await choosePhoto(file)" in model
+
+
+def test_the_profile_photo_uses_the_camera_the_scan_uses_front_first():
+    code = sources()
+    camera = code["Camera.swift"]
+    assert "struct CameraView: UIViewControllerRepresentable {" in camera
+    assert "UIImagePickerController.isSourceTypeAvailable(.camera)" in camera
+    assert "if front && UIImagePickerController.isCameraDeviceAvailable(.front) {" in camera
+    assert "picker.cameraDevice = .front" in camera
+    # Cancel says so, and then closes as a photo taken does.
+    cancel = camera.split("func imagePickerControllerDidCancel(")[1]
+    assert cancel.index("parent.cancelled()") < cancel.index("parent.close()")
+    # One camera: not a copy in each screen.
+    for name, text in code.items():
+        if name != "Camera.swift":
+            assert "struct CameraView" not in text, name
+    assert "CameraView(took:" in code["ScanView.swift"]
+    assert "CameraView.available" in code["ScanView.swift"]
+    profile = code["ProfileView.swift"]
+    cover = profile.split(".fullScreenCover(isPresented: $camera) {")[1].split(".alert(")[0]
+    assert "CameraView(front: true, took:" in cover and "model.takePhoto(image)" in cover
+    # The permission is the one the scan already asks with: nothing new.
+    project = (SWIFT / "BGUCats.xcodeproj" / "project.pbxproj").read_text()
+    assert "INFOPLIST_KEY_NSCameraUsageDescription" in project
+    # "-noDrawn": the stand-in world with no drawn photos, as the walk's
+    # launch with no camera.
+    app = code["BGUCatsApp.swift"]
+    assert 'drawn: !arguments.contains("-noDrawn")' in app
+    assert "drawn: drawn," in app
 
 
 def test_the_trail_marks_the_profile_photo_and_never_a_file_an_id_or_a_place():
@@ -2013,21 +2058,36 @@ def test_the_trail_marks_the_profile_photo_and_never_a_file_an_id_or_a_place():
         'world.trail.mark("avatar: refused (\\(why))")',
         'world.trail.mark("avatar: removed")',
         'world.trail.mark("avatar: could not be read")',
+        'world.trail.mark("profile photo: camera")',
+        'world.trail.mark("profile photo: taken")',
+        'world.trail.mark("profile photo: camera cancelled")',
     ):
         assert line in profile, line
     live = sources()["Backend.swift"].split("final class StandInBackend")[0]
     assert 'trail.mark("api: avatar upload \\(status) in' in live
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    for line in ('"avatar: chosen"', '"avatar: made ready, "', '"avatar: refused (bad_photo)"', '"avatar: removed"'):
+    for line in ('"profile photo: camera"', '"profile photo: taken"', '"avatar: chosen"', '"avatar: made ready, "', '"avatar: refused (bad_photo)"', '"avatar: removed"'):
         assert line in tests, line
 
 
-def test_the_walk_chooses_a_photo_has_it_refused_and_removes_it():
+def test_the_walk_takes_a_photo_has_one_chosen_refused_and_removes_it():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     profile = tests.split("private func profile(")[1].split("\n    private func ")[0]
-    for name in ("profile-photo-pending", "profile-photo-menu", "profile-photo-refused", "profile-photo-removed"):
+    for name in ("profile-photo-taken", "profile-photo-menu", "profile-photo-refused", "profile-photo-removed"):
         assert f'keep(app, "{name}-\\(look)")' in profile, name
-    assert profile.index("profile-photo-pending") < profile.index("profile-photo-menu") < profile.index("profile-photo-refused")
+    assert profile.index("profile-photo-taken") < profile.index("profile-photo-menu") < profile.index("profile-photo-refused")
+    # Taken from the menu, "Take photo" first; then "Photo saved".
+    assert profile.index('openMenu(photo, in: app, until: "Take photo")') < profile.index("takePhoto.tap()")
+    assert profile.index("takePhoto.tap()") < profile.index('XCTAssertEqual(photoSaved.label, "Photo saved")') < profile.index("profile-photo-taken")
+    assert profile.count('\\"Take photo\\" is not first in the menu.') == 2
+    assert profile.index('item(app, "Choose from library").tap()') < profile.index("profile-photo-refused")
+    # Without drawn photos the simulator has no camera, and no "Take photo",
+    # a launch after Profile's in the account's test.
+    account = tests.split("private func account(look: String) {")[1].split("\n    private func ")[0]
+    assert account.index("profile(naming, look: look)") < account.index("profileWithNoCamera(look: look)")
+    none = tests.split("private func profileWithNoCamera(look: String) {")[1].split("\n    private func ")[0]
+    assert '"-noDrawn"' in none and 'until: "Choose from library"' in none
+    assert 'XCTAssertFalse(item(app, "Take photo").exists' in none
     assert profile.index("profile-photo-refused") < profile.index("profile-photo-removed") < profile.index("profile.delete-account")
     # The three calls in order, once each, from the stand-in's record; and
     # what storage was sent, read from its bytes.
