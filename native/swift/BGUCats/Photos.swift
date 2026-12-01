@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// Where a picture comes from.
 protocol Photos {
     func image(_ url: URL) async -> UIImage?
+    /// The file itself, kept nowhere: what the model reads a labeled photo
+    /// from (`Recognizer`), hundreds of them, which a cache of pictures
+    /// would hold in memory all at once.
+    func data(_ url: URL) async -> Data?
 }
 
 /// The network, with what was read kept in memory. A photo's address is
@@ -26,6 +30,13 @@ final class NetPhotos: Photos {
         kept.setObject(image, forKey: key)
         return image
     }
+
+    func data(_ url: URL) async -> Data? {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return nil }
+        return (response as? HTTPURLResponse)?.statusCode == 200 ? data : nil
+    }
 }
 
 /// For UI tests: a picture drawn from the address's last word, the same
@@ -33,6 +44,10 @@ final class NetPhotos: Photos {
 final class DrawnPhotos: Photos {
     func image(_ url: URL) async -> UIImage? {
         DrawnPhotos.draw(url.lastPathComponent)
+    }
+
+    func data(_ url: URL) async -> Data? {
+        DrawnPhotos.draw(url.lastPathComponent).jpegData(compressionQuality: 0.9)
     }
 
     /// The picture for a word. The Scan screen's stand-in camera and
