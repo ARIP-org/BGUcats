@@ -1785,7 +1785,10 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(catName.waitForExistence(timeout: patience), "The case's cat did not open its page. \(onScreen(app))")
         XCTAssertEqual(catName.label, "Mitzi")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(find(app, "case.outcome").waitForExistence(timeout: patience), "Back did not come to the case. \(onScreen(app))")
+        // Back lands where the page was left, at its cat: How it ended is
+        // scrolled off above it since the messages came below (#209), and
+        // a list draws no row it has scrolled past.
+        XCTAssertTrue(find(app, "case.cat").waitForExistence(timeout: patience), "Back did not come to the case. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "Back did not come to My cases. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
