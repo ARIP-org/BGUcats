@@ -733,12 +733,15 @@ struct NewPostScreen: View {
                                 text = ScanFlow.cut(now)
                             }
                         }
-                    // Counted as the server counts (`ScanFlow.length`).
-                    Text("\(ScanFlow.length(text))/\(ScanFlow.textLimit)")
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("post.count")
+                    // Counted as the server counts (`ScanFlow.length`), and
+                    // only near the limit: the design shows no counter.
+                    if ScanFlow.length(text) > ScanFlow.textLimit - 40 {
+                        Text("\(ScanFlow.length(text))/\(ScanFlow.textLimit)")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("post.count")
+                    }
                 }
                 .padding(16)
                 .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
