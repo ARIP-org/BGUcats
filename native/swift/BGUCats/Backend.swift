@@ -1475,15 +1475,15 @@ final class StandInBackend: Backend {
     }
 
     /// Recorded as "my cases": those opened in this run, newest first,
-    /// then the made-up ones ("-noCases": none of them).
+    /// then the made-up ones ("-noCases": none of them), each as it is
+    /// now: a responder's move in this run shows here too, as on the
+    /// server, which lists them through `case_view`.
     func myCases() async throws -> [CatCase] {
         try await reach()
         try inCircle()
-        let made = lock.withLock { () -> [[String: Any]] in
-            kept.append("my cases")
-            return opened
-        }
-        return Read.cases(["cases": made + (noCases ? [] : madeUpCases)])
+        keep("my cases")
+        let mine = everyCase().filter { $0.reporter == StandInBackend.memberId }
+        return Read.cases(["cases": mine.map { view($0, asReporter: true) }])
     }
 
     /// Recorded as "case page"; `gone` for a case that is neither the
@@ -1578,8 +1578,10 @@ final class StandInBackend: Backend {
 
     /// A case as `case_view` writes it now: what responders did in this
     /// run, its messages; and in a responder's view who reported it, who
-    /// made each step, and the reporter's false reports before.
-    private func view(_ found: (raw: [String: Any], reporter: String?)) -> [String: Any] {
+    /// made each step, and the reporter's false reports before. My cases
+    /// asks for the reporter's view (`asReporter`), as `_my_cases` does,
+    /// even of a responder.
+    private func view(_ found: (raw: [String: Any], reporter: String?), asReporter: Bool = false) -> [String: Any] {
         var made = found.raw
         let id = (made["caseId"] as? String) ?? ""
         let tail = String(id.suffix(3))
@@ -1590,7 +1592,7 @@ final class StandInBackend: Backend {
             made["history"] = ((made["history"] as? [[String: Any]]) ?? []) + change.steps
         }
         made["messages"] = madeUpMessages(tail) + notes
-        guard responder else {
+        guard responder && !asReporter else {
             // To the reporter, the history never says who.
             made["history"] = ((made["history"] as? [[String: Any]]) ?? []).map { step -> [String: Any] in
                 var plain = step
