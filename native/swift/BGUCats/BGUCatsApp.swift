@@ -59,6 +59,8 @@ struct World {
             // "-casesOff": the member may not open a case (`cases.member`).
             // "-casesNotReady": no number to call is set: no case opens.
             // "-noCases": the member has opened no case yet.
+            // "-responder": the member is a responder too (`cases.responder`).
+            // "-noOpenCases": no case is open for the responders.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
             var world = World.standIn(
@@ -76,7 +78,9 @@ struct World {
                 noProposals: arguments.contains("-noProposals"),
                 casesOff: arguments.contains("-casesOff"),
                 casesNotReady: arguments.contains("-casesNotReady"),
-                noCases: arguments.contains("-noCases")
+                noCases: arguments.contains("-noCases"),
+                responder: arguments.contains("-responder"),
+                noOpenCases: arguments.contains("-noOpenCases")
             )
             // "-look dark": the test names the look it is about to
             // picture. Asking the simulator to change its appearance did
@@ -123,7 +127,9 @@ struct World {
         noProposals: Bool = false,
         casesOff: Bool = false,
         casesNotReady: Bool = false,
-        noCases: Bool = false
+        noCases: Bool = false,
+        responder: Bool = false,
+        noOpenCases: Bool = false
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
         var tick = 0.0
@@ -147,7 +153,9 @@ struct World {
             noProposals: noProposals,
             casesOff: casesOff,
             casesNotReady: casesNotReady,
-            noCases: noCases
+            noCases: noCases,
+            responder: responder,
+            noOpenCases: noOpenCases
         )
         // The queue's files go to the app's temporary folder, emptied at
         // every launch unless the test is checking what a second launch

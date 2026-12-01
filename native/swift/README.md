@@ -15,7 +15,10 @@ map, Apple's, with each place's cats), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
 blocked people with Unblock, achievements, signing out and deleting the account), and "App info";
 and, for the small circle, a case for a cat that is hurt or sick, opened
-from an encounter, with "My cases" in Profile and a case's page.
+from an encounter, with "My cases" in Profile and a case's page; for
+responders, "Cases to look at" (the open cases, the closed ones, a
+case's page with who reported it and the moves); and messages on a case
+for both sides.
 
 | File | |
 |---|---|
@@ -41,7 +44,8 @@ from an encounter, with "My cases" in Profile and a case's page.
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
 | `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
-| `Cases.swift` | cases, the reporter's side: the form opened from an encounter, a case's page, My cases, and their words |
+| `Cases.swift` | cases, the reporter's side: the form opened from an encounter, a case's page (a responder's too, with its moves, and the messages of both sides), My cases, and their words |
+| `CasesResponders.swift` | cases, the responders' side: Cases to look at, the closed ones a page at a time, and a case's row |
 | `ScanFlow.swift` | where the member is in Scan a cat after "Send", kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
@@ -125,8 +129,10 @@ defined, one iOS version, nothing that signs.
   launches after the invite's (`achievementsLaunch`,
   `achievementsFailed`), and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
-  their own (`testCasesIn…`, #201), three launches each. The step holds
-  sixteen tests at their longest, fifteen now; past that its limit is
+  their own (`testCasesIn…`, #201), three launches each, and so are the
+  responders' (`testRespondersIn…`, #209), three launches each. The step
+  holds eighteen tests at their longest (six on each of the three Macs),
+  seventeen now; past that its limit is
   raised in `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
   nothing: every change walked every screen on its own pull request, and
   the upload builds and archives only.
@@ -165,8 +171,10 @@ defined, one iOS version, nothing that signs.
   `-feedingOff` turns the account's `feeding` flag off,
   `-noProposals` leaves out the made-up member's earlier proposals,
   `-casesOff` takes the member out of the cases circle,
-  `-casesNotReady` sets no number to call, and `-noCases` leaves out
-  the member's earlier cases. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  `-casesNotReady` sets no number to call, `-noCases` leaves out
+  the member's earlier cases, `-responder` makes the member a responder
+  too (`cases.responder`), and `-noOpenCases` leaves the responders no
+  open case. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -831,6 +839,72 @@ defined, one iOS version, nothing that signs.
   listed", never a kind, the note, the number, a cat or an id. A case
   sends photos and words the person wrote, kinds the privacy manifest
   already declares: it gains no line.
+
+- **Cases, the responders' side, and messages** (`CasesResponders.swift`
+  and `CaseView` in `Cases.swift`; #209, H3 of
+  `docs/app-plan/09-cases.md`, against #200's routes). **Only while `GET
+  /me` says `cases.responder`** (`Me.casesResponder`): for anyone else
+  there is no row, and the cases walk's member (in the circle, not a
+  responder) and its `-casesOff` launch both find none. **Cases to look
+  at**, a row after My cases in Profile, reads `GET /cases` each time it
+  shows: the open cases in the server's order (`now`, then `today`, then
+  `wait`, the oldest first within each), each with its first photo, what
+  is wrong, how urgent and how long ago, and the status in words; "No
+  open cases." when there are none; "The cases could not be loaded."
+  with Try again; a pull reads it again. **Closed** under it reads `GET
+  /cases?state=closed` a page at a time: the next with the server's
+  `cursor` when the last row comes into view, each row saying how it
+  ended. **A case's page as a responder reads it** (`CaseView(asResponder:
+  true)`): who reported it (their name and photo; "Someone who left"
+  once the account went), "{count} earlier false report(s)" when above
+  zero, the four steps with who made each, how it ended, what was
+  reported (whether the reporter can stay too), the photos and the cat;
+  never the number to call, a phone number or an address. **Moving it
+  on**: while it is open, only the moves the server allows from where
+  it is (`CatCase.moves`, forward only): "I've seen it" from `sent`,
+  "I'm going" before `going`, and "Close…", a sheet that asks how it
+  ended (the six outcomes, "A false report" asked once more in an
+  alert). Opening the page marks nothing. Each move asks for the terms
+  first, then `PUT /cases/{caseId}/status`; the page shows the case the
+  server answers. `changed` or `closed` (409, someone moved it first):
+  the page shows the case as the answer carries it (`ApiError.current`)
+  and says "Someone else updated this case."; anything else is said in
+  words under the moves and changes nothing on screen. **Messages**, on
+  the reporter's page and the responder's alike: oldest first, each with
+  who wrote it as the server names them ("You" for the reader's own,
+  set apart by its background), which side, and when; while the case is
+  open, a field of up to 280 characters and "Send" (the terms first,
+  then `POST /cases/{caseId}/messages` with a `messageId` made once for
+  each message, so a retry is the same message; a new one only once the
+  server has it). A message that fails stays in the field;
+  `rate_limited` says "That is enough messages on this case for today.";
+  `closed` (409) takes the field away and reads the page again; a closed
+  case says "This case is closed. No more messages." The stand-in's
+  responder (`-responder`) sees the member's own cases and three of
+  other people's (one just sent and most urgent, one seen whose reporter
+  left and had a false report before, which someone else moves to going
+  the first time the member moves it, and one closed), two closed a page
+  so the walk reads the second through the cursor; CA3 has a message
+  from each side and the closed CA1 one. It records "open cases",
+  "closed cases 1", "case status CA4 going", "case status CB2 changed",
+  "case message CA3 from reporter", never the words. The walk
+  (`testRespondersIn…`) lists the open cases (`cases-open`), opens CB2
+  (`case-responder`) and meets someone else's move, moves CA4 to going
+  (`case-going`) and closes it as taken to a vet (`case-close-ask`,
+  `case-closed-responder`), finds it under Closed (`cases-closed`) and
+  on the reporter's page of it with each step; sends a message on CA3
+  as its reporter (`case-messages`) and finds it on a responder's page
+  of it; reads the closed CA1's (`case-messages-closed`); and, under
+  `-noOpenCases`, "No open cases." (`cases-none`). The trail says
+  "cases: list", "cases: 5 open", "cases: closed list", "case: opened by
+  a responder", "case: moved", "case: moved first by someone else",
+  "case: message sent", "case: message not sent (closed)", "api: case
+  status 200 in … ms", "api: case status refused (changed)", "api: case
+  message refused (closed)": never what was written, how it ended or
+  about whom. A Linux test holds the outcomes, the moves and the
+  message's length to `src/common/cases.py`, matched by name. Messages
+  are content a person writes, which the privacy manifest already
+  declares: it gains no line.
 
 ## Not here yet
 
