@@ -2663,6 +2663,9 @@ def case_view(item, settings, viewer_id=None, responder=False):
         "createdAt": item["createdAt"],
         "history": [{"status": h["status"], "at": h["at"]} for h in history],
         "outcome": item.get("outcome"),
+        # H4: while it is still `sent`, since when, and whether two hours
+        # have passed with nobody looking; null once a responder moved it.
+        "waiting": cases.waiting(item, api.now_iso()),
         "call": cases.call_info(settings),
         "messages": [_message_view(m, viewer_id, profiles) for m in messages],
     }
