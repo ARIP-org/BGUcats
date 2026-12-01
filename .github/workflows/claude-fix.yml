@@ -140,7 +140,7 @@ jobs:
 
       - name: A token for Claude's own identity
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.CLAUDE_APP_ID }}
           private-key: ${{ secrets.CLAUDE_APP_PRIVATE_KEY }}
@@ -167,7 +167,7 @@ jobs:
       # For tests/web: Claude can open the screens it changes and look.
       - run: playwright install --with-deps chromium
 
-      - uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+      - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         # Less than the job's own limit, so the step after it always runs.
         timeout-minutes: 90
         env:
@@ -462,7 +462,7 @@ jobs:
 
       - name: A token for Claude's own identity
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.CLAUDE_APP_ID }}
           private-key: ${{ secrets.CLAUDE_APP_PRIVATE_KEY }}
@@ -490,7 +490,7 @@ jobs:
       # For tests/web: Claude can open the screens it changes and look.
       - run: playwright install --with-deps chromium
 
-      - uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+      - uses: anthropics/claude-code-action@4411a9e9b0283becf4b924f7bce360fd7756c78c # v1.0.290
         # Less than the job's own limit, so the steps after it always run.
         timeout-minutes: 90
         env:
