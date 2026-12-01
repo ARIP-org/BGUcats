@@ -5,7 +5,8 @@ Since B3b it keeps a person's encounter item there (docs/data-model.md,
 it reads the new-cat proposals' queue and decides them. Since B4b it reads
 a cat's name poll, marks an option removed and locks the shown name. Since
 B8b it reads the reports queue, answers a report and marks a post. Since
-B8c it lists the app's people. Nothing else.
+B8c it lists the app's people. Since H1 (#193) it reads and sets the
+number to call for cases (`SETTINGS#cases`). Nothing else.
 Read from the Terraform itself, so a wider grant fails here.
 """
 
@@ -45,6 +46,9 @@ def test_one_statement_reaches_the_app_table():
         "REPORTS#*",
         "POST#*",
         "ENTITY#USER",
+        # The number to call for cases (09-cases.md, H1): one item,
+        # `SETTINGS#cases`, set from the People screen with UpdateItem.
+        "SETTINGS#*",
     }
     assert '"ForAllValues:StringLike"' in statement
 
