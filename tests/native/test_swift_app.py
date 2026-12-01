@@ -154,7 +154,22 @@ def test_an_upload_builds_and_archives_without_walking_again():
     assert "github.event_name == 'pull_request'" in flow["jobs"]["walk"]["if"]
     upload = flow["jobs"]["testflight"]
     assert upload["needs"] == "swift"
-    assert upload["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}"
+
+
+def test_a_skipped_job_up_the_chain_never_skips_an_upload():
+    # `changes` runs on a pull request only, so before an upload it is
+    # skipped, and a job with a plain `if` anywhere below it is skipped
+    # too, whatever its own `needs` did. On 2026-12-01 the owner's upload
+    # built the app and skipped the upload. Every job that needs another
+    # here says how it reads its needs: `!cancelled()` and the results it
+    # wants.
+    jobs = workflow()["jobs"]
+    for name, job in jobs.items():
+        if "needs" not in job:
+            continue
+        assert job["if"].startswith("${{ !cancelled() && "), name
+    assert "needs.swift.result == 'success'" in jobs["testflight"]["if"]
 
 
 def test_the_walks_time_limits_hold_every_test_at_its_longest():
@@ -261,7 +276,7 @@ def test_the_upload_to_testflight_is_the_swift_app():
     jobs = workflow()["jobs"]
     upload = jobs["testflight"]
     assert upload["needs"] == "swift" and upload["environment"] == "testflight"
-    assert upload["if"] == "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'"
+    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}"
     text = yaml.safe_dump(upload)
     # Nothing of the packed app: no web/ copied in, no Capacitor.
     for packed in ("native_bundle", "cap sync", "npm ", "setup-node", "$PROJECT"):
