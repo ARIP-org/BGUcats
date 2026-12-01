@@ -408,7 +408,12 @@ jobs:
 
   testflight:
     needs: swift
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    # Its own result decides, not its ancestors': `changes` is skipped
+    # before an upload (it is a pull request's), and a skipped job anywhere
+    # up the chain skips one with a plain `if`. So on 2026-12-01 the first
+    # upload after `changes` came in built the app and then skipped this,
+    # and nothing reached TestFlight.
+    if: ${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: macos-26
     timeout-minutes: 45
     # Holds the App Store Connect key; its branch rule admits `main` only.
