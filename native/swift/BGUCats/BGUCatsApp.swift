@@ -37,8 +37,9 @@ struct World {
     /// The upload queue, and where the phone is when a photo is taken.
     let outbox: Outbox
     let places: Places
-    /// The Scan screen hands out drawn photos instead of opening the camera
-    /// or the gallery (a UI test: the simulator has neither).
+    /// The Scan screen and the profile photo hand out drawn photos instead
+    /// of opening the camera or the gallery (a UI test: the simulator has
+    /// neither).
     let drawn: Bool
     /// The model: it looks at an encounter's photos and ranks the cats for
     /// "Which cat?".
@@ -69,6 +70,8 @@ struct World {
             // as a phone keeps it between launches; otherwise it is emptied.
             // "-model": a stand-in model ranks the cats; otherwise there is
             // none, as on a phone that has none yet.
+            // "-noDrawn": no drawn photos: the screens offer only what the
+            // simulator has (no camera), as on a phone without one.
             var world = World.standIn(
                 signedIn: !arguments.contains("-signedOut"),
                 ends: arguments.contains("-signInEnds"),
@@ -88,7 +91,8 @@ struct World {
                 responder: arguments.contains("-responder"),
                 noOpenCases: arguments.contains("-noOpenCases"),
                 noPlace: arguments.contains("-noPlace"),
-                model: arguments.contains("-model")
+                model: arguments.contains("-model"),
+                drawn: !arguments.contains("-noDrawn")
             )
             // "-look dark": the test names the look it is about to
             // picture. Asking the simulator to change its appearance did
@@ -141,7 +145,8 @@ struct World {
         responder: Bool = false,
         noOpenCases: Bool = false,
         noPlace: Bool = false,
-        model: Bool = false
+        model: Bool = false,
+        drawn: Bool = true
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
         var tick = 0.0
@@ -202,7 +207,7 @@ struct World {
             // (2026-11-29, the scan walk read the words after the retry).
             outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [20]),
             places: StandInPlaces(never: noPlace),
-            drawn: true,
+            drawn: drawn,
             recognizer: Recognizer(source: source, backend: backend, photos: photos, trail: trail)
         )
     }
