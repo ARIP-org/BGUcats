@@ -87,6 +87,25 @@ struct CatCase: Equatable, Identifiable {
         let label: String
     }
 
+    /// Whether a person has looked yet (`waiting`, #214): only while the
+    /// case is `sent`. `overdue` once two hours have passed with no
+    /// responder moving it: the app then says so plainly (CA4).
+    struct Waiting: Equatable {
+        let since: Date?
+        let overdue: Bool
+    }
+
+    /// Where the cat is (`place`, CA3), in a responder's view only: exact,
+    /// with the phone's accuracy, while the case is open; rounded to about
+    /// 100 m with no accuracy once it is closed. The server never sends it
+    /// to the reporter, and the reporter's pages never read it.
+    struct Place: Equatable {
+        let lat: Double
+        let lon: Double
+        /// Nil once rounded: the place is approximate.
+        let accuracyM: Double?
+    }
+
     /// `caseId`.
     let id: String
     /// `sent`, `seen`, `going` or `closed`; nil when not sent.
@@ -113,6 +132,10 @@ struct CatCase: Equatable, Identifiable {
     /// How many of the reporter's other cases were closed as false reports
     /// (a responder's view; 0 otherwise).
     var falseReports: Int = 0
+    /// Nil for any status but `sent`.
+    var waiting: Waiting? = nil
+    /// A responder's view alone; nil when none was sent.
+    var place: Place? = nil
 
     // What the server takes and sends (src/common/cases.py), in its order.
     // A Linux test holds these to that file, so the two cannot drift.
@@ -125,6 +148,11 @@ struct CatCase: Equatable, Identifiable {
     static let outcomes = ["vet", "treated", "not_found", "cared_for", "not_needed", "false_report"]
     /// A message is as long as a case's own words (`MESSAGE_MAX`).
     static let messageLimit = 280
+
+    /// The server says nobody has looked for two hours (`waiting.overdue`).
+    var overdue: Bool {
+        waiting?.overdue == true
+    }
 
     /// Whether the case is still open: `sent`, `seen` or `going`.
     var isOpen: Bool {
@@ -712,8 +740,23 @@ enum Read {
                 guard sent["userId"] is String else { return nil }
                 return person(sent)
             },
-            falseReports: int(json["falseReports"])
+            falseReports: int(json["falseReports"]),
+            waiting: (json["waiting"] as? [String: Any]).map { waiting in
+                CatCase.Waiting(since: date(waiting["since"]), overdue: (waiting["overdue"] as? Bool) ?? false)
+            },
+            place: casePlace(json["place"])
         )
+    }
+
+    /// Where the cat is, as a responder reads it. Anything that is not a
+    /// place on Earth is none: the page says no location was sent.
+    static func casePlace(_ value: Any?) -> CatCase.Place? {
+        guard let sent = value as? [String: Any],
+              let lat = (sent["lat"] as? NSNumber)?.doubleValue, let lon = (sent["lon"] as? NSNumber)?.doubleValue,
+              (-90...90).contains(lat), (-180...180).contains(lon)
+        else { return nil }
+        let accuracy = (sent["accuracyM"] as? NSNumber)?.doubleValue
+        return CatCase.Place(lat: lat, lon: lon, accuracyM: accuracy.flatMap { $0 > 0 ? $0 : nil })
     }
 
     /// A message on a case (`_message_view`). One with no id is skipped.
