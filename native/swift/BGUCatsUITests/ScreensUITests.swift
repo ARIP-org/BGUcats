@@ -127,7 +127,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [recounted], timeout: patience), .completed, "The second like was not counted. \(onScreen(asking))")
 
         // The trail says what was asked and answered, never who.
-        asking.tabBars.buttons["Profile"].tap()
+        switchTab(asking, "Social")
         let info = asking.descendants(matching: .any)["row.app-info"].firstMatch
         XCTAssertTrue(info.waitForExistence(timeout: patience), "Profile has no App info row.")
         info.tap()
@@ -162,9 +162,7 @@ final class ScreensUITests: XCTestCase {
         let naming = XCUIApplication()
         naming.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         naming.launch()
-        let namingTab = naming.tabBars.buttons["Cats"]
-        XCTAssertTrue(namingTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(naming))")
-        namingTab.tap()
+        openCats(naming)
         let namingCat = find(naming, "gallery.c1")
         XCTAssertTrue(namingCat.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(naming))")
         namingCat.tap()
@@ -213,7 +211,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noDrawn"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
@@ -318,7 +316,7 @@ final class ScreensUITests: XCTestCase {
 
         // Scan a cat has its own walk below, and Cats comes last in this
         // one, after App info: a search leaves the keyboard over the tabs.
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "The tab Profile did not open.")
         // The Achievements row, with the web card's numbers once read.
         let achievementsRow = app.buttons["row.achievements"].firstMatch
@@ -497,7 +495,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.buttons["row.achievements"].firstMatch.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
@@ -515,7 +513,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         let row = app.buttons["row.achievements"].firstMatch
@@ -549,8 +547,7 @@ final class ScreensUITests: XCTestCase {
     /// with one cat left and with none. The like on Home earlier in the
     /// walk reached the made-up server, so her post starts liked.
     private func cats(_ app: XCUIApplication, look: String) {
-        app.tabBars.buttons["Cats"].tap()
-        XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "The tab Cats did not open. \(onScreen(app))")
+        openCats(app)
         let mitzi = find(app, "gallery.c1")
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         XCTAssertFalse(app.staticTexts["Not built yet"].exists, "Cats still says it is not built.")
@@ -638,7 +635,7 @@ final class ScreensUITests: XCTestCase {
 
         // What the made-up server was asked: each once, in order. App info
         // was left open on Profile earlier in the walk: back to its list.
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         let profileBack = app.navigationBars["App info"].buttons.element(boundBy: 0)
         XCTAssertTrue(profileBack.waitForExistence(timeout: patience), "Profile is not where the walk left it. \(onScreen(app))")
         profileBack.tap()
@@ -653,8 +650,8 @@ final class ScreensUITests: XCTestCase {
         for word in ["Pilpel", "pilpel", "Ptitim", "ptitim"] {
             XCTAssertFalse(pollTrail.contains(word), "The trail holds \"\(word)\".")
         }
-        app.tabBars.buttons["Cats"].tap()
-        XCTAssertTrue(name.waitForExistence(timeout: patience), "Cats is not on Mitzi's page as it was left. \(onScreen(app))")
+        switchTab(app, "Feed")
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "Feed is not on Mitzi's page as it was left. \(onScreen(app))")
 
         // Back: the gallery, as it was left.
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -892,7 +889,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
@@ -980,7 +977,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         let row = find(app, "row.my-proposals")
@@ -1093,7 +1090,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         openFriends(app)
@@ -1144,7 +1141,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         openFriends(app)
@@ -1402,7 +1399,7 @@ final class ScreensUITests: XCTestCase {
 
         // Blocked from their page, opened from their post: the page goes
         // and so does their post.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let author = find(app, "author.p3")
         reveal(author, in: app)
         author.tap()
@@ -1437,7 +1434,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
 
         // Their post is back in the feed.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         // The feed reads again; the post is the last card, so it is looked
         // for downwards until the read has come, within the one patience.
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Home did not open. \(onScreen(app))")
@@ -1467,7 +1464,7 @@ final class ScreensUITests: XCTestCase {
 
     /// From Profile, the Blocked people row, below Friends.
     private func openBlocked(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         // The List draws a row only near the screen, and Blocked people
         // sits below the fold: Friends, above it, says Profile is drawn,
@@ -1490,9 +1487,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Cats"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
+        openCats(app)
         let mitzi = find(app, "gallery.c1")
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         mitzi.tap()
@@ -1579,9 +1574,7 @@ final class ScreensUITests: XCTestCase {
         let off = XCUIApplication()
         off.launchArguments = ["-uiTesting", "-look", look, "-feedingOff"]
         off.launch()
-        let offTab = off.tabBars.buttons["Cats"]
-        XCTAssertTrue(offTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(off))")
-        offTab.tap()
+        openCats(off)
         let offCat = find(off, "gallery.c1")
         XCTAssertTrue(offCat.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(off))")
         offCat.tap()
@@ -1607,9 +1600,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Cats"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
+        openCats(app)
         XCTAssertTrue(find(app, "gallery.c1").waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         let button = app.buttons["cats.map"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: patience), "The Cats tab has no map button. \(onScreen(app))")
@@ -1899,7 +1890,7 @@ final class ScreensUITests: XCTestCase {
         scanOne(app)
         XCTAssertTrue(find(app, "scan.which").exists, "Scan a cat did not reach its end. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.case").exists, "A member outside the circle is offered a case. \(onScreen(app))")
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         // My cases would be just above Sign out: scrolled to, it is drawn.
         reveal(find(app, "profile.sign-out"), in: app)
@@ -2312,7 +2303,7 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile, then Cases to look at, below My cases.
     private func openResponderCases(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.responder-cases")
@@ -2325,7 +2316,7 @@ final class ScreensUITests: XCTestCase {
     /// Profile, then My cases, the last row of Friends' section: below the
     /// fold, where a list draws no row until it is scrolled to.
     private func openMyCases(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.my-cases")
@@ -2452,7 +2443,7 @@ final class ScreensUITests: XCTestCase {
 
         // Home: the post first, once the server has it. The first try was
         // answered `not_ready`, and it went again with no tap.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let mine = app.staticTexts["Asleep by the fountain."].firstMatch
         XCTAssertTrue(mine.waitForExistence(timeout: patience), "The post is not in the feed. \(onScreen(app))")
         let older = app.staticTexts["By the library steps again, asleep in the sun."].firstMatch
@@ -2467,7 +2458,7 @@ final class ScreensUITests: XCTestCase {
 
         // A second encounter, of a cat that isn't here: one photo, the
         // form with every kind of answer given, then "Add & post".
-        app.tabBars.buttons["Scan a cat"].tap()
+        openScan(app)
         let another = find(app, "scan.another")
         XCTAssertTrue(another.waitForExistence(timeout: patience), "Posted has no way to scan another cat. \(onScreen(app))")
         another.tap()
@@ -2510,7 +2501,7 @@ final class ScreensUITests: XCTestCase {
         expect(app, "scan.posted", "Posted")
         keep(app, "scan-new-cat-posted-\(look)")
 
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let newest = app.staticTexts["A new face by the gym."].firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "The new cat's post is not in the feed. \(onScreen(app))")
         let before = app.staticTexts["Asleep by the fountain."].firstMatch
@@ -2704,11 +2695,35 @@ final class ScreensUITests: XCTestCase {
         option.tap()
     }
 
+    /// Scan is an action of the tab bar (docs/ui-v4-spec.md, §3): it opens
+    /// over everything, and the tab under it stays as it was.
     private func openScan(_ app: XCUIApplication) {
-        let tab = app.tabBars.buttons["Scan a cat"]
+        let tab = app.tabBars.buttons["Scan"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.navigationBars["Scan a cat"].waitForExistence(timeout: patience), "Scan a cat did not open.")
+    }
+
+    /// A tab, with the camera's cover closed first if it is up: the tabs
+    /// are under it.
+    private func switchTab(_ app: XCUIApplication, _ name: String) {
+        let close = app.buttons["scan.close"].firstMatch
+        if close.exists && close.isHittable {
+            close.tap()
+            XCTAssertTrue(gone(close), "Scan did not close. \(onScreen(app))")
+        }
+        let button = app.tabBars.buttons[name]
+        XCTAssertTrue(button.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        button.tap()
+    }
+
+    /// The cats' gallery, pushed from Feed's leading circle.
+    private func openCats(_ app: XCUIApplication) {
+        switchTab(app, "Feed")
+        let gallery = app.buttons["feed.gallery"].firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: patience), "Feed has no way to the gallery. \(onScreen(app))")
+        gallery.tap()
+        XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "The gallery did not open. \(onScreen(app))")
     }
 
     private func find(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -2725,7 +2740,7 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile, then App info: its whole text.
     private func appInfo(_ app: XCUIApplication) -> String {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         let row = find(app, "row.app-info")
         XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
         row.tap()
