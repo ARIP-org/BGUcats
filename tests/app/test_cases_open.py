@@ -99,9 +99,13 @@ def test_a_member_opens_a_case_and_reads_it_back(circle):
     assert case["outcome"] is None
     assert case["call"] == {"number": NUMBER, "label": LABEL}
 
-    assert call("GET", f"/api/v1/cases/{CASE}", email=HELPER) == (200, {"case": case})
+    # Later reads say the same, but for the photos' signatures, which carry
+    # the time (`unsigned`): this one failed `main`'s deploy on 2026-12-01
+    # when the two reads fell in different seconds.
+    status, read = call("GET", f"/api/v1/cases/{CASE}", email=HELPER)
+    assert status == 200 and unsigned(read) == unsigned({"case": case})
     status, mine = call("GET", "/api/v1/cases/mine", email=HELPER)
-    assert status == 200 and mine["cases"] == [case]
+    assert status == 200 and unsigned(mine["cases"]) == unsigned([case])
 
     # Stored: who and when, no place, and nothing written to the dataset.
     item = circle["social"].get_item(Key={"PK": f"CASE#{CASE}", "SK": "META"})["Item"]
