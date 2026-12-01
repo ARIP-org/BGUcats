@@ -10,9 +10,13 @@ import SwiftUI
 struct WhichCatPage: View {
     let world: World
     @ObservedObject var outbox: Outbox
+    @ObservedObject var recognizer: Recognizer
+    /// An admin sees how close each guess is, as in the web app.
+    let admin: Bool
     @State private var cats: [Cat] = []
     @State private var phase: Phase = .loading
     @State private var search = ""
+    @State private var guessing = false
 
     enum Phase: Equatable {
         case loading
@@ -20,8 +24,47 @@ struct WhichCatPage: View {
         case failed(String)
     }
 
+    /// One of the model's first guesses, with its score.
+    struct Guessed: Identifiable {
+        let cat: Cat
+        let score: Double
+        var id: String { cat.id }
+    }
+
     var body: some View {
         List {
+            if !guessed.isEmpty {
+                Section {
+                    ForEach(guessed) { entry in
+                        Button {
+                            choose(entry.cat)
+                        } label: {
+                            CatRow(
+                                cat: entry.cat,
+                                photos: world.photos,
+                                chosen: outbox.flow?.catId == entry.cat.id,
+                                met: recognizer.encounters(of: entry.cat.id),
+                                score: admin ? entry.score : nil
+                            )
+                        }
+                        .accessibilityIdentifier("guess.\(entry.cat.id)")
+                    }
+                } header: {
+                    Text("Is it one of these?")
+                } footer: {
+                    Text("The app's guesses from the photos, closest first. Only you can say which cat it was.")
+                }
+            } else if guessing && search.isEmpty {
+                Section {
+                    HStack(spacing: 12) {
+                        ProgressView()
+                        Text(recognizer.phase == .loading ? "Getting ready to guess…" : "Looking at the photos…")
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("which.guessing")
+                }
+            }
             Section {
                 switch phase {
                 case .loading:
@@ -79,6 +122,15 @@ struct WhichCatPage: View {
         }
     }
 
+    /// The guess's first cats that the list has, while nothing is searched.
+    private var guessed: [Guessed] {
+        guard let guess = outbox.flow?.guess, phase == .loaded, search.isEmpty else { return [] }
+        return guess.shownIds.compactMap { catId in
+            guard let cat = cats.first(where: { $0.id == catId }) else { return nil }
+            return Guessed(cat: cat, score: guess.ranked.first { $0.catId == catId }?.score ?? 0)
+        }
+    }
+
     private var shown: [Cat] {
         let words = search.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return cats }
@@ -95,7 +147,31 @@ struct WhichCatPage: View {
             // A sign-in that ended is the session's to say.
             if (error as? ApiError)?.status == 401 { return }
             phase = .failed((error as? ApiError)?.message ?? "The cats could not be read. Try again.")
+            return
         }
+        await guess()
+    }
+
+    /// The model's guess over the cats listed, once per encounter. The list
+    /// is there all the while: a guess that is slow, or none, holds nothing
+    /// up.
+    private func guess() async {
+        guard
+            let flow = outbox.flow, flow.guess == nil, !flow.ended, !guessing,
+            recognizer.phase == .loading || recognizer.phase == .ready
+        else { return }
+        guessing = true
+        let found = await recognizer.guess(photoIds: flow.photos.map(\.id), cats: Set(cats.map(\.id)))
+        guessing = false
+        // Kept only while this page is still up for that encounter and no
+        // cat is said yet: a guess the member never saw is not one they
+        // answered.
+        guard let found, var now = outbox.flow, now.encounterId == flow.encounterId, now.step == .which, now.guess == nil else {
+            return
+        }
+        now.guess = found
+        outbox.keepFlow(now)
+        world.trail.mark("scan: guess shown, \(min(found.ranked.count, Guess.shown)) cats")
     }
 
     private func choose(_ cat: Cat) {
@@ -135,11 +211,14 @@ struct WhichCatPage: View {
     }
 }
 
-/// One cat in the list: its cover and its name.
+/// One cat in the list: its cover and its name; for a guess, how often the
+/// model has met it, and for an admin, how close it is.
 private struct CatRow: View {
     let cat: Cat
     let photos: Photos
     let chosen: Bool
+    var met = 0
+    var score: Double?
 
     var body: some View {
         HStack(spacing: 12) {
@@ -147,8 +226,15 @@ private struct CatRow: View {
                 .frame(width: 48, height: 48)
                 .clipShape(RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
-            Text(cat.name ?? "A cat with no name yet")
-                .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(cat.name ?? "A cat with no name yet")
+                    .foregroundStyle(.primary)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Spacer()
             if chosen {
                 Image(systemName: "checkmark")
@@ -156,6 +242,18 @@ private struct CatRow: View {
                     .accessibilityLabel("Chosen")
             }
         }
+    }
+
+    /// "Met 2×" ("met N×" in the web app), and the similarity for an admin.
+    private var detail: String {
+        var parts: [String] = []
+        if met > 0 {
+            parts.append(met == 1 ? "Met once" : "Met \(met)×")
+        }
+        if let score {
+            parts.append(String(format: "similarity %.2f", score))
+        }
+        return parts.joined(separator: " · ")
     }
 }
 
@@ -353,7 +451,7 @@ struct NewCatPage: View {
         flow.postId = nil
         outbox.keepFlow(flow)
         guard let writes = flow.writes(), let proposal = writes.proposal else { return }
-        outbox.finish(encounterId: flow.encounterId, pick: nil, proposal: proposal, post: nil)
+        outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: proposal, post: nil)
         flow.step = .added
         outbox.keepFlow(flow)
         world.trail.mark("scan: new cat added, no post")
@@ -500,7 +598,7 @@ struct PostPage: View {
         outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: writes.proposal, post: made)
         flow.step = .posted
         outbox.keepFlow(flow)
-        let claim = writes.proposal != nil ? ", a new cat" : writes.pick == nil ? ", no cat" : ", with its cat"
+        let claim = writes.proposal != nil ? ", a new cat" : flow.catId == nil ? ", no cat" : ", with its cat"
         world.trail.mark("scan: post queued\(claim)")
     }
 }

@@ -72,6 +72,9 @@ struct ScanFlow: Codable, Equatable {
     var shareRegion: Bool
     /// Made once, at the first "Post", so a retry is the same post.
     var postId: String?
+    /// The model's guess, as "Which cat?" showed it. Absent with no model,
+    /// and from a flow kept before the app had one.
+    var guess: Guess?
 
     init(encounterId: String, photos: [Shot]) {
         self.encounterId = encounterId
@@ -133,7 +136,8 @@ struct ScanFlow: Codable, Equatable {
             ScanFlow.length(text) <= ScanFlow.textLimit,
             !(unsure && catId != nil),
             proposal == nil || (catId == nil && !unsure && proposal?.whole == true),
-            proposalId.map(ScanFlow.isUlid) ?? true
+            proposalId.map(ScanFlow.isUlid) ?? true,
+            guess?.whole ?? true
         else { return false }
         if let catId, catId.isEmpty {
             return false
@@ -160,11 +164,12 @@ struct ScanFlow: Codable, Equatable {
         text.count == 26 && text.allSatisfy { Ulid.alphabet.contains($0) }
     }
 
-    /// What "Post" or "Just add" queues: the pick for a cat chosen (none
-    /// for "Not sure", none for a new cat: with no model nothing was shown),
-    /// the proposal for a new cat, and the post with every photo in order
-    /// once it has an id ("Just add" makes none). Nil while an id that is
-    /// needed has not been made.
+    /// What "Post" or "Just add" queues: the pick, the proposal for a new
+    /// cat, and the post with every photo in order once it has an id
+    /// ("Just add" makes none). Nil while an id that is needed has not been
+    /// made. The pick is the cat chosen, with the model's guess if it was
+    /// shown; "Not sure" and a new cat are answers only to a guess shown,
+    /// and with none they send no pick (`PickBody`).
     func writes() -> (pick: PickBody?, proposal: ProposalBody?, post: PostBody?)? {
         var proposed: ProposalBody?
         if let proposal {
@@ -190,7 +195,13 @@ struct ScanFlow: Codable, Equatable {
                 shareRegion: shareRegion
             )
         }
-        let pick = unsure ? nil : catId.map { PickBody(catId: $0, photoCount: photos.count) }
+        let shown = !(guess?.shownIds.isEmpty ?? true)
+        var pick: PickBody?
+        if let catId, !unsure {
+            pick = PickBody(catId: catId, photoCount: photos.count, guess: guess)
+        } else if shown && (unsure || proposal != nil) {
+            pick = PickBody(catId: nil, photoCount: photos.count, guess: guess, choice: unsure ? "unsure" : "new")
+        }
         return (pick, proposed, post)
     }
 }

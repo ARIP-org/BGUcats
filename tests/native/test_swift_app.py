@@ -547,16 +547,17 @@ def test_a_sign_in_that_ends_puts_the_sign_in_screen_up():
 def test_a_ui_test_reads_no_network_and_keeps_nothing():
     code = sources()
     stand_in = code["BGUCatsApp.swift"].split("static func standIn")[1]
-    for made_up in ("MemoryStore()", "StandInGate(", "StandInBackend(", "DrawnPhotos()"):
+    for made_up in ("MemoryStore()", "StandInGate(", "StandInBackend(", "DrawnPhotos()", "StandInModel(", "NoModel()"):
         assert made_up in stand_in, made_up
-    for real in ("KeychainVault", "LiveBackend", "NetPhotos", "Auth("):
+    for real in ("KeychainVault", "LiveBackend", "NetPhotos", "Auth(", "SiteModel"):
         assert real not in stand_in, real
-    # The network is reached from three places, each behind a protocol the
-    # stand-in world replaces.
+    # The network is reached from four places, each behind a protocol the
+    # stand-in world replaces (the model's files: `ModelSource`).
     assert {name for name, text in code.items() if "URLSession" in text} == {
         "Auth.swift",
         "Backend.swift",
         "Photos.swift",
+        "Model.swift",
     }
     assert 'arguments.contains("-signedOut")' in code["BGUCatsApp.swift"]
 
@@ -985,10 +986,13 @@ def test_a_pick_with_no_model_is_what_the_server_takes():
     pick = sources()["Backend.swift"].split("struct PickBody")[1].split("struct PostBody")[0]
     assert f'static let noModel = "{no_model}"' in pick
     assert regex.fullmatch(r"[a-z0-9][a-z0-9.-]{0,39}", no_model)
-    for line in ('"choice": "cat"', '"shown": [catId]', '"ranked": [Any]()', '"photoCount": max(1, photoCount)'):
+    no_guess = pick.split("} else {")[1]
+    for line in ('body["modelVersion"] = PickBody.noModel', 'body["shown"] = catId.map { [$0] } ?? []', 'body["ranked"] = [Any]()'):
+        assert line in no_guess, line
+    for line in ('"choice": choice ?? "cat"', '"photoCount": max(1, photoCount)'):
         assert line in pick, line
     flow = sources()["ScanFlow.swift"]
-    assert "let pick = unsure ? nil : catId.map { PickBody(catId: $0, photoCount: photos.count) }" in flow
+    assert "if let catId, !unsure {\n            pick = PickBody(catId: catId, photoCount: photos.count, guess: guess)" in flow
     assert "catId: unsure ? nil : catId," in flow
     # Every photo of the encounter, in the order they were taken.
     assert "photoIds: photos.map(\\.id)," in flow
@@ -1153,18 +1157,24 @@ def test_a_proposal_goes_by_its_route_with_the_body_the_server_takes():
     assert "proposalId: proposed?.proposalId," in flow
 
 
-def test_a_new_cat_sends_no_pick():
+def test_a_new_cat_or_not_sure_sends_a_pick_only_to_a_guess_shown():
     # With no model nothing was shown, and a pick that shows nothing is
-    # refused (400); the web app sends none either (`endingWrites`).
+    # refused (400); the web app sends none either (`endingWrites`). With
+    # the model's guess shown, "new" and "unsure" are answers to it, which
+    # the server takes (`PICK_CHOICES`), and "Just add" sends it too.
     web = (REPO / "web" / "social" / "scan.js").read_text()
     assert "if (!writes.pick.shown.length) writes.pick = null;" in web
+    handler = (REPO / "src" / "admin" / "handler.py").read_text()
+    assert 'PICK_CHOICES = ("cat", "none", "unsure", "new")' in handler
     code = sources()
     flow = code["ScanFlow.swift"]
-    # A new cat has no catId: the one line that makes a pick makes none.
+    # A new cat has no catId.
     assert "proposal == nil || (catId == nil && !unsure && proposal?.whole == true)" in flow
-    assert "let pick = unsure ? nil : catId.map { PickBody(catId: $0, photoCount: photos.count) }" in flow
+    assert "let shown = !(guess?.shownIds.isEmpty ?? true)" in flow
+    assert "} else if shown && (unsure || proposal != nil) {" in flow
+    assert 'guess: guess, choice: unsure ? "unsure" : "new")' in flow
     adding = code["ScanPages.swift"].split("private func add() async")[1]
-    assert "outbox.finish(encounterId: flow.encounterId, pick: nil, proposal: proposal, post: nil)" in adding
+    assert "outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: proposal, post: nil)" in adding
 
 
 def test_the_proposal_waits_for_every_photo_and_the_post_for_the_proposal():
@@ -3679,3 +3689,206 @@ def test_the_walk_keeps_the_responders_pictures_in_both_looks():
     assert 'case "CA3":' in stand_in.split("private func madeUpMessages(")[1].split("\n    }\n")[0]
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "Cases to look at" not in missing
+
+
+# ------------------------------------------------------------ recognition
+
+
+def test_a_pick_with_a_guess_is_what_the_server_takes():
+    # `_record_pick`: the model's version as `_model_version_param` takes
+    # it, up to PICK_SHOWN cats shown, up to MAX_PREDICTION_CATS ranked,
+    # each a cosine. The web app shows three (`SHOWN`).
+    import re as regex
+
+    handler = (REPO / "src" / "admin" / "handler.py").read_text()
+    recognition = sources()["Recognition.swift"]
+    shown = int(regex.search(r"^PICK_SHOWN = (\d+)$", handler, regex.MULTILINE)[1])
+    kept = int(regex.search(r"^MAX_PREDICTION_CATS = (\d+)$", handler, regex.MULTILINE)[1])
+    web = int(regex.search(r"^const SHOWN = (\d+);", (REPO / "web" / "social" / "scan.js").read_text(), regex.MULTILINE)[1])
+    swift_shown = int(regex.search(r"static let shown = (\d+)", recognition)[1])
+    assert swift_shown == web <= shown
+    assert f"static let keep = {kept}" in recognition
+    assert 'r"[a-z0-9][a-z0-9.-]{0,39}"' in handler
+    assert '"^[a-z0-9][a-z0-9.-]{0,39}$"' in recognition
+    assert "-1...1).contains($0.score)" in recognition
+    pick = sources()["Backend.swift"].split("struct PickBody")[1].split("struct PostBody")[0]
+    with_guess = pick.split("if let guess, !guess.shownIds.isEmpty {")[1].split("} else {")[0]
+    for line in ('body["modelVersion"] = guess.version', 'body["shown"] = guess.shownIds', '"catId": $0.catId, "score":'):
+        assert line in with_guess, line
+
+
+def test_the_ranking_is_the_web_apps():
+    # web/recognition.js `rank`: per cat, the mean over the encounter's
+    # photos of its best template; eight photos at most, spread over it.
+    web = (REPO / "web" / "recognition.js").read_text()
+    assert "if (s > row[q]) row[q] = s;" in web
+    assert "score: row.reduce((a, b) => a + b, 0) / row.length" in web
+    code = sources()
+    recognition = code["Recognition.swift"]
+    assert "row[index] = max(row[index], dot(vector, template.vector))" in recognition
+    assert "[Float](repeating: -1, count: query.count)" in recognition
+    assert "reduce(0, +)) / Double(query.count)" in recognition
+    assert "return (0..<n).map { items[$0 * items.count / n] }" in recognition
+    assert "Math.floor((i * items.length) / n)" in web
+    frames = int(re.search(r"^const MAX_QUERY_FRAMES = (\d+);", web, re.MULTILINE)[1])
+    assert f"static let frames = {frames}" in code["Recognizer.swift"]
+
+
+def test_vectors_go_by_the_desk_apis_routes_as_the_server_keeps_them():
+    handler = (REPO / "src" / "admin" / "handler.py").read_text()
+    for route in (
+        '("GET", r"^/api/recognition/vectors$", _get_vectors, ANYONE)',
+        '("POST", r"^/api/recognition/vectors$", _put_vectors, ADMINS)',
+        '("GET", r"^/api/recognition/gallery$", _get_recognition_gallery, ADMINS)',
+    ):
+        assert route in handler, route
+    batch = int(re.search(r"^VECTOR_WRITE_BATCH = (\d+)$", handler, re.MULTILINE)[1])
+    assert f"static let batch = {batch}" in sources()["Recognizer.swift"]
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert '"/recognition/vectors?version=" + Auth.encode(version)' in live
+    assert 'query += "&after=" + Auth.encode(after)' in live
+    assert 'exchange("GET", "/recognition/gallery", base: "/api", as: "gallery")' in live
+    assert 'exchange("POST", "/recognition/vectors", base: "/api", body: body, as: "share vectors")' in live
+    # Little-endian float32s in base64, of unit length (`_decode_vector`).
+    assert "base64.b64decode(value, validate=True)" in handler and 'memoryview(raw).cast("f")' in handler
+    recognition = sources()["Recognition.swift"]
+    assert "value.bitPattern.littleEndian" in recognition
+    for key in ('"templates"', '"photoId"', '"catId"', '"vector"', '"next"', '"photos"', '"mediumUrl"', '"sessionId"'):
+        assert key in recognition, key
+
+
+def test_the_self_test_inputs_are_the_exporters_formulas():
+    # research/catreid/export_coreml.py `pattern`, which tests/research/
+    # test_export_coreml.py holds to known pixels: the same names, in the
+    # same order, and the same formulas, term by term.
+    exporter = (REPO / "research" / "catreid" / "export_coreml.py").read_text()
+    assert 'PATTERNS = ("ramp", "checker", "rings")' in exporter
+    for python in (
+        "channels = [x / (size - 1), y / (size - 1), (x + y) / (2 * (size - 1))]",
+        "cell = ((x // 16 + y // 16) % 2).astype(np.float32)",
+        "channels = [cell, 1 - cell, np.full_like(cell, 0.5)]",
+        "r = np.sqrt((x - size / 2) ** 2 + (y - size / 2) ** 2)",
+        "(np.sin(r / 6) + 1) / 2,",
+        "(np.cos(r / 9) + 1) / 2,",
+        "(np.sin(r / 13 + 1) + 1) / 2,",
+    ):
+        assert python in exporter, python
+    swift = sources()["Recognition.swift"].split("enum SelfTest")[1].split("enum Pixels")[0]
+    assert 'static let names = ["ramp", "checker", "rings"]' in swift
+    for line in (
+        "let last = Float(size - 1)",
+        "let half = Float(size) / 2",
+        "rgb = (fx / last, fy / last, (fx + fy) / (2 * last))",
+        "let cell = Float((x / 16 + y / 16) % 2)",
+        "rgb = (cell, 1 - cell, 0.5)",
+        "let r = ((fx - half) * (fx - half) + (fy - half) * (fy - half)).squareRoot()",
+        "rgb = ((sin(r / 6) + 1) / 2, (cos(r / 9) + 1) / 2, (sin(r / 13 + 1) + 1) / 2)",
+        "out[index] = rgb.0",
+        "out[plane + index] = rgb.1",
+        "out[2 * plane + index] = rgb.2",
+    ):
+        assert line in swift, line
+
+
+def test_a_photo_is_made_into_pixels_as_the_web_app_makes_it():
+    # web/recognition.js `pixelsOfBlob`: the centre square, scaled, RGB
+    # over 255, channels first.
+    web = (REPO / "web" / "recognition.js").read_text()
+    assert "(bitmap.width - side) / 2" in web and "out[plane + i] = data[i * 4 + 1] / 255;" in web
+    pixels = sources()["Recognition.swift"].split("enum Pixels")[1]
+    for line in (
+        "let side = min(image.width, image.height)",
+        "x: (image.width - side) / 2, y: (image.height - side) / 2, width: side, height: side",
+        "context.interpolationQuality = .high",
+        "out[index] = Float(bytes[index * 4]) / 255",
+        "out[plane + index] = Float(bytes[index * 4 + 1]) / 255",
+        "out[2 * plane + index] = Float(bytes[index * 4 + 2]) / 255",
+        "kCGImageSourceCreateThumbnailWithTransform: true",
+    ):
+        assert line in pixels, line
+
+
+def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
+    model = sources()["Model.swift"]
+    live = model.split("final class SiteModel")[1].split("actor CoreMLEngine")[0]
+    # Every file by its size and hash, then the self-test, before use.
+    assert "guard read.bytes == file.bytes, read.digest == file.sha256 else {" in live
+    assert "if least >= expected.floor {" in live
+    # A file that fails its self-test is tried once more on the CPU alone,
+    # then marked refused and kept: never downloaded again a minute later
+    # (the reviewer, #213), until another version is published.
+    assert "for units in [MLComputeUnits.all, .cpuOnly] {" in live
+    engine = live.split("func engine() async -> Engine? {")[1].split("private func manifest()")[0]
+    assert 'folder.appendingPathComponent("\\(part.version).refused")' in engine
+    assert engine.index(".refused") < engine.index("try await compiledModel(part)")
+    assert "try? Data().write(to: refused)" in engine
+    assert "removeItem" not in engine
+    # The marker is named after its version, so a new version's download
+    # clears it with the old files.
+    assert "where !name.hasPrefix(part.version)" in live
+    assert "configuration.allowsConstrainedNetworkAccess = false" in live
+    assert "configuration.computeUnits = units" in live
+    assert "isExcludedFromBackup = true" in live
+    assert 'Site.origin.appendingPathComponent("model/manifest.json")' in live
+
+
+def test_the_model_starts_in_the_background_when_scan_opens():
+    # CLAUDE.md, "Starting the model stops the thread it starts on": never
+    # inside a tap. Scan starts it when it appears; it loads detached.
+    code = sources()
+    assert "world.recognizer.prepare(admin: admin)" in code["ScanView.swift"].split(".onAppear {")[1].split("}")[0]
+    prepare = code["Recognizer.swift"].split("func prepare(admin: Bool)")[1].split("\n    func ")[0]
+    assert "Task.detached(priority: .utility) { await source.engine() }" in prepare
+    # The photos are looked at as they are sent, not when they are taken.
+    send = code["ScanView.swift"].split("private func send()")[1].split("\n    }\n")[0]
+    assert "world.recognizer.look(" in send
+
+
+def test_no_file_attribute_api_needs_a_reason_apple_was_not_given():
+    # The privacy manifest gives a reason for UserDefaults alone; file
+    # timestamps, uptime and disk space would each need one.
+    for name, text in sources().items():
+        for api in ("attributesOfItem", "creationDate", "modificationDate", "systemUptime", "volumeAvailableCapacity", "stat("):
+            assert api not in text, (name, api)
+
+
+def test_the_model_is_credited_as_its_licence_asks():
+    info = sources()["AppInfoView.swift"]
+    assert "MegaDescriptor" in info and "CC BY-NC 4.0" in info
+    assert "world.recognizer.summary" in info
+
+
+def test_the_app_reads_the_manifest_part_the_publisher_writes(tmp_path):
+    # scripts/publish_model.py writes the `coreml` part; ModelPart.read
+    # takes every field it needs from it, by the same names, and the
+    # self-test by the exporter's.
+    import publish_model
+
+    package = tmp_path / "model.mlpackage"
+    (package / "Data").mkdir(parents=True)
+    (package / "Manifest.json").write_text("{}")
+    (package / "Data" / "model.mlmodel").write_bytes(b"program")
+    test = tmp_path / "selftest.json"
+    names = ("ramp", "checker", "rings")
+    unit = lambda i: [1.0 if j == i else 0.0 for j in range(64)]
+    test.write_text(json.dumps({"inputSize": 224, "floor": 0.98, "patterns": [{"name": n, "embedding": unit(i)} for i, n in enumerate(names)]}))
+    _, part = publish_model.build_coreml(package, test)
+
+    reader = sources()["Recognition.swift"].split("struct ModelPart")[1].split("enum SelfTest")[0]
+    for key in ("version", "inputSize", "input", "output", "dimensions", "package", "selftest", "files", "license"):
+        assert f'part["{key}"]' in reader, key
+        assert key in part, key
+    for key in ("path", "bytes", "sha256"):
+        assert f'entry["{key}"]' in reader, key
+        assert all(key in entry for entry in part["files"]), key
+    assert part["package"].startswith("/model/") and part["package"].endswith("/")
+    assert part["selftest"].startswith("/model/")
+    assert any(entry["path"] == "Manifest.json" for entry in part["files"])
+    assert 'files.contains(where: { $0.path == "Manifest.json" })' in reader
+    assert "(64...4096).contains(dimensions)" in reader
+    # The version is one the server keeps vectors under.
+    assert re.fullmatch(r"[a-z0-9][a-z0-9.-]{0,39}", part["version"])
+
+    selftest = sources()["Recognition.swift"].split("enum SelfTest")[1].split("enum Pixels")[0]
+    for key in ('json["inputSize"]', 'json["floor"]', 'json["patterns"]', '$0["name"]', 'pattern["embedding"]'):
+        assert key in selftest, key

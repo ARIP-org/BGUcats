@@ -2157,7 +2157,8 @@ final class ScreensUITests: XCTestCase {
     /// from App info.
     private func scan(look: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-uploadFailsOnce", "-postNotReadyOnce"]
+        // "-model": a stand-in model ranks the made-up cats, Shachor first.
+        app.launchArguments = ["-uiTesting", "-look", look, "-uploadFailsOnce", "-postNotReadyOnce", "-model"]
         app.launch()
         openScan(app)
         let take = find(app, "scan.take")
@@ -2207,22 +2208,38 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(find(app, "scan.retrying").exists, "Sent, and still retrying. \(onScreen(app))")
         keep(app, "scan-sent-\(look)")
 
-        // Which cat? The made-up campus's three cats, a search field, "Not
-        // sure", and a cat that isn't here.
+        // Which cat? The model's three closest first, in its order, with
+        // how often it has met each (Mitzi twice); then the made-up
+        // campus's three cats, a search field, "Not sure", and a cat that
+        // isn't here.
         find(app, "scan.which").tap()
         XCTAssertTrue(app.navigationBars["Which cat?"].waitForExistence(timeout: patience), "Which cat? did not open. \(onScreen(app))")
+        let guesses = ["c2", "c1", "c3"].map { find(app, "guess.\($0)") }
+        for (guess, cat) in zip(guesses, ["c2", "c1", "c3"]) {
+            XCTAssertTrue(guess.waitForExistence(timeout: patience), "Which cat? does not show the model's guess \(cat). \(onScreen(app))")
+        }
+        XCTAssertTrue(guesses[0].frame.minY < guesses[1].frame.minY && guesses[1].frame.minY < guesses[2].frame.minY, "The guesses are not in the model's order. \(onScreen(app))")
+        XCTAssertTrue(guesses[1].label.contains("Met 2×"), "Mitzi's guess does not say the model met her twice: \(guesses[1].label)")
+        XCTAssertTrue(app.staticTexts["Is it one of these?"].exists, "The guesses have no question over them. \(onScreen(app))")
         for cat in ["c1", "c2", "c3"] {
             XCTAssertTrue(find(app, "cat.\(cat)").waitForExistence(timeout: patience), "Which cat? does not list cat \(cat). \(onScreen(app))")
         }
         XCTAssertTrue(app.searchFields.firstMatch.exists, "Which cat? has no search field. \(onScreen(app))")
         XCTAssertTrue(find(app, "which.unsure").exists, "Which cat? has no Not sure. \(onScreen(app))")
+        // The guesses push the last rows below the screen's edge, where a
+        // list has not drawn them yet: scrolled to, then back to the top.
         let newCat = find(app, "which.new")
-        XCTAssertTrue(newCat.exists, "Which cat? has no row for a cat that isn't here. \(onScreen(app))")
+        reveal(newCat, in: app)
         XCTAssertFalse(newCat.label.contains("Not built yet"), "The new cat's row still says it is not built: \(newCat.label)")
+        for _ in 0..<6 where !(guesses[0].exists && guesses[0].isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(guesses[0].isHittable, "The guesses cannot be reached again. \(onScreen(app))")
         keep(app, "scan-which-cat-\(look)")
 
-        // A cat: the post, with the six photos, a line typed, the switch on.
-        find(app, "cat.c2").tap()
+        // The model's first guess: the post, with the six photos, a line
+        // typed, the switch on.
+        guesses[0].tap()
         let words = find(app, "post.text")
         XCTAssertTrue(words.waitForExistence(timeout: patience), "Choosing a cat did not open the post. \(onScreen(app))")
         XCTAssertEqual(find(app, "post.photos").label, "6 photos", "The post does not hold the six photos.")
@@ -2263,8 +2280,10 @@ final class ScreensUITests: XCTestCase {
         find(app, "scan.send").tap()
         expect(app, "scan.sent", "Sent: 1 photo")
         find(app, "scan.which").tap()
+        // The guess first: a new cat is an answer to the cats shown.
+        XCTAssertTrue(find(app, "guess.c2").waitForExistence(timeout: patience), "The second encounter has no guess. \(onScreen(app))")
         let notHere = find(app, "which.new")
-        XCTAssertTrue(notHere.waitForExistence(timeout: patience), "Which cat? has no row for a cat that isn't here. \(onScreen(app))")
+        reveal(notHere, in: app)
         notHere.tap()
         let nameIdea = find(app, "new.name")
         XCTAssertTrue(nameIdea.waitForExistence(timeout: patience), "A cat that isn't here did not open the new-cat form. \(onScreen(app))")
@@ -2332,13 +2351,13 @@ final class ScreensUITests: XCTestCase {
         XCTAssertNil(shown.range(of: "[0-9A-HJKMNP-TV-Z]{26}", options: .regularExpression), "The trail holds an id.")
 
         // The pick, then the post: after the last photo's confirmation,
-        // once each, with the cat chosen. The pick is what the server takes
-        // from an app with no model: the one cat shown, nothing ranked.
+        // once each, with the cat chosen. The pick carries what the model
+        // showed and its whole ranking, under its version.
         let lastComplete = record.lastIndex { $0.hasPrefix("complete ") } ?? -1
         let picks = record.indices.filter { record[$0].hasPrefix("pick ") }
         let notReady = record.indices.filter { record[$0] == "post not_ready" }
         let posts = record.indices.filter { record[$0].hasPrefix("post claim") || record[$0].hasPrefix("post no-claim") }
-        XCTAssertEqual(picks.map { record[$0] }, ["pick c2 shown c2 ranked 0"], "Not one pick of the cat chosen: \(record)")
+        XCTAssertEqual(picks.map { record[$0] }, ["pick c2 shown c2,c1,c3 ranked 3 by standin-1"], "Not one pick of the cat chosen: \(record)")
         XCTAssertEqual(notReady.count, 1, "The made-up not_ready did not happen once: \(record)")
         XCTAssertEqual(posts.count, 1, "Not one post: \(record)")
         if let pick = picks.first, let refused = notReady.first, let post = posts.first {
@@ -2349,27 +2368,33 @@ final class ScreensUITests: XCTestCase {
             XCTAssertEqual(Set(numbers.map(String.init)), Set((1...6).map(String.init)), "The post does not hold every photo once: \(line)")
             XCTAssertEqual(numbers.count, 6, "The post does not hold every photo once: \(line)")
         }
-        for line in ["scan: cat chosen", "upload: pick 200", "upload: post 425, not ready yet", "upload: post 201"] {
+        for line in [
+            "model: guessed from 6 photos", "scan: guess shown, 3 cats",
+            "scan: cat chosen", "upload: pick 200", "upload: post 425, not ready yet", "upload: post 201",
+        ] {
             XCTAssertTrue(shown.contains(line), "App info did not keep \"\(line)\".")
         }
+        XCTAssertTrue(shown.contains("model: standin-1, knows 3 cats from 4 photos"), "App info's header does not say where the model is.")
+        XCTAssertTrue(app.staticTexts.matching(identifier: "app-info.credit").firstMatch.exists, "App info does not credit the model.")
         XCTAssertFalse(shown.contains("fountain") || shown.contains("Shachor"), "App info holds what was written or a cat's name.")
 
-        // The new cat: its proposal after the photo's confirmation, once,
-        // with the answers given; then the post, naming that proposal (the
-        // stand-in takes a claim only of a proposal it has, for this
-        // encounter); and no pick, since nothing was shown.
+        // The new cat: its pick ("new", an answer to the cats shown), then
+        // its proposal, after the photo's confirmation, once, with the
+        // answers given; then the post, naming that proposal (the stand-in
+        // takes a claim only of a proposal it has, for this encounter).
         XCTAssertGreaterThan(second.count, 0, "The second encounter asked the server nothing: \(both)")
         let confirmed = second.lastIndex { $0.hasPrefix("complete ") }
         let proposals = second.indices.filter { second[$0].hasPrefix("proposal ") }
         let named = second.indices.filter { second[$0].hasPrefix("post ") }
         XCTAssertEqual(proposals.map { second[$0] }, ["proposal 1 name coat tabby region library traits friendly"], "Not one proposal with the answers given: \(second)")
         XCTAssertEqual(named.map { second[$0] }, ["post proposal 1 photos 7 text region"], "Not one post naming the new cat: \(second)")
-        if let confirmed, let proposal = proposals.first, let post = named.first {
-            XCTAssertTrue(confirmed < proposal && proposal < post, "The proposal and the post did not follow the photo: \(second)")
+        let newPicks = second.indices.filter { second[$0].hasPrefix("pick") }
+        XCTAssertEqual(newPicks.map { second[$0] }, ["pick new shown c2,c1,c3 ranked 3 by standin-1"], "The new cat's pick is not the answer to the guess: \(second)")
+        if let confirmed, let pick = newPicks.first, let proposal = proposals.first, let post = named.first {
+            XCTAssertTrue(confirmed < pick && pick < proposal && proposal < post, "The pick, the proposal and the post did not follow the photo: \(second)")
         } else {
-            XCTFail("The photo, the proposal or the post is missing: \(second)")
+            XCTFail("The photo, the pick, the proposal or the post is missing: \(second)")
         }
-        XCTAssertFalse(second.contains { $0.hasPrefix("pick") }, "A new cat sent a pick: \(second)")
         for line in ["scan: new cat", "upload: proposal 200", "scan: post queued, a new cat"] {
             XCTAssertTrue(shown.contains(line), "App info did not keep \"\(line)\".")
         }

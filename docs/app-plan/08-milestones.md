@@ -49,7 +49,7 @@ A session ticks its row in the pull request that finishes it.
 | E8 | Achievements | E8a (Home's card and the sheet) merged 2026-11-13 with B7a; "Cats fed", Snack Giver and "Feed a cat" with B7c |
 | E9 | The states nobody drew, offline, accessibility | merged 2026-11-14: the missing states, the contrast test, the touch-target test |
 | E10 | Languages and right-to-left | merged 2026-11-14 as drafts: Hebrew, Russian and Arabic, the language menu, every screen checked from the right. Offered in staging only until a speaker has read them (O14) |
-| N1 | The member app in the iPhone app, with the model | merged 2026-11-13; on the owner's phone once the API answered its preflight (the same day) |
+| N1 | The member app in the iPhone app, with the model | merged 2026-11-13; on the owner's phone once the API answered its preflight (the same day). In the Swift app: the same model with Core ML, 8-bit weights, on the Neural Engine, self-tested on the phone before use (the owner, 2026-12-01; `native/swift/README.md`) |
 | N2 | Push on the phone | |
 | N3 | Share, haptics (and contacts) | |
 | N4 | Links that open the app | |

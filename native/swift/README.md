@@ -8,8 +8,9 @@ own controls, so the glass is iOS's), signing in, Home with the feed
 (posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
-cat (photos taken or chosen, sent as one encounter, then "Which cat?",
-the new-cat form for a cat that isn't here, and the post), Cats (the
+cat (photos taken or chosen, sent as one encounter, then "Which cat?"
+with the model's three closest cats first, the new-cat form for a cat
+that isn't here, and the post), Cats (the
 gallery and a cat's page with its name poll and "I fed this cat"; the
 map, Apple's, with each place's cats), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
@@ -53,6 +54,9 @@ for both sides.
 | `Ulid.swift` | an id made on the phone (a report's, an encounter's, a photo's), so a retry is the same request |
 | `Photos.swift` | loading a picture, and the drawn ones UI tests get (and a drawn camera file with made-up EXIF, for the profile photo) |
 | `Trail.swift` | the app's own account of what it did |
+| `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
+| `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
+| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos as they are sent, the shared vectors, an admin's phone making the missing ones, and the guess |
 
 | | |
 |---|---|
@@ -179,8 +183,12 @@ defined, one iOS version, nothing that signs.
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
   the API adds its canned answers to `StandInBackend`. The network is
-  reached from three files only (`Auth`, `Backend`, `Photos`), each
-  behind a protocol; a test holds that. The look is asked of the app (`-look dark`), and
+  reached from four files only (`Auth`, `Backend`, `Photos`, `Model`),
+  each behind a protocol; a test holds that. `-model` gives the app a
+  stand-in model (`StandInModel`) whose every photo gives one vector, and
+  the stand-in's shared vectors rank Shachor, Mitzi (met twice) and the
+  cat with no name; without it there is no model, as on a phone that has
+  none yet. The look is asked of the app (`-look dark`), and
   the test checks each picture's brightness: asking the simulator for
   dark did nothing on the first run, and ten light pictures passed.
 - **The trail** (`Trail.swift`) is the web app's, with its limits: the
@@ -345,10 +353,44 @@ defined, one iOS version, nothing that signs.
   the one cat shown, `ranked` is empty, `modelVersion` is `none`. "Not
   sure" sends no pick (nothing was shown, and the server refuses a pick
   that shows nothing; the web app sends none either) and a post with no
-  claim. Leaving after "Send" without choosing makes no post. Home reads
+  claim. With the model's guess shown (below), the pick carries it.
+  Leaving after "Send" without choosing makes no post. Home reads
   the feed again when a post reaches the server, so the post is first,
   marked "Being checked". The trail says "scan: cat chosen", "upload:
   pick 200", "upload: post 201", never a cat, the words or an id.
+- **The model runs on the phone, and only ranks** (`Recognizer`,
+  `Model.swift`; CLAUDE.md, "Recognition in the app"). It is the
+  labeling desk's model, MegaDescriptor-T-224, published for this app as
+  Core ML with 8-bit weights, 27 MB (`make model-publish`, the
+  manifest's `coreml` part; `research/FINDINGS.md`, round 4). Scan
+  starts it in the background when it opens, never inside a tap. The
+  first time, the phone downloads it from the site's `/model/` file by
+  file, each checked by its size and SHA-256 (never in Low Data Mode),
+  compiles it and keeps it out of backups; every time it loads, it runs
+  the self-test (three inputs built from the exporter's formulas, held
+  equal to them by a Linux test). A file whose vectors fall below the
+  published floor where Core ML puts it is tried once more on the CPU
+  alone; failing that too, it is kept and marked refused, so a model that
+  gives other numbers than the original is never used and that version is
+  never downloaded again on that phone (a new version is a new chance). It runs where Core ML puts it, the Neural
+  Engine where it can. "Send" hands it the encounter's photos, up to
+  eight spread over it, each read at 1024 px, its centre square scaled
+  to 224 (the web app's `pixelsOfBlob`); their vectors stay in memory.
+  "Which cat?" shows the list at once and the guess when it comes:
+  "Is it one of these?" over the three closest, each with how often the
+  model has met it ("Met 2×") and, for an admin, the similarity. Each
+  cat scores the mean over the photos of its best labeled photo (the
+  web app's `rank`). It matches against the labeled photos' vectors for
+  its own version (`GET /api/recognition/vectors`), never another
+  model's; an admin's phone makes the ones no phone has made yet from
+  the labeled photos and shares them, as an admin's browser does for
+  the web model, so every other phone downloads numbers, not photos.
+  The guess is kept with the flow, and the pick sends it: the cats
+  shown, the whole ranking and the model's version, so "Not sure" and a
+  new cat are answers to it too. App info credits the model (its
+  licence, CC BY-NC 4.0, asks for that, and allows no commercial use)
+  and says where it is; the trail says how long each step took, never
+  which cat.
 - **A cat that isn't here** (`NewCatPage`, the web app's `NewCat` and
   `endingWrites`): the encounter's photos, a name idea (optional, 24 at
   most as the server counts), the coat and where it hangs out (system
@@ -909,9 +951,9 @@ defined, one iOS version, nothing that signs.
 ## Not here yet
 
 In the feed: a page with the full terms (the
-dialog has their short text). In Scan a cat: the model and its three
-guesses, video, and uploading
-while the app is closed. In Profile: taking the profile photo with the camera, and the language, theme and notification
-settings (the app follows the phone's). Then the recognition model, and a string catalog
-for the four languages. Each is
+dialog has their short text). In Scan a cat: a guess for an encounter
+kept from before a launch (its vectors are in memory only), video, and
+uploading while the app is closed. In Profile: taking the profile photo
+with the camera, and the language, theme and notification settings (the
+app follows the phone's). Then a string catalog for the four languages. Each is
 its own issue, in the plan's order.
