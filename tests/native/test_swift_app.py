@@ -3589,6 +3589,22 @@ def test_a_case_moves_only_when_a_responder_says_so():
     assert '.alert(CasesWords.falseAsk, isPresented: $falseAsked)' in sheet
 
 
+def test_the_stand_ins_my_cases_shows_a_responders_move():
+    # As `_my_cases` lists through `case_view`: a case a responder moved
+    # in this run says so in My cases, and in the reporter's view, never
+    # who moved it. Until #211 the stand-in listed them as first made.
+    server = (REPO / "src" / "app" / "handler.py").read_text()
+    mine = server.split("def _my_cases(")[1].split("\ndef ")[0]
+    assert "case_view(i, settings, user[\"userId\"])" in mine
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    listed = stand_in.split("func myCases()")[1].split("\n    }\n")[0]
+    assert "view($0, asReporter: true)" in listed
+    assert "madeUpCases" not in listed and "everyCase()" in listed
+    view = stand_in.split("private func view(")[1].split("\n    }\n")[0]
+    assert "guard responder && !asReporter else {" in view
+    assert 'plain["by"] = nil' in view
+
+
 def test_a_message_has_one_id_until_the_server_has_it():
     cases = sources()["Cases.swift"]
     view = cases.split("struct CaseView: View {")[1].split("\nprivate struct CloseCaseSheet")[0]
