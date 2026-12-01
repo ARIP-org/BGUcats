@@ -133,8 +133,9 @@ defined, one iOS version, nothing that signs.
   launches after the invite's (`achievementsLaunch`,
   `achievementsFailed`), and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
-  their own (`testCasesIn…`, #201), three launches each, and so are the
-  responders' (`testRespondersIn…`, #209), three launches each. The step
+  their own (`testCasesIn…`, #201), four launches each since #221, and
+  so are the responders' (`testRespondersIn…`, #209), four launches
+  each since #221. The step
   holds eighteen tests at their longest (six on each of the three Macs),
   seventeen now; past that its limit is
   raised in `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
@@ -881,6 +882,61 @@ defined, one iOS version, nothing that signs.
   listed", never a kind, the note, the number, a cat or an id. A case
   sends photos and words the person wrote, kinds the privacy manifest
   already declares: it gains no line.
+
+- **Cases: where the cat is, "nobody has looked yet", and a case on its
+  own** (#221; CA3 and CA4 of `docs/app-plan/09-cases.md`). **The
+  place:** the form listens for the phone's place while it is open
+  (`Places.exact`: as exact as the phone gives it, an accuracy above 0
+  and at most 5000 m, never the photos' rounded `Fix`) and says, under
+  the number to call, "Your exact location is sent with this case, for
+  the people who come to help. It is rounded when the case is closed.",
+  or after ten seconds with none "No location: describe where the cat
+  is in the note." "Send" reads it once more and the case carries
+  `place: {lat, lon, accuracyM}`, or none (`CaseBody.place`). It is
+  kept in the queue's index with the case, as the photos' places are.
+  The reporter's pages never read a case's `place` (the server never
+  sends it to them): a Linux test holds that. **A responder's page**
+  shows it under who reported it (`CasePlaceSection`): a small map of
+  the system's (`CaseMap`, in `MapView.swift`, the one file that draws
+  with MapKit) with a pin and the accuracy as a circle, "Within about
+  {n} m", and "Open in Maps", which hands the place to Apple's Maps by
+  its address (`maps.apple.com`); a closed case's rounded place, no
+  circle, "Approximate: rounded to about 100 m when the case was
+  closed."; none, "No location was sent." **Nobody has looked yet:**
+  `waiting` (`{since, overdue}`, `CatCase.waiting`). Overdue, the
+  reporter's page says "No one has looked at this case yet." above
+  everything, then "If the cat needs help now, call:" and the number
+  (a tap dials), instead of the quiet line; My cases says it at its top
+  with the number, and on the case's row. The responders' list marks
+  an overdue case "Waiting over two hours" and keeps the server's
+  order. Nothing says help is coming. **A case on its own:** for the
+  circle, Scan a cat's first page has a quiet "A cat needs help" under
+  its two ways in. It opens the same camera (no gallery for it); the
+  photos page says "Photos of the cat that needs help. Then the case
+  form." and its button is "Next", which sends the photos as an
+  encounter through the queue in the same write order (`Outbox.send(…,
+  alone: true)`, its flow `ScanFlow.alone`) and opens the case form
+  straight away, with no cat. Its encounter page has no "Which cat?",
+  only "The case form" to open the form again; no pick, no proposal
+  and no post are made. Leaving before "Send" leaves the encounter with
+  its photos and no case. The stand-in computes `waiting` from its
+  clock (CA4, three hours old, is overdue; CB3, one hour, not), gives
+  CB3 an exact place, CB2 none and the closed CB1 one it rounds,
+  strips the place from the reporter's view, and records "case 1
+  place" or "case 1 no place", never where; `-noPlace` is a phone
+  that never knows where it is. The walk, in launches of the existing
+  tests: the cases' finds the location line on `case-form`, and a
+  fourth launch opens a case on its own (`scan-with-case-entry`,
+  `case-form-alone`), finds it in My cases and opens CA4
+  (`case-overdue`); `-casesOff` finds no "A cat needs help". The
+  responders' marks CA4 overdue in `cases-open`, finds CB2's "No
+  location was sent." (`case-responder-no-place`), and a fourth launch
+  opens CB3 (`case-responder-place`) and the closed CB1
+  (`case-closed-place`). Asserted on the page's own words, never the
+  map's tiles. The trail says "case: place sent", "case: no place",
+  "case: opened in Maps", "case: started on its own", never a
+  coordinate. The privacy manifest already declares a case's precise
+  place (`CASE#` in `scripts/privacy_table.py`): it gains no line.
 
 - **Cases, the responders' side, and messages** (`CasesResponders.swift`
   and `CaseView` in `Cases.swift`; #209, H3 of
