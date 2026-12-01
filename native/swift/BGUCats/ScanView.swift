@@ -230,7 +230,7 @@ struct ScanView: View {
         } label: {
             Label("Take a photo", systemImage: "camera")
         }
-        .disabled(!world.drawn && !UIImagePickerController.isSourceTypeAvailable(.camera))
+        .disabled(!world.drawn && !CameraView.available)
         .accessibilityIdentifier("scan.take")
     }
 
@@ -618,45 +618,6 @@ private struct StateMark: View {
                 .accessibilityLabel("Not sent")
         default:
             EmptyView()
-        }
-    }
-}
-
-/// The system's camera. iOS asks for it the first time, with the sentence
-/// in the project's Info.plist keys.
-private struct CameraView: UIViewControllerRepresentable {
-    let took: (UIImage) -> Void
-    let close: () -> Void
-
-    func makeUIViewController(context: Context) -> UIImagePickerController {
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.delegate = context.coordinator
-        return picker
-    }
-
-    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(self)
-    }
-
-    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        private let parent: CameraView
-
-        init(_ parent: CameraView) {
-            self.parent = parent
-        }
-
-        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let image = info[.originalImage] as? UIImage {
-                parent.took(image)
-            }
-            parent.close()
-        }
-
-        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-            parent.close()
         }
     }
 }
