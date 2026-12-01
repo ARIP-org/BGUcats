@@ -260,9 +260,11 @@ final class Outbox: ObservableObject {
 
     /// "Send": writes the photos to the phone, then the index, then sends.
     /// `lateFix`: where the phone is now, for an encounter whose camera
-    /// photos were all taken before the first fix.
+    /// photos were all taken before the first fix. `alone`: the photos of
+    /// a case on its own ("A cat needs help"): the same encounter, the
+    /// same write order; its flow goes to the case form alone.
     @discardableResult
-    func send(_ photos: [Chosen], lateFix: Fix?) async throws -> String? {
+    func send(_ photos: [Chosen], lateFix: Fix?, alone: Bool = false) async throws -> String? {
         guard !photos.isEmpty else { return nil }
         let folder = self.folder
         try await Task.detached(priority: .userInitiated) {
@@ -289,7 +291,7 @@ final class Outbox: ObservableObject {
         }
         trail.mark("upload: \(photos.count) photos queued")
         // The flow names only photos the queue already holds.
-        startFlow(encounterId: encounter.id, photos: photos)
+        startFlow(encounterId: encounter.id, photos: photos, alone: alone)
         kick()
         return encounter.id
     }
@@ -748,7 +750,7 @@ final class Outbox: ObservableObject {
 
     /// A new flow, at "Send": its photos' small pictures first, then the
     /// flow that names them.
-    private func startFlow(encounterId: String, photos: [Chosen]) {
+    private func startFlow(encounterId: String, photos: [Chosen], alone: Bool) {
         endFlow()
         for photo in photos {
             if let small = photo.thumb.jpegData(compressionQuality: 0.7) {
@@ -756,7 +758,7 @@ final class Outbox: ObservableObject {
             }
             flowThumbs[photo.id] = photo.thumb
         }
-        keepFlow(ScanFlow(encounterId: encounterId, photos: photos.map { ScanFlow.Shot(id: $0.id, gallery: $0.gallery) }))
+        keepFlow(ScanFlow(encounterId: encounterId, photos: photos.map { ScanFlow.Shot(id: $0.id, gallery: $0.gallery) }, alone: alone))
     }
 
     /// The flow as the screen changed it, kept at once.
