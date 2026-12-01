@@ -275,3 +275,28 @@ def test_the_rules_file_is_what_both_lambdas_read_and_ship():
     assert "web/achievements.json" in common
     build_events = makefile[makefile.index("\nbuild-events:") :].split("\n\n")[0]
     assert "web/achievements.json web/regions.json build/events/events/" in build_events
+
+
+def test_counters_and_badges_work_when_the_senders_packages_cannot_load(
+    campus,  # noqa: F811
+    monkeypatch,
+):
+    """push.py's packages (httpx, PyJWT) are loaded only to send; with push
+    and cases on, a phone registered and the packages missing, what the
+    Lambda counts and awards is unchanged and no change fails (H4)."""
+    import sys
+
+    monkeypatch.setattr(events, "PUSH", True)
+    monkeypatch.setattr(events, "FLAGS", {"social": True, "cases": True})
+    monkeypatch.setitem(sys.modules, "events.push", None)
+    call(
+        "PUT",
+        "/api/v1/me/devices/phone-0001",
+        {"apnsToken": "ab" * 32, "environment": "production"},
+        email=HELPER,
+    )
+    encounter(campus)
+    pick(SIMBA)
+    settle(campus)  # the stream asserts no record failed
+    assert earned() == ["first-meow"]
+    assert mine()["counters"] == {"catsMet": 1, "encounters": 1, "posts": 0}
