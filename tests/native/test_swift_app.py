@@ -984,7 +984,8 @@ def test_the_pick_and_the_post_wait_for_every_photo_and_go_once():
     assert "postWent(encounter.id, post)" in posted
     # An encounter is forgotten only when nothing follows it any more, and
     # not while its post's refusal is what its flow shows.
-    assert outbox.count("!(encounter.after?.kept ?? false)") == 2
+    # (Since #201 through `holds`, which a case waiting holds too.)
+    assert outbox.count("!encounter.holds") == 2 and "(after?.kept ?? false) ||" in outbox
     assert "pending ?? false" not in outbox
     assert "pending || postFailed != nil" in outbox
 
@@ -3282,3 +3283,197 @@ def test_the_walk_keeps_the_maps_pictures_in_both_looks():
     # The README no longer lists it as missing.
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
     assert "map" not in missing.lower()
+
+
+# ---------------------------------------------------------- cases (#201)
+
+
+def server_tuple(name):
+    """A tuple of words in src/common/cases.py, read as text: this file
+    imports nothing new for it."""
+    server = (REPO / "src" / "common" / "cases.py").read_text()
+    return re.findall(r'"(\w+)"', re.search(rf"^{name} = \(([^)]*)\)", server, re.MULTILINE).group(1))
+
+
+def test_a_case_sends_only_what_the_server_takes():
+    # What the Swift app sends and the server accepts cannot drift: the
+    # kinds, urgencies and canStay values, and the statuses it has words
+    # for, are the server's, in its order.
+    models = sources()["Models.swift"]
+    case = models.split("struct CatCase:")[1].split("\n}\n")[0]
+    for swift, server in (("kinds", "KINDS"), ("urgencies", "URGENCIES"), ("stays", "STAYS"), ("steps", "STATUSES")):
+        listed = re.findall(r'"(\w+)"', re.search(rf"static let {swift} = \[([^\]]*)\]", case).group(1))
+        assert listed == server_tuple(server), swift
+    server = (REPO / "src" / "common" / "cases.py").read_text()
+    assert "TEXT_MAX = 280" in server and "PHOTOS_MIN, PHOTOS_MAX = 1, 6" in server
+    assert "static let photoLimit = 6" in case and "static let textLimit = 280" in case
+    # Each has words, and one this app does not know has none: never the
+    # raw word.
+    words = sources()["Cases.swift"].split("enum CasesWords {")[1]
+    for func, server_name in (("kind", "KINDS"), ("urgency", "URGENCIES"), ("stay", "STAYS"), ("status", "STATUSES")):
+        body = words.split(f"static func {func}(")[1].split("\n    }\n")[0]
+        assert re.findall(r'case "(\w+)": "', body) == server_tuple(server_name), func
+        assert "default: nil" in body, func
+    outcome = words.split("static func outcome(")[1].split("\n    }\n")[0]
+    assert re.findall(r'case "(\w+)": "', outcome) == ["vet", "treated", "not_found", "cared_for", "not_needed", "false_report"]
+    assert "default: nil" in outcome
+    # The body is the route's (src/app/handler.py, `_create_case`).
+    body = sources()["Backend.swift"].split("struct CaseBody:")[1].split("\n}\n")[0]
+    handler = (REPO / "src" / "app" / "handler.py").read_text().split("def _create_case(")[1].split("\ndef ")[0]
+    for key in ("caseId", "sessionId", "photoIds", "kinds", "text", "urgency", "canStay", "catId"):
+        assert f'"{key}"' in body, key
+        assert f'"{key}"' in handler, key
+
+
+def test_cases_use_the_planners_words_in_one_place():
+    code = sources()
+    words = code["Cases.swift"].split("enum CasesWords {")[1]
+    for said in (
+        "Does this cat look hurt or sick?",
+        "Cases cannot be opened right now.",
+        "You have opened three cases today.",
+        "Sent. A person has not looked yet.",
+        "A person has not looked yet.",
+        "You have not opened a case.",
+        "Your cases could not be loaded.",
+        "My cases",
+        "Hurt or bleeding",
+        "Limping",
+        "Eyes or nose",
+        "Very thin",
+        "Not moving",
+        "A kitten alone",
+        "Something else",
+        "It can wait",
+        "I can stay",
+        "I can come back",
+        "Seen by a person",
+        "Someone is going",
+        "Taken to a vet",
+        "Treated on the spot",
+        "The cat was not found",
+        "Already being cared for",
+        "No help was needed",
+        "Closed as a false report",
+    ):
+        assert f'"{said}"' in words, said
+        # Said once in the app, in that enum, so one edit changes it
+        # ("Something else" is a report's reason too, with its own words).
+        if said != "Something else":
+            assert sum(text.count(f'"{said}"') for text in code.values()) == 1, said
+    assert "This is not an emergency service." in words
+    # Nothing the app says promises help.
+    for text in code.values():
+        assert not re.search(r'"[^"\n]*help is (coming|on)[^"\n]*"', text, re.IGNORECASE)
+
+
+def test_cases_go_by_the_routes_of_the_api():
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'Read.caseInfo(try await call("GET", "/cases/info", as: "case info"))' in live
+    assert 'exchange("POST", "/cases", body: body.body, as: "case", quiet: true)' in live
+    assert 'Read.cases(try await call("GET", "/cases/mine", as: "my cases"))' in live
+    assert 'call("GET", "/cases/\\(Auth.encode(id))", as: "case page")' in live
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    for route in (
+        '("GET", r"^/api/v1/cases/info$", _cases_info, "user")',
+        '("GET", r"^/api/v1/cases/mine$", _my_cases, "user")',
+        '("POST", r"^/api/v1/cases$", _create_case, "user")',
+        '("GET", rf"^/api/v1/cases/(?P<case_id>{ID})$", _get_case, "user")',
+    ):
+        assert route in handler, route
+    view = handler.split("def case_view(item, settings):")[1].split("\ndef ")[0]
+    for key in ("caseId", "status", "kinds", "text", "urgency", "canStay", "cat", "photos", "createdAt", "history", "outcome", "call"):
+        assert f'"{key}":' in view, key
+    # Read field by field: one with no id is skipped, anything else left
+    # out is drawn as nothing; and `GET /me`'s `cases.member` decides.
+    models = sources()["Models.swift"]
+    read = models.split("static func catCase(_ json: [String: Any]) -> CatCase? {")[1].split("\n    }\n")[0]
+    assert 'guard let caseId = text(json["caseId"]) else { return nil }' in read
+    assert "!" not in read.replace("!=", "")
+    assert '((json["cases"] as? [String: Any])?["member"] as? Bool) ?? false' in models
+    info = models.split("static func caseInfo(")[1].split("\n    }\n")[0]
+    assert '(json["ready"] as? Bool) == true && number != nil' in info
+
+
+def test_a_case_rides_the_queue_behind_its_photos_with_an_id_made_once():
+    code = sources()
+    # The form queues; only the queue sends.
+    assert [name for name, text in code.items() if "backend.openCase(" in text] == ["Outbox.swift"]
+    assert "outbox.openCase(CaseBody(" in code["Cases.swift"]
+    outbox = code["Outbox.swift"]
+    send = outbox.split("private func sendCases() async -> Bool {")[1].split("\n    }\n")[0]
+    # After the pass's photos; 425 is tried again with nothing on screen;
+    # three a day and any other refusal leave the queue and are said.
+    assert outbox.index("let behind = await sendAfter()") < outbox.index("let cased = await sendCases()")
+    assert 'failure.status == 425 || failure.code == "uploading"' in send
+    assert "outcome.again && failure?.status != 429" in send
+    assert send.count("dropCase(body)") == 2
+    # An encounter is kept while a case of it waits, across launches.
+    assert "(after?.kept ?? false) || !(cases ?? []).isEmpty" in outbox
+    assert outbox.count("!encounter.holds") == 2
+    # The id is made once, when the form opens; the terms come first.
+    cases = code["Cases.swift"]
+    assert "caseId = Ulid.make()" in cases.split("struct CaseDraft")[1].split("\n}\n")[0]
+    form = cases.split("private func send() async {")[1].split("\n    }\n")[0]
+    assert form.index("session.termsFirst(changed: termsChanged)") < form.index("outbox.openCase(")
+    assert 'case "not_ready": notReady' in cases and 'case "rate_limited": rateLimited' in cases
+    # The number dials through the system: no Info.plist key is needed.
+    assert 'URL(string: "tel:\\(digits)")' in cases and "openURL(address)" in cases
+
+
+def test_cases_show_only_for_the_circle():
+    code = sources()
+    scan = code["ScanView.swift"]
+    assert "if session.me?.casesMember == true, let flow = outbox.flow {" in scan
+    assert '.accessibilityIdentifier("scan.case")' in scan
+    # A line, not a question: no alert, no badge.
+    line = scan.split("@ViewBuilder private var caseLine: some View {")[1].split("\n    }\n")[0]
+    assert ".alert" not in line and ".badge" not in line
+    profile = code["ProfileView.swift"]
+    assert "if me.casesMember {\n                        NavigationLink {\n                            MyCasesView(world: world, session: session)" in profile
+    assert [name for name, text in code.items() if "MyCasesView(" in text and name != "Cases.swift"] == ["ProfileView.swift"]
+    # The stand-in member is in the circle unless told otherwise.
+    assert "casesMember: !casesOff" in code["Backend.swift"]
+    assert '"-casesOff"' in code["BGUCatsApp.swift"] and '"-casesNotReady"' in code["BGUCatsApp.swift"] and '"-noCases"' in code["BGUCatsApp.swift"]
+
+
+def test_the_trail_marks_cases_and_never_what_was_reported():
+    code = sources()
+    marks = re.findall(r"trail\.mark\((.*)\)", code["Cases.swift"])
+    for line in ('"case: form opened"', '"case: queued"', '"case: sent"', '"my cases: opened"', '"my cases: \\(answer.count) listed"'):
+        assert line in marks, line
+    assert '"case: refused (\\(code ?? "no code"))"' in marks
+    backend = code["Backend.swift"].split("final class StandInBackend")[0]
+    assert 'trail.mark("api: case \\(answer.status) in \\(Int(Date().timeIntervalSince(began) * 1000)) ms")' in backend
+    assert 'trail.mark("api: case refused (\\(refusal.code ?? "\\(refusal.status)"))")' in backend
+    outbox = re.findall(r"trail\.mark\((.*)\)", code["Outbox.swift"].split("private func sendCases()")[1].split("private func dropCase")[0])
+    for mark in marks + outbox + ['"case: line tapped"']:
+        for word in ("kind", "text", "urgency", "stay", "number", "label", "catId", "catName", "caseId", "photo"):
+            for taken in re.findall(r"\\\((.*?)\)", mark):
+                assert word not in taken, mark
+
+
+def test_the_walk_keeps_the_cases_pictures_in_both_looks():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    for look in ("light", "dark"):
+        assert f'func testCases{"In" + look.title()}() {{\n        cases(look: "{look}")' in tests, look
+    whole = tests.split("private func cases(look: String) {")[1].split("\n    /// Scan a cat: six photos")[0]
+    for name in ("scan-case-line", "case-form", "case-sent", "my-cases", "case-closed", "case-form-not-ready", "my-cases-none"):
+        assert f'keep(app, "{name}-\\(look)")' in whole, name
+    # A case sent from an encounter, found in My cases; none for a member
+    # outside the circle.
+    assert '"case 1 kinds hurt urgency now stay stay cat c1 photos 1 no-note"' in whole
+    assert 'XCTAssertFalse(find(app, "scan.case").exists' in whole
+    assert 'XCTAssertFalse(find(app, "row.my-cases").exists' in whole
+    assert '["-uiTesting", "-look", look, "-casesOff"]' in whole
+    assert '["-uiTesting", "-look", look, "-casesNotReady", "-noCases"]' in whole
+    # The stand-in has a case in each status, the closed one with how it
+    # ended, and one with a status and an outcome this app does not know.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    made_up = stand_in.split("private var madeUpCases")[1].split("\n    }\n")[0]
+    for status in server_tuple("STATUSES") + ["paused"]:
+        assert f'status: "{status}"' in made_up or f'"status": "{status}"' in made_up, status
+    assert 'outcome: "vet"' in made_up and '"outcome": "adopted"' in made_up
+    # The README no longer lists them as missing.
+    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
+    assert "My cases" not in missing
