@@ -17,7 +17,7 @@ import tests.admin.test_handler  # noqa: F401  (the env the desk's API reads, se
 from app import handler
 
 from .test_cases import flag, mark
-from .test_cases_open import CASE, body, settings_put
+from .test_cases_open import CASE, body, settings_put, unsigned
 from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 from .test_posts import PHOTOS, SESSION, campus  # noqa: F401
@@ -151,7 +151,9 @@ def test_the_open_list_is_most_urgent_first_then_oldest(desk):
     assert move("seen", case_id=ids[3])[0] == 200
     order = [c["caseId"] for c in listed()[1]["cases"]]
     assert order == [ids[3], ids[1], ids[2], ids[4], ids[0]]
-    assert listed(state="open")[1]["cases"] == listed()[1]["cases"]
+    # The same answer, the photos' addresses apart: each is signed with
+    # the second it is made in.
+    assert unsigned(listed(state="open")[1]["cases"]) == unsigned(listed()[1]["cases"])
     # Closed: off the open list, on the closed one.
     assert move("closed", "vet", case_id=ids[1])[0] == 200
     assert ids[1] not in [c["caseId"] for c in listed()[1]["cases"]]
