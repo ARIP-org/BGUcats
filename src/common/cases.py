@@ -19,10 +19,12 @@ and the member API shows. Since the third, how a case moves, how it ends,
 and the stop for false reports (CA8), which the desk lifts. Since the
 last piece of the backend, the exact place a case holds while it is open
 (CA3): how it is checked, and how it is rounded when the case closes.
+Since H4's first half, how long a case may wait for a person (`waiting`).
 """
 
 import math
 import re
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from common.admission import ROLE_ADMIN
@@ -163,6 +165,36 @@ def rounded_place(place):
         "lat": round(Decimal(str(place["lat"])), PLACE_DECIMALS),
         "lon": round(Decimal(str(place["lon"])), PLACE_DECIMALS),
     }
+
+
+# Who is told of a new case (H4): every responder, found without scanning
+# the table. The desk's route that sets `casesResponder` puts the person's
+# profile on GSI1 under this key (`GSI1SK` their id) and takes it off when
+# the mark goes; the events Lambda reads it (its RESPONDERS_INDEX, held
+# equal by a test).
+RESPONDERS_INDEX = "CASESRESPONDERS"
+
+
+# How long a case may wait for a person (09-cases.md, "Telling the
+# responders"): nobody within two hours, and the reporter is told plainly,
+# with the number to call (CA4). Worked out when the case is read, from the
+# clock and the case's own times; nothing runs on a schedule (H4).
+WAIT_FOR_A_PERSON = timedelta(hours=2)
+_ISO = "%Y-%m-%dT%H:%M:%S.%fZ"
+
+
+def waiting(item, now):
+    """`{since, overdue}` for a case still `sent`: since when it waits, and
+    whether two hours have passed with no responder moving it. None for
+    any other status. `now` is an ISO time like `createdAt` (common.api's
+    now_iso), or a datetime."""
+    if item.get("status") != STATUSES[0] or not item.get("createdAt"):
+        return None
+    since = item["createdAt"]
+    opened = datetime.strptime(since, _ISO).replace(tzinfo=UTC)
+    if isinstance(now, str):
+        now = datetime.strptime(now, _ISO).replace(tzinfo=UTC)
+    return {"since": since, "overdue": now - opened >= WAIT_FOR_A_PERSON}
 
 
 def case_key(case_id):

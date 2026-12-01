@@ -131,10 +131,12 @@ def test_records_as_the_stream_gives_them(social, caplog, monkeypatch):
 
 
 def test_a_new_case_passes_through_and_changes_nothing(social, caplog, monkeypatch):
-    """Cases (H1, 2) are items this Lambda has never seen: a case and the
-    number to call. The stream's filter does not admit them, and one that
-    reached the Lambda anyway is skipped, writes nothing, fails nothing and
-    is logged by its kind of key alone (the number may be a phone)."""
+    """Cases (H1, 2): a case and the number to call. Since H4 a case
+    reaches this Lambda, to be told to the responders (tell_case; what is
+    told is tests/app/test_cases_push.py); with push off, as here, it
+    writes nothing. The number is not admitted by the stream's filter, and
+    if it reached the Lambda anyway it is skipped. Nothing fails, and the
+    log holds kinds of keys alone (the number may be a phone)."""
     from tests.events.test_filters import admitted
 
     caplog.set_level(logging.INFO)
@@ -158,9 +160,11 @@ def test_a_new_case_passes_through_and_changes_nothing(social, caplog, monkeypat
         "GSI2SK": "2026-11-30T10:00:00Z",
     }
     settings = {"PK": "SETTINGS#cases", "SK": "META", "number": "+1 555 0100"}
+    assert admitted(case["PK"], case["SK"])
+    assert handler.kind_of(case["PK"], case["SK"]) == "case"
+    assert not admitted(settings["PK"], settings["SK"])
+    assert handler.kind_of(settings["PK"], settings["SK"]) is None
     for item in (case, settings):
-        assert not admitted(item["PK"], item["SK"])
-        assert handler.kind_of(item["PK"], item["SK"]) is None
         social.put_item(Item=item)
     before = social.scan()["Items"]
 
@@ -176,7 +180,11 @@ def test_a_new_case_passes_through_and_changes_nothing(social, caplog, monkeypat
     records = streams.get_records(ShardIterator=iterator)["Records"]
     assert len(records) == 2
     assert handler.handler({"Records": records}, None) == {"batchItemFailures": []}
-    assert summary(caplog) == {"records": 2, "kinds": {"unexpected": 2}, "failed": 0}
+    assert summary(caplog) == {
+        "records": 2,
+        "kinds": {"case:INSERT": 1, "unexpected": 1},
+        "failed": 0,
+    }
     assert social.scan()["Items"] == before
     assert "555" not in caplog.text and "01JD" not in caplog.text
 
@@ -196,10 +204,10 @@ def _stream_records(social):
 
 def test_the_responders_changes_pass_through_and_change_nothing(social, caplog, monkeypatch):
     """Cases (H1, 3): a case moved on and closed, a message on it, and the
-    reporter's profile counting a false report, stopped, then lifted. The
-    case and its message are not admitted by the stream's filter and are
-    skipped if they arrive; the profile's changes are a profile's, and the
-    profile's handlers find nothing in them to do. Nothing is written,
+    reporter's profile counting a false report, stopped, then lifted. Since
+    H4 the case and its message reach this Lambda, to be told (with push
+    off, as here, nothing is); the profile's changes are a profile's, and
+    the profile's handlers find nothing in them to do. Nothing is written,
     nothing fails, and no id reaches the log."""
     from tests.events.test_filters import admitted
 
@@ -253,8 +261,8 @@ def test_the_responders_changes_pass_through_and_change_nothing(social, caplog, 
         "GSI1PK": f"CASEMSGBY#{reporter}",
         "GSI1SK": "2026-12-01T10:06:00Z",
     }
-    assert not admitted(message["PK"], message["SK"])
-    assert handler.kind_of(message["PK"], message["SK"]) is None
+    assert admitted(message["PK"], message["SK"])
+    assert handler.kind_of(message["PK"], message["SK"]) == "case_message"
     social.put_item(Item=message)
     social.update_item(
         Key=case_key,
@@ -283,7 +291,7 @@ def test_the_responders_changes_pass_through_and_change_nothing(social, caplog, 
     assert handler.handler({"Records": records}, None) == {"batchItemFailures": []}
     assert summary(caplog) == {
         "records": 5,
-        "kinds": {"unexpected": 3, "profile:MODIFY": 2},
+        "kinds": {"case:MODIFY": 2, "case_message:INSERT": 1, "profile:MODIFY": 2},
         "failed": 0,
     }
     assert social.scan()["Items"] == before
