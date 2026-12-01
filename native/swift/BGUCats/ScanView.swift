@@ -294,14 +294,20 @@ struct ScanView: View {
 
     /// What the camera shows when there is no live picture: the last photo,
     /// or a dark field (the simulator, a UI test, a camera refused).
+    /// A photo filling the screen is an overlay on a colour that takes the
+    /// screen's size: on its own, a photo scaled to fill is as wide as it
+    /// is scaled, and the controls over it would leave the screen.
     @ViewBuilder private var still: some View {
         if let last = shots.last?.thumb {
-            Image(uiImage: last)
-                .resizable()
-                .scaledToFill()
+            Color.black
+                .overlay {
+                    Image(uiImage: last)
+                        .resizable()
+                        .scaledToFill()
+                        .opacity(0.35)
+                }
+                .clipped()
                 .ignoresSafeArea()
-                .blur(radius: 0)
-                .opacity(0.35)
         } else {
             LinearGradient(colors: [Color(white: 0.22), Color(white: 0.08)], startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
@@ -539,12 +545,16 @@ struct ScanView: View {
     /// them as "Not sure".
     private var frozen: some View {
         ZStack {
-            if let hero {
-                Image(uiImage: hero)
-                    .resizable()
-                    .scaledToFill()
-                    .ignoresSafeArea()
-            }
+            Color.black
+                .overlay {
+                    if let hero {
+                        Image(uiImage: hero)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
+                .clipped()
+                .ignoresSafeArea()
         }
         .overlay(alignment: .top) {
             HStack {
