@@ -15,8 +15,10 @@ Everything that makes the browser's file hard to get wrong is kept:
   named `embedding`, as in the ONNX graph.
 
 Two files, so the owner can choose with numbers: weights in 16-bit floats
-(Core ML's own precision), and weights in 8 bits (linear, per output
-channel), about half the size.
+(Core ML's own precision, 53.6 MB), and weights in 8 bits (linear, per
+output channel, 27.1 MB). The owner chose the 8-bit one (2026-12-01): its
+vectors agree with the original's at a cosine of 0.9994 at the least, so
+it is the one `make model-publish` publishes for the app.
 
 Core ML cannot run a model on Linux, so nothing here runs the converted
 files. What is checked here, against the original PyTorch model:
