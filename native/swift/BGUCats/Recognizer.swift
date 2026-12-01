@@ -141,9 +141,16 @@ final class Recognizer: ObservableObject {
         // first Scan of a new model): the guess waits a little for them,
         // so it is not made against half the campus. The list is on
         // screen meanwhile.
+        // A page gone away cancels its guess, and a cancelled sleep throws
+        // at once: the wait ends there, or it would spin on the main
+        // thread until the learning ends (the reviewer, #224).
         let waiting = Date()
         while learning != nil, Date().timeIntervalSince(waiting) < Recognizer.learningWait {
-            try? await Task.sleep(for: .milliseconds(250))
+            do {
+                try await Task.sleep(for: .milliseconds(250))
+            } catch {
+                return nil
+            }
         }
         if learning != nil {
             trail.mark("model: guessing before it has learned every labeled photo, from \(templates.count)")
