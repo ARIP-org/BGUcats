@@ -22,13 +22,13 @@ struct CaseDraft: Identifiable {
 
     var id: String { caseId }
 
-    /// From Scan a cat's flow. The cat only when the encounter's pick
-    /// named one: "Post" was tapped with a cat chosen.
+    /// From Scan a cat's flow. The cat only when the member said which:
+    /// the cat met (docs/ui-v4-spec.md, §14), never a new one or none.
     init(flow: ScanFlow) {
         caseId = Ulid.make()
         encounterId = flow.encounterId
         photoIds = flow.photos.map(\.id)
-        let picked = flow.ended && !flow.unsure && flow.proposal == nil
+        let picked = flow.catId != nil && !flow.unsure && flow.proposal == nil
         catId = picked ? flow.catId : nil
         catName = picked ? flow.catName : nil
     }
