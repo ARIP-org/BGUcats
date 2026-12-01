@@ -115,11 +115,35 @@ def rounded(model, how):
     return copied.eval()
 
 
+def patch_int_cast():
+    """Teach coremltools 9 the `int` that newer PyTorch traces of Swin hold.
+
+    A traced Swin turns a few shapes into Python ints from one-element
+    tensors (window padding). coremltools 9, tested against PyTorch 2.7,
+    reads such a value with `int(array)` and fails on PyTorch 2.14 with
+    "only 0-dimensional arrays can be converted to Python scalars"
+    (2026-12-01). The value is one number either way; this reads it so.
+    torch.export, the converter's other road, fails earlier here.
+    """
+    from coremltools.converters.mil import Builder as mb
+    from coremltools.converters.mil.frontend.torch.ops import _get_inputs
+    from coremltools.converters.mil.frontend.torch.torch_op_registry import register_torch_op
+
+    @register_torch_op(torch_alias=["int"], override=True)
+    def _int(context, node):
+        x = _get_inputs(context, node, expected=1)[0]
+        if x.val is not None:
+            context.add(mb.const(val=np.int32(int(np.asarray(x.val).reshape(-1)[0])), name=node.name))
+        else:
+            context.add(mb.cast(x=x, dtype="int32", name=node.name))
+
+
 def convert(model, out_dir, variant):
     """The two .mlpackage files. Needs coremltools; runs on Linux."""
     import coremltools as ct
     import torch
 
+    patch_int_cast()
     traced = torch.jit.trace(model, torch.rand(1, 3, INPUT_SIZE, INPUT_SIZE))
     fp16 = ct.convert(
         traced,
