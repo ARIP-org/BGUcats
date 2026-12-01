@@ -1513,6 +1513,12 @@ with its milestones: **cases** for a cat that is hurt or sick
   screen's cases switches (#187) show where the flag is on. Since #199
   the desk's role reaches `SETTINGS#*` too, so the number to call
   (`SETTINGS#cases`, #193) can be set from the desk once it is deployed.
+  Since #208 a case may hold the exact place the phone gave (CA3):
+  stored as sent while it is open, in a responder's view only, rounded
+  to three decimals with its accuracy dropped when it closes, or at once
+  when the reporter deletes their account. That lifts `CLAUDE.md`'s
+  rounding rule for this one item, in the same change. What is left of
+  H1's backend is the reminders and push (H4).
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.
