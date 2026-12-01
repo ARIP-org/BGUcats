@@ -29,6 +29,14 @@ struct AppInfoView: View {
                 .buttonStyle(.glass)
                 .accessibilityIdentifier("app-info.copy")
 
+                // MegaDescriptor's licence (CC BY-NC 4.0) asks for credit,
+                // and allows no commercial use: if the app ever earns money,
+                // the model must change.
+                Text("The cat guesses come from MegaDescriptor, a model by BVRA, used under its licence, CC BY-NC 4.0.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("app-info.credit")
+
                 Text(text)
                     .font(.system(.footnote, design: .monospaced))
                     .textSelection(.enabled)
@@ -49,8 +57,9 @@ struct AppInfoView: View {
 }
 
 enum AppInfo {
-    /// The header says what kind of app and phone this is; the lines under
-    /// it are the trail. Nothing here says who.
+    /// The header says what kind of app and phone this is, and where its
+    /// model is; the lines under it are the trail. Nothing here says who.
+    @MainActor
     static func text(world: World) -> String {
         let system = ProcessInfo.processInfo.operatingSystemVersion
         let header = [
@@ -58,6 +67,7 @@ enum AppInfo {
             "kind: iPhone app (Swift)",
             "version: \(world.version)",
             "system: iOS \(system.majorVersion).\(system.minorVersion).\(system.patchVersion)",
+            world.recognizer.summary,
             "",
         ]
         var lines = header + world.trail.lines
