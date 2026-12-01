@@ -56,6 +56,9 @@ struct World {
             // "-achievementsFail": achievements answer 503, every time.
             // "-feedingOff": the account's `feeding` flag is off.
             // "-noProposals": the member has proposed no new cat yet.
+            // "-casesOff": the member may not open a case (`cases.member`).
+            // "-casesNotReady": no number to call is set: no case opens.
+            // "-noCases": the member has opened no case yet.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
             var world = World.standIn(
@@ -70,7 +73,10 @@ struct World {
                 flowBroken: arguments.contains("-flowBroken"),
                 achievementsFail: arguments.contains("-achievementsFail"),
                 feedingOff: arguments.contains("-feedingOff"),
-                noProposals: arguments.contains("-noProposals")
+                noProposals: arguments.contains("-noProposals"),
+                casesOff: arguments.contains("-casesOff"),
+                casesNotReady: arguments.contains("-casesNotReady"),
+                noCases: arguments.contains("-noCases")
             )
             // "-look dark": the test names the look it is about to
             // picture. Asking the simulator to change its appearance did
@@ -114,7 +120,10 @@ struct World {
         flowBroken: Bool = false,
         achievementsFail: Bool = false,
         feedingOff: Bool = false,
-        noProposals: Bool = false
+        noProposals: Bool = false,
+        casesOff: Bool = false,
+        casesNotReady: Bool = false,
+        noCases: Bool = false
     ) -> World {
         let start = Date(timeIntervalSince1970: 1_795_000_000)
         var tick = 0.0
@@ -135,7 +144,10 @@ struct World {
             notReadyOnce: notReadyOnce,
             achievementsFail: achievementsFail,
             feedingOff: feedingOff,
-            noProposals: noProposals
+            noProposals: noProposals,
+            casesOff: casesOff,
+            casesNotReady: casesNotReady,
+            noCases: noCases
         )
         // The queue's files go to the app's temporary folder, emptied at
         // every launch unless the test is checking what a second launch
