@@ -368,9 +368,11 @@ defined, one iOS version, nothing that signs.
   file, each checked by its size and SHA-256 (never in Low Data Mode),
   compiles it and keeps it out of backups; every time it loads, it runs
   the self-test (three inputs built from the exporter's formulas, held
-  equal to them by a Linux test) and refuses a file whose vectors fall
-  below the published floor, so a model that gives other numbers than
-  the original is never used. It runs where Core ML puts it, the Neural
+  equal to them by a Linux test). A file whose vectors fall below the
+  published floor where Core ML puts it is tried once more on the CPU
+  alone; failing that too, it is kept and marked refused, so a model that
+  gives other numbers than the original is never used and that version is
+  never downloaded again on that phone (a new version is a new chance). It runs where Core ML puts it, the Neural
   Engine where it can. "Send" hands it the encounter's photos, up to
   eight spread over it, each read at 1024 px, its centre square scaled
   to 224 (the web app's `pixelsOfBlob`); their vectors stay in memory.
