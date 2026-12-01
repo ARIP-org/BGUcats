@@ -278,3 +278,23 @@ encounter keeps its own rounded place; nothing in `bgucats-data`
 changes. `CLAUDE.md` says the one exception where it says places are
 rounded. Next: the reminders and push (H4), and the iPhone app's
 screens (H2, H3), whose responders' page opens this place in Maps.
+
+H4, the part with no clock (2026-12-01, #214): **a case tells the
+responders, and the reporter reads plainly that nobody has looked.**
+The events Lambda follows a case and its messages (`src/events/
+filters.json` admits `CASE#` since then) and, with `cases` and `push`
+on, tells: a new case to every responder and admin but its reporter; each
+move (`seen`, `going`, `closed`) to the reporter; a message to the other
+side (the responders who have acted on the case, or all of them while
+none has). Fixed words and the case's id, never anything written, a name
+or a place; outside the five a day; once each. The responders are found
+through a pointer the desk writes on the profile when the mark is set
+(`GSI1` `CASESRESPONDERS`), the admins through the allowlist's index: no
+scan. A case still `sent` carries `waiting: {since, overdue}` in every
+view, `overdue` once two hours have passed (`WAIT_FOR_A_PERSON`),
+worked out when it is read. Nothing is sent until a phone registers (N2)
+and Apple's key is set (O7). Left for the owner's lane: the events
+Lambda's `FLAGS` variable in `infra/main/events.tf` (until then it reads
+no `cases` flag and tells nothing of a case). Left for a question to the
+owner: the second push after 30 minutes and the reporter's push at two
+hours, which need something that runs on a clock.
