@@ -342,7 +342,7 @@ final class ScreensUITests: XCTestCase {
         let shown = text.label + "\n" + (text.value as? String ?? "")
         XCTAssertTrue(shown.contains("kind: iPhone app (Swift)"), "App info does not say what kind of app this is.")
         XCTAssertTrue(shown.contains("start: ready"), "App info does not show what the app was doing.")
-        XCTAssertTrue(shown.contains("tab: profile"), "App info did not keep the tab that was opened.")
+        XCTAssertTrue(shown.contains("tab: social"), "App info did not keep the tab that was opened.")
         XCTAssertTrue(shown.contains("feed: 3 posts"), "App info did not keep that the feed was read.")
         XCTAssertTrue(shown.contains("post: deleted"), "App info did not keep that a post was deleted.")
         XCTAssertTrue(shown.contains("report: sent (spam)"), "App info did not keep that a report was sent.")
