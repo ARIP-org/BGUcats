@@ -9,6 +9,9 @@ struct FeedView: View {
     @StateObject private var model: FeedModel
     /// The person whose page is open, from a post's author.
     @State private var author: Person?
+    /// The cats' gallery, pushed from the leading circle (the design's
+    /// `square.grid.2x2.fill`).
+    @State private var showsGallery = false
     /// A post made in Scan a cat reaches the server: the feed reads itself
     /// again, so the member finds it first when they come Home.
     @ObservedObject private var outbox: Outbox
@@ -30,6 +33,18 @@ struct FeedView: View {
                 }
                 .navigationDestination(for: CatRoute.self) { route in
                     CatView(world: world, session: session, catId: route.id)
+                }
+                .navigationDestination(isPresented: $showsGallery) {
+                    CatsView(world: world, session: session, embedded: true)
+                }
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Cats", systemImage: "square.grid.2x2.fill") {
+                            world.trail.mark("feed: gallery")
+                            showsGallery = true
+                        }
+                        .accessibilityIdentifier("feed.gallery")
+                    }
                 }
         }
         .task {
