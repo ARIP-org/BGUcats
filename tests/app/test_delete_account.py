@@ -13,6 +13,7 @@ tests/events/stream.py standing in for the table's stream.
 import io
 import json
 import re
+from decimal import Decimal
 from pathlib import Path
 
 import boto3
@@ -228,6 +229,8 @@ def everything(campus, monkeypatch):  # noqa: F811
                 "kinds": ["limping"],
                 "urgency": "today",
                 "canStay": "back",
+                # The exact place (CA3), made up.
+                "place": {"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 6.5},
             },
             email=HELPER,
         )
@@ -439,6 +442,9 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
     assert case["history"][0]["by"] == events.DELETED
     assert case["history"][1]["by"] == world["ids"][ADMIN]
     assert (case["status"], case["sessionId"]) == ("seen", THIRD_SESSION)
+    # Still open, but the exact place where they stood is rounded at once,
+    # as a close rounds it, its accuracy dropped (CA3).
+    assert case["place"] == {"lat": Decimal("31.263"), "lon": Decimal("34.802")}
     # Their messages stay too, the same way: the side they wrote from and
     # the words, the writer `deleted`, off their index. The admin's stay
     # the admin's.
@@ -839,3 +845,13 @@ def test_the_job_knows_every_status_a_case_can_have():
     from common import cases
 
     assert events.CASE_STATUSES == cases.STATUSES
+
+
+def test_the_job_rounds_a_place_as_a_close_does():
+    """A deleted reporter's open case has its place rounded by the job
+    (src/events), a close by the member API: the same three decimals."""
+    from common import cases
+
+    assert events.CASE_PLACE_DECIMALS == cases.PLACE_DECIMALS
+    place = {"lat": Decimal("31.2625371"), "lon": Decimal("-34.8019994"), "accuracyM": 7}
+    assert events._rounded_place(place) == cases.rounded_place(place)
