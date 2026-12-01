@@ -912,7 +912,8 @@ final class LiveBackend: Backend {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
             if !quiet {
-                trail.mark("api: \(name) not reached (\(Auth.kind(error)))")
+                let kind = Auth.kind(error)
+                trail.mark(kind == "cancelled" ? "api: \(name) cancelled, left before the answer" : "api: \(name) not reached (\(kind))")
             }
             throw ApiError(status: 0, code: Auth.kind(error), message: "The server could not be reached. Check the connection and try again.")
         }
