@@ -176,6 +176,18 @@ protocol Backend {
     /// terms; `closed` (409) and `rate_limited` refuse it.
     func sendCaseMessage(caseId: String, messageId: String, text: String) async throws -> CatCase.Message
 
+    // Recognition (CLAUDE.md, "Shared vectors"), on the desk's API.
+
+    /// `GET /api/recognition/vectors?version=…&after=…`: the labeled
+    /// photos' vectors for one model, a page at a time. Any member.
+    func vectors(version: String, after: String?) async throws -> VectorPage
+    /// `GET /api/recognition/gallery`: every labeled photo, with its 1024
+    /// px derivative. Admins.
+    func gallery() async throws -> [GalleryPhoto]
+    /// `POST /api/recognition/vectors`: vectors this phone made, for every
+    /// other phone. Admins; 25 a call. Answers how many were written.
+    func shareVectors(version: String, _ vectors: [SharedVector]) async throws -> Int
+
     /// The author removes their own post.
     func deletePost(postId: String) async throws
     /// Reports a thing. `reportId` is made once on the phone, so a retry is
@@ -227,26 +239,44 @@ struct PhotoStart {
 }
 
 /// A member's answer to "Which cat?", as `_record_pick` in
-/// src/admin/handler.py takes it from an app with no model: the cat chosen
-/// is the one cat shown, the ranking is empty, and the model is "none"
-/// (`NO_MODEL` in web/social/scan.js). "Not sure" sends no pick at all:
-/// with nothing ranked nothing was shown, and the server refuses a pick
-/// that shows nothing (as the web app sends none).
+/// src/admin/handler.py takes it. With the model's guess shown, the
+/// answer goes with the cats shown first and the whole ranking, under the
+/// model's version: that is how the model is scored, and "Not sure" and a
+/// new cat are answers too. With no guess (no model, or a pick kept before
+/// there was one), the cat chosen is the one cat shown, the ranking is
+/// empty, and the model is "none" (`NO_MODEL` in web/social/scan.js); then
+/// "Not sure" and a new cat send no pick at all, since the server refuses
+/// a pick that shows nothing (as the web app sends none).
 struct PickBody: Codable, Equatable {
     static let noModel = "none"
 
-    let catId: String
+    /// The cat chosen; nil for "Not sure" and a new cat.
+    let catId: String?
     let photoCount: Int
+    /// The guess the member was shown. Absent from a pick kept before the
+    /// app had a model.
+    var guess: Guess?
+    /// `unsure` or `new`; nil is a cat chosen.
+    var choice: String?
 
     var body: [String: Any] {
-        [
-            "modelVersion": PickBody.noModel,
-            "choice": "cat",
-            "catId": catId,
-            "shown": [catId],
-            "ranked": [Any](),
+        var body: [String: Any] = [
+            "choice": choice ?? "cat",
             "photoCount": max(1, photoCount),
         ]
+        if let catId {
+            body["catId"] = catId
+        }
+        if let guess, !guess.shownIds.isEmpty {
+            body["modelVersion"] = guess.version
+            body["shown"] = guess.shownIds
+            body["ranked"] = guess.ranked.map { ["catId": $0.catId, "score": ($0.score * 10000).rounded() / 10000] as [String: Any] }
+        } else {
+            body["modelVersion"] = PickBody.noModel
+            body["shown"] = catId.map { [$0] } ?? []
+            body["ranked"] = [Any]()
+        }
+        return body
     }
 }
 
@@ -717,6 +747,26 @@ final class LiveBackend: Backend {
 
     func pick(encounterId: String, _ pick: PickBody) async throws -> Int {
         try await exchange("POST", "/encounters/\(Auth.encode(encounterId))/pick", base: "/api", body: pick.body, as: "pick", quiet: true).status
+    }
+
+    func vectors(version: String, after: String?) async throws -> VectorPage {
+        var query = "/recognition/vectors?version=" + Auth.encode(version)
+        if let after {
+            query += "&after=" + Auth.encode(after)
+        }
+        return VectorPage.read(try await exchange("GET", query, base: "/api", as: "vectors").json)
+    }
+
+    func gallery() async throws -> [GalleryPhoto] {
+        GalleryPhoto.list(try await exchange("GET", "/recognition/gallery", base: "/api", as: "gallery").json)
+    }
+
+    func shareVectors(version: String, _ vectors: [SharedVector]) async throws -> Int {
+        let body: [String: Any] = [
+            "modelVersion": version,
+            "vectors": vectors.map { ["photoId": $0.photoId, "vector": Vectors.encode($0.vector)] },
+        ]
+        return Read.int(try await exchange("POST", "/recognition/vectors", base: "/api", body: body, as: "share vectors").json["written"])
     }
 
     func propose(_ proposal: ProposalBody) async throws -> Int {
@@ -2076,20 +2126,65 @@ final class StandInBackend: Backend {
         return 200
     }
 
+    /// Recorded as "pick c2 shown c2 ranked 0" (no model) or "pick new
+    /// shown c2,c1,c3 ranked 3 by standin-1": the made-up cats' ids, never
+    /// a photo's.
     func pick(encounterId: String, _ pick: PickBody) async throws -> Int {
         try await reach()
         let body = pick.body
         // What `_record_pick` refuses, refused here too.
+        let choice = body["choice"] as? String ?? ""
         let shown = body["shown"] as? [String] ?? []
-        let ranked = body["ranked"] as? [Any]
-        guard !shown.isEmpty, ranked != nil, (body["choice"] as? String) == "cat",
-              StandInBackend.campus.contains(where: { $0.id == pick.catId })
+        let ranked = body["ranked"] as? [[String: Any]]
+        let model = body["modelVersion"] as? String ?? ""
+        let known = { (catId: String?) in StandInBackend.campus.contains { $0.id == catId } }
+        guard ["cat", "none", "unsure", "new"].contains(choice),
+              (1...5).contains(shown.count), shown.allSatisfy({ known($0) }),
+              let ranked, ranked.count <= Guess.keep,
+              ranked.allSatisfy({ known($0["catId"] as? String) && (-1.0...1.0).contains($0["score"] as? Double ?? 9) }),
+              Guess.isVersion(model),
+              choice == "cat" ? known(pick.catId) : pick.catId == nil
         else {
             keep("pick refused")
             throw ApiError(status: 400, code: nil, message: "shown must list 1 to 5 cat ids")
         }
-        keep("pick \(pick.catId) shown \(shown.joined(separator: ",")) ranked \(ranked?.count ?? -1)")
+        let what = choice == "cat" ? pick.catId ?? "" : choice
+        let by = model == PickBody.noModel ? "" : " by \(model)"
+        keep("pick \(what) shown \(shown.joined(separator: ",")) ranked \(ranked.count)\(by)")
         return 200
+    }
+
+    /// The made-up campus's shared vectors, made against `StandInEngine`:
+    /// Shachor first, then Mitzi, met twice, then the cat with no name.
+    /// Read, not recorded: every Scan reads them.
+    func vectors(version: String, after: String?) async throws -> VectorPage {
+        try await reach()
+        guard version == StandInEngine.name else {
+            return VectorPage(templates: [], next: nil)
+        }
+        let made = [("c2", Float(0.62), "s1"), ("c1", Float(0.48), "s2"), ("c1", Float(0.3), "s3"), ("c3", Float(0.41), "s4")]
+        let templates = made.enumerated().map { index, entry in
+            Template(
+                photoId: "p\(index + 1)",
+                catId: entry.0,
+                sessionId: entry.2,
+                vector: StandInEngine.vector(score: entry.1, axis: index + 2)
+            )
+        }
+        return VectorPage(templates: templates, next: nil)
+    }
+
+    /// The made-up member is no admin: never asked.
+    func gallery() async throws -> [GalleryPhoto] {
+        try await reach()
+        keep("gallery")
+        return []
+    }
+
+    func shareVectors(version: String, _ vectors: [SharedVector]) async throws -> Int {
+        try await reach()
+        keep("share \(vectors.count)")
+        return vectors.count
     }
 
     func propose(_ proposal: ProposalBody) async throws -> Int {
