@@ -1610,17 +1610,25 @@ def _set_cases(user_id, body, email, **_):
     """`PUT /api/people/{id}/cases`: the two cases marks (09-cases.md, CA1
     and CA11). `{member, responder}`; a key left out leaves its mark as it
     is. A banned person, or one being deleted, can lose a mark but not gain
-    one. Neither mark is a role, and neither changes what else they may do."""
+    one. Neither mark is a role, and neither changes what else they may do.
+
+    `stopped: false` lifts the stop two false reports put on a person's
+    cases (CA8); only the member API's close sets it, so `true` is refused.
+    Lifting keeps the count: the next false report stops them again."""
     if not SOCIAL:
         raise ApiError(404, "the app is not open on this account")
     if not isinstance(body, dict):
-        raise ApiError(400, "send {member, responder}")
+        raise ApiError(400, "send {member, responder, stopped}")
     wanted = {}
     for key, attribute in (("member", cases.MEMBER), ("responder", cases.RESPONDER)):
         if key in body:
             if not isinstance(body[key], bool):
                 raise ApiError(400, f"{key} must be true or false")
             wanted[attribute] = body[key]
+    if "stopped" in body:
+        if body["stopped"] is not False:
+            raise ApiError(400, "stopped can only be lifted: send false")
+        wanted[cases.STOPPED] = False
     profile = _social_item(f"USER#{user_id}", "PROFILE")
     if profile is None:
         raise ApiError(404, "no such person")

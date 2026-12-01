@@ -179,3 +179,112 @@ def test_a_new_case_passes_through_and_changes_nothing(social, caplog, monkeypat
     assert summary(caplog) == {"records": 2, "kinds": {"unexpected": 2}, "failed": 0}
     assert social.scan()["Items"] == before
     assert "555" not in caplog.text and "01JD" not in caplog.text
+
+
+def _stream_records(social):
+    streams = boto3.client("dynamodbstreams", region_name="us-east-1")
+    shard = streams.describe_stream(StreamArn=social.latest_stream_arn)[
+        "StreamDescription"
+    ]["Shards"][0]["ShardId"]
+    iterator = streams.get_shard_iterator(
+        StreamArn=social.latest_stream_arn,
+        ShardId=shard,
+        ShardIteratorType="TRIM_HORIZON",
+    )["ShardIterator"]
+    return streams.get_records(ShardIterator=iterator)["Records"]
+
+
+def test_the_responders_changes_pass_through_and_change_nothing(social, caplog, monkeypatch):
+    """Cases (H1, 3): a case moved on and closed, a message on it, and the
+    reporter's profile counting a false report, stopped, then lifted. The
+    case and its message are not admitted by the stream's filter and are
+    skipped if they arrive; the profile's changes are a profile's, and the
+    profile's handlers find nothing in them to do. Nothing is written,
+    nothing fails, and no id reaches the log."""
+    from tests.events.test_filters import admitted
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(handler, "social_table", social)
+    reporter = "01JD0000000000000000000US1"
+    profile_key = {"PK": f"USER#{reporter}", "SK": "PROFILE"}
+    case_key = {"PK": "CASE#01JD0000000000000000000CS1", "SK": "META"}
+    social.put_item(
+        Item={
+            **profile_key,
+            "userId": reporter,
+            "username": "madeup",
+            "displayName": "Made Up",
+            "status": "active",
+            "casesMember": True,
+        }
+    )
+    social.put_item(
+        Item={
+            **case_key,
+            "caseId": "01JD0000000000000000000CS1",
+            "reporterId": reporter,
+            "status": "sent",
+            "history": [{"status": "sent", "at": "2026-12-01T10:00:00Z", "by": reporter}],
+            "GSI2PK": "CASES#sent",
+            "GSI2SK": "2026-12-01T10:00:00Z",
+        }
+    )
+    setup = len(_stream_records(social))
+
+    social.update_item(
+        Key=case_key,
+        UpdateExpression="SET #s = :s, GSI2PK = :i, history = list_append(history, :h)",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":s": "seen",
+            ":i": "CASES#seen",
+            ":h": [{"status": "seen", "at": "2026-12-01T10:05:00Z", "by": "r"}],
+        },
+    )
+    message = {
+        "PK": case_key["PK"],
+        "SK": "MSG#01JD0000000000000000000MS1",
+        "messageId": "01JD0000000000000000000MS1",
+        "caseId": "01JD0000000000000000000CS1",
+        "authorId": reporter,
+        "from": "reporter",
+        "text": "Under the bench.",
+        "at": "2026-12-01T10:06:00Z",
+        "GSI1PK": f"CASEMSGBY#{reporter}",
+        "GSI1SK": "2026-12-01T10:06:00Z",
+    }
+    assert not admitted(message["PK"], message["SK"])
+    assert handler.kind_of(message["PK"], message["SK"]) is None
+    social.put_item(Item=message)
+    social.update_item(
+        Key=case_key,
+        UpdateExpression="SET #s = :s, GSI2PK = :i, GSI2SK = :at, outcome = :o, closedAt = :at",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={
+            ":s": "closed",
+            ":i": "CASES#closed",
+            ":o": "false_report",
+            ":at": "2026-12-01T11:00:00Z",
+        },
+    )
+    social.update_item(
+        Key=profile_key,
+        UpdateExpression="SET casesFalseReports = :n, casesStopped = :t, casesStoppedAt = :at",
+        ExpressionAttributeValues={":n": 2, ":t": True, ":at": "2026-12-01T11:00:00Z"},
+    )
+    social.update_item(
+        Key=profile_key,
+        UpdateExpression="SET casesStopped = :f",
+        ExpressionAttributeValues={":f": False},
+    )
+    before = social.scan()["Items"]
+    records = _stream_records(social)[setup:]
+    assert len(records) == 5
+    assert handler.handler({"Records": records}, None) == {"batchItemFailures": []}
+    assert summary(caplog) == {
+        "records": 5,
+        "kinds": {"unexpected": 3, "profile:MODIFY": 2},
+        "failed": 0,
+    }
+    assert social.scan()["Items"] == before
+    assert "01JD" not in caplog.text and "Under the bench" not in caplog.text

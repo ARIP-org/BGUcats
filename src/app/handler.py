@@ -2472,17 +2472,45 @@ def _cat_posts(user, cat_id, **_):
 
 # --------------------------------------------------------------------------
 # Cases (H1 of 09-cases.md): a person in the small circle opens a case for
-# a cat that is hurt or sick, and sees where it is. Every route answers 404
-# to anyone `cases.may_open` says no to, as the member API does for the
-# whole app while `social` is off. Responders come in the next piece.
+# a cat that is hurt or sick, and sees where it is; a responder lists the
+# cases, moves them on, closes them with how they ended, and both talk on
+# the case in short messages. Every route answers 404 to anyone who may
+# neither open a case nor act on one (`cases.may_open`, `cases.may_act`),
+# as the member API does for the whole app while `social` is off.
 # --------------------------------------------------------------------------
 
 CASES_PER_DAY = cases.PER_DAY
+CASE_MESSAGES_PER_DAY = cases.MESSAGES_PER_DAY
+# Closed cases, a page at a time (open ones are few and come all at once).
+CASES_PAGE = 20
+# A status change read and written again when the reporter's count of
+# false reports moved under it (two cases of one person closed at once).
+CASE_STATUS_ATTEMPTS = 4
+# What the deletion job (src/events) writes in place of a deleted person.
+DELETED = "deleted"
 
 
 def _require_circle(user, role):
     if not cases.may_open(user, role, FLAGS):
         raise ApiError(404, "not found", code="not_found")
+
+
+def _require_responder(user, role):
+    if not cases.may_act(user, role, FLAGS):
+        raise ApiError(404, "not found", code="not_found")
+
+
+def _case_reader(user, role, case_id):
+    """The case, and whether the caller reads it as a responder. A
+    responder reads every case; a person in the circle reads their own.
+    Anyone else learns nothing, not even that it exists."""
+    responder = cases.may_act(user, role, FLAGS)
+    if not responder and not cases.may_open(user, role, FLAGS):
+        raise ApiError(404, "not found", code="not_found")
+    item = tables.get_one(social_table, f"CASE#{case_id}")
+    if item is None or (not responder and item.get("reporterId") != user["userId"]):
+        raise ApiError(404, "no such case", code="gone")
+    return item, responder
 
 
 def _cases_settings():
@@ -2496,8 +2524,12 @@ def _cases_info(user, role, **_):
     set: the form does not open without one."""
     _require_circle(user, role)
     call_info = cases.call_info(_cases_settings())
+    stopped = cases.stopped(user)
     return {
-        "ready": call_info is not None,
+        "ready": call_info is not None and not stopped,
+        # CA8: two of their cases closed as false reports, until an admin
+        # lifts it. The number is still shown: it is for an emergency.
+        "stopped": stopped,
         "number": call_info["number"] if call_info else None,
         "label": call_info["label"] if call_info else None,
     }
@@ -2542,11 +2574,76 @@ def _case_cat(cat_id):
     }
 
 
-def case_view(item, settings):
-    """A case as its reporter sees it. Its history says what and when,
-    never who (a responder is not named to the reporter)."""
-    gallery = set(item.get("galleryPhotoIds") or ())
+def _case_messages(case_id):
+    """A case's messages, oldest first."""
+    items = tables.query_all(
+        social_table,
+        KeyConditionExpression=Key("PK").eq(f"CASE#{case_id}")
+        & Key("SK").begins_with("MSG#"),
+    )
+    return sorted(items, key=lambda m: (m["at"], m["messageId"]))
+
+
+def _profiles_by_id(user_ids):
+    ids = sorted({u for u in user_ids if u and u != DELETED})
     return {
+        p["userId"]: p
+        for p in _batch_get(
+            social_table, [{"PK": f"USER#{u}", "SK": "PROFILE"} for u in ids]
+        )
+    }
+
+
+def _message_view(message, viewer_id, profiles):
+    """A message as either side reads it: which side wrote it, the name the
+    writer shows everyone, the words, when, and whether it is the reader's
+    own. Never an address or a phone number: nothing else is stored."""
+    author = profiles.get(message.get("authorId")) or {}
+    return {
+        "messageId": message["messageId"],
+        "from": message["from"],
+        "name": author.get("displayName") or author.get("username"),
+        "text": message["text"],
+        "at": message["at"],
+        "mine": bool(viewer_id) and message.get("authorId") == viewer_id,
+    }
+
+
+def _false_reports_before(item):
+    """How many of the reporter's other cases were closed as false reports."""
+    reporter = item.get("reporterId")
+    if not reporter:
+        return 0
+    theirs = tables.query_all(
+        social_table,
+        IndexName="GSI1",
+        KeyConditionExpression=Key("GSI1PK").eq(f"CASESBY#{reporter}"),
+    )
+    return sum(
+        1
+        for c in theirs
+        if c["caseId"] != item["caseId"] and c.get("outcome") == cases.FALSE_REPORT
+    )
+
+
+def case_view(item, settings, viewer_id=None, responder=False):
+    """A case as its reporter sees it, or as a responder does. To the
+    reporter its history says what and when, never who (a responder is not
+    named to the reporter). A responder also sees who reported it, who
+    made each change, and how many of the reporter's other cases were
+    closed as false reports. Both read its messages."""
+    gallery = set(item.get("galleryPhotoIds") or ())
+    messages = _case_messages(item["caseId"])
+    history = item.get("history") or []
+    profiles = _profiles_by_id(
+        [m.get("authorId") for m in messages]
+        + (
+            [item.get("reporterId")] + [h.get("by") for h in history]
+            if responder
+            else []
+        )
+    )
+    view = {
         "caseId": item["caseId"],
         "sessionId": item["sessionId"],
         "status": item["status"],
@@ -2564,12 +2661,38 @@ def case_view(item, settings):
             for photo_id in item["photoIds"]
         ],
         "createdAt": item["createdAt"],
-        "history": [
-            {"status": h["status"], "at": h["at"]} for h in item.get("history") or []
-        ],
+        "history": [{"status": h["status"], "at": h["at"]} for h in history],
         "outcome": item.get("outcome"),
         "call": cases.call_info(settings),
+        "messages": [_message_view(m, viewer_id, profiles) for m in messages],
     }
+    if responder:
+
+        def who(user_id):
+            profile = profiles.get(user_id)
+            if profile is None:
+                return None  # deleted, or gone
+            return {
+                "userId": user_id,
+                "displayName": profile.get("displayName") or profile.get("username"),
+            }
+
+        reporter = profiles.get(item.get("reporterId"))
+        view["reporter"] = (
+            {
+                "userId": reporter["userId"],
+                "displayName": reporter.get("displayName") or reporter.get("username"),
+                "avatar": _avatar_url(reporter.get("avatarKey")),
+            }
+            if reporter
+            else None
+        )
+        view["history"] = [
+            {"status": h["status"], "at": h["at"], "by": who(h.get("by"))}
+            for h in history
+        ]
+        view["falseReports"] = _false_reports_before(item)
+    return view
 
 
 def _create_case(user, role, body, **_):
@@ -2624,7 +2747,12 @@ def _create_case(user, role, body, **_):
     if existing is not None:
         if existing.get("reporterId") != me:
             raise ApiError(409, "that case id is taken")
-        return {"case": case_view(existing, settings)}  # the same request, again
+        # The same request, again.
+        return {"case": case_view(existing, settings, me)}
+    if cases.stopped(user):
+        raise ApiError(
+            403, "cases are stopped for this account until an admin looks", code="stopped"
+        )
     if cases.call_info(settings) is None:
         raise ApiError(
             409, "cases cannot be opened until a number to call is set", code="not_ready"
@@ -2663,9 +2791,9 @@ def _create_case(user, role, body, **_):
         item = tables.get_one(social_table, f"CASE#{case_id}")
         if item.get("reporterId") != me:
             raise ApiError(409, "that case id is taken") from None
-        return {"case": case_view(item, settings)}
+        return {"case": case_view(item, settings, me)}
     logger.info("case=%s opened by user=%s", case_id, me)
-    return {"case": case_view(item, settings)}
+    return {"case": case_view(item, settings, me)}
 
 
 def _my_cases(user, role, **_):
@@ -2678,18 +2806,277 @@ def _my_cases(user, role, **_):
         ScanIndexForward=False,
     )
     settings = _cases_settings()
-    return {"cases": [case_view(i, settings) for i in items]}
+    return {"cases": [case_view(i, settings, user["userId"]) for i in items]}
 
 
 def _get_case(user, role, case_id, **_):
-    """`GET /cases/{caseId}`: one case, its reporter's only (responders see
-    cases in the next piece). Anyone else learns nothing, not even that it
-    exists."""
-    _require_circle(user, role)
-    item = tables.get_one(social_table, f"CASE#{case_id}")
-    if item is None or item.get("reporterId") != user["userId"]:
-        raise ApiError(404, "no such case", code="gone")
-    return {"case": case_view(item, _cases_settings())}
+    """`GET /cases/{caseId}`: one case. Its reporter reads it as before; a
+    responder reads every case, with the responder's view."""
+    item, responder = _case_reader(user, role, case_id)
+    return {"case": case_view(item, _cases_settings(), user["userId"], responder)}
+
+
+def _list_cases(user, role, query, **_):
+    """`GET /cases?state=open|closed`: the responders' list. Open cases all
+    at once, `now` first, then `today`, then `wait`, the oldest first within
+    each; closed ones newest first, a page at a time with a cursor."""
+    _require_responder(user, role)
+    state = query.get("state") or "open"
+    settings, me = _cases_settings(), user["userId"]
+    if state == "open":
+        items = []
+        for status in cases.OPEN_STATUSES:
+            items += tables.query_all(
+                social_table,
+                IndexName="GSI2",
+                KeyConditionExpression=Key("GSI2PK").eq(f"CASES#{status}"),
+            )
+        items.sort(key=cases.open_order)
+        return {"cases": [case_view(i, settings, me, True) for i in items]}
+    if state != "closed":
+        raise ApiError(400, "state is open or closed")
+    request = {
+        "IndexName": "GSI2",
+        "KeyConditionExpression": Key("GSI2PK").eq(f"CASES#{cases.CLOSED}"),
+        "ScanIndexForward": False,
+        "Limit": CASES_PAGE,
+    }
+    if query.get("cursor"):
+        start = _decode_cursor(query["cursor"])
+        if not isinstance(start, dict) or start.get("GSI2PK") != f"CASES#{cases.CLOSED}":
+            raise ApiError(400, "not a cursor from this API", code="bad_cursor")
+        request["ExclusiveStartKey"] = start
+    page = social_table.query(**request)
+    answer = {"cases": [case_view(i, settings, me, True) for i in page["Items"]]}
+    if page.get("LastEvaluatedKey"):
+        answer["cursor"] = _encode_cursor(page["LastEvaluatedKey"])
+    return answer
+
+
+def _changed(item, me):
+    raise ApiError(
+        409,
+        "someone changed this case first",
+        code="changed",
+        details={"case": case_view(item, _cases_settings(), me, True)},
+    )
+
+
+def _set_case_status(user, role, case_id, body, **_):
+    """`PUT /cases/{caseId}/status`, `{status, outcome?}`: a responder
+    moves a case on. Forward only (`sent` → `seen` → `going` → `closed`,
+    any open status straight to `closed`); `closed` needs how it ended.
+    The write is conditional on the status read, so a change someone made
+    first answers 409 `changed` with the case as it is now; the same change
+    again is once. Nothing else ever moves a case: the app never says
+    someone is going unless a responder said so.
+
+    Closing a case as a false report counts it on the reporter's profile,
+    in the same transaction; at the second, their cases stop (CA8) until an
+    admin lifts it from the desk."""
+    _require_responder(user, role)
+    require_terms(user)
+    me = user["userId"]
+    if not isinstance(body, dict):
+        raise ApiError(400, "send {status, outcome}")
+    wanted, outcome = body.get("status"), body.get("outcome")
+    if wanted not in cases.STATUSES[1:]:
+        raise ApiError(400, f"status is one of {', '.join(cases.STATUSES[1:])}")
+    if wanted == cases.CLOSED:
+        if outcome not in cases.OUTCOMES:
+            raise ApiError(400, f"outcome is one of {', '.join(cases.OUTCOMES)}")
+    elif outcome is not None:
+        raise ApiError(400, "only a closed case has an outcome")
+
+    client = social_table.meta.client
+    for _attempt in range(CASE_STATUS_ATTEMPTS):
+        item = _case_item(case_id)
+        if item is None:
+            raise ApiError(404, "no such case", code="gone")
+        current = item["status"]
+        if current == wanted and item.get("outcome") == outcome:
+            # The same change again: once.
+            return {"case": case_view(item, _cases_settings(), me, True)}
+        if current == cases.CLOSED:
+            raise ApiError(
+                409,
+                "this case is closed",
+                code="closed",
+                details={"case": case_view(item, _cases_settings(), me, True)},
+            )
+        if not cases.moves_forward(current, wanted):
+            _changed(item, me)
+
+        now = api.now_iso()
+        sets = [
+            "#s = :wanted",
+            "history = list_append(history, :entry)",
+            "GSI2PK = :index",
+        ]
+        values = {
+            ":wanted": wanted,
+            ":current": current,
+            ":entry": [{"status": wanted, "at": now, "by": me}],
+            ":index": f"CASES#{wanted}",
+        }
+        if wanted == cases.CLOSED:
+            # Closed cases are listed newest closed first.
+            sets += ["outcome = :outcome", "closedAt = :now", "GSI2SK = :now"]
+            values[":outcome"], values[":now"] = outcome, now
+        writes = [
+            {
+                "Update": {
+                    "TableName": SOCIAL_TABLE_NAME,
+                    "Key": cases.case_key(case_id),
+                    "UpdateExpression": "SET " + ", ".join(sets),
+                    "ConditionExpression": "#s = :current",
+                    "ExpressionAttributeNames": {"#s": "status"},
+                    "ExpressionAttributeValues": values,
+                }
+            }
+        ]
+        stops = False
+        reporter = item.get("reporterId")
+        profile = (
+            tables.get_one(social_table, f"USER#{reporter}", "PROFILE")
+            if outcome == cases.FALSE_REPORT and reporter
+            else None
+        )
+        if profile is not None:
+            before = int(profile.get(cases.FALSE_REPORTS) or 0)
+            count = before + 1
+            stops = count >= cases.FALSE_REPORTS_STOP
+            update = "SET #n = :count"
+            names = {"#n": cases.FALSE_REPORTS}
+            counted = {":count": count}
+            if stops:
+                update += ", #stop = :true, casesStoppedAt = :at"
+                names["#stop"] = cases.STOPPED
+                counted[":true"], counted[":at"] = True, now
+            if before:
+                condition = "attribute_exists(PK) AND #n = :before"
+                counted[":before"] = before
+            else:
+                condition = "attribute_exists(PK) AND attribute_not_exists(#n)"
+            writes.append(
+                {
+                    "Update": {
+                        "TableName": SOCIAL_TABLE_NAME,
+                        "Key": {"PK": f"USER#{reporter}", "SK": "PROFILE"},
+                        "UpdateExpression": update,
+                        "ConditionExpression": condition,
+                        "ExpressionAttributeNames": names,
+                        "ExpressionAttributeValues": counted,
+                    }
+                }
+            )
+        try:
+            client.transact_write_items(TransactItems=writes)
+        except client.exceptions.TransactionCanceledException as exc:
+            reasons = [r.get("Code") for r in exc.response.get("CancellationReasons", [])]
+            if "ConditionalCheckFailed" not in reasons:
+                raise
+            now_item = _case_item(case_id)
+            if now_item is None:
+                raise ApiError(404, "no such case", code="gone") from None
+            if now_item["status"] != current:
+                if now_item["status"] == wanted and now_item.get("outcome") == outcome:
+                    return {"case": case_view(now_item, _cases_settings(), me, True)}
+                _changed(now_item, me)
+            continue  # the reporter's count moved: read both again
+        logger.info(
+            "case=%s %s -> %s by user=%s%s",
+            case_id,
+            current,
+            wanted,
+            me,
+            f" ({outcome})" if outcome else "",
+        )
+        if stops:
+            logger.info("cases of user=%s stopped: false reports", reporter)
+        return {"case": case_view(_case_item(case_id), _cases_settings(), me, True)}
+    raise ApiError(503, "could not change the case; try again", code="try_again")
+
+
+def _case_item(case_id):
+    return tables.get_one(social_table, f"CASE#{case_id}")
+
+
+def _post_case_message(user, role, case_id, body, **_):
+    """`POST /cases/{caseId}/messages`, `{messageId, text}` (CA5): the
+    reporter or a responder writes on an open case. The id is made on the
+    phone, so the same message again is once. 30 a day per person per case.
+    Nobody's address or number is in it: a message holds its writer's id,
+    which side they are on, the words and when."""
+    item, _responder = _case_reader(user, role, case_id)
+    require_terms(user)
+    me = user["userId"]
+    message_id = api.ulid_param(body, "messageId")
+    words = text.clean(body.get("text"), "text", cases.MESSAGE_MAX, multiline=True)
+    key = cases.message_key(case_id, message_id)
+
+    def already():
+        existing = tables.get_one(social_table, key["PK"], key["SK"])
+        if existing is None:
+            return None
+        if existing.get("authorId") != me:
+            raise ApiError(409, "that message id is taken")
+        return {"message": _message_view(existing, me, _profiles_by_id([me]))}
+
+    answer = already()
+    if answer:
+        return answer
+    if item["status"] == cases.CLOSED:
+        raise ApiError(409, "this case is closed", code="closed")
+    limits.take(
+        social_table, f"{me}#messages#{case_id}", CASE_MESSAGES_PER_DAY, 86400
+    )
+    now = api.now_iso()
+    message = {
+        **key,
+        "messageId": message_id,
+        "caseId": case_id,
+        "authorId": me,
+        # Which side wrote it, kept even if the writer's account goes.
+        "from": "reporter" if item.get("reporterId") == me else "responder",
+        "text": words,
+        "at": now,
+        # A person's own messages, for deleting an account.
+        "GSI1PK": f"CASEMSGBY#{me}",
+        "GSI1SK": now,
+    }
+    client = social_table.meta.client
+    try:
+        client.transact_write_items(
+            TransactItems=[
+                {
+                    "ConditionCheck": {
+                        "TableName": SOCIAL_TABLE_NAME,
+                        "Key": cases.case_key(case_id),
+                        "ConditionExpression": "#s <> :closed",
+                        "ExpressionAttributeNames": {"#s": "status"},
+                        "ExpressionAttributeValues": {":closed": cases.CLOSED},
+                    }
+                },
+                {
+                    "Put": {
+                        "TableName": SOCIAL_TABLE_NAME,
+                        "Item": message,
+                        "ConditionExpression": "attribute_not_exists(PK)",
+                    }
+                },
+            ]
+        )
+    except client.exceptions.TransactionCanceledException as exc:
+        reasons = [r.get("Code") for r in exc.response.get("CancellationReasons", [])]
+        if "ConditionalCheckFailed" not in reasons:
+            raise
+        answer = already()
+        if answer:
+            return answer
+        raise ApiError(409, "this case is closed", code="closed") from None
+    logger.info("case=%s message by user=%s", case_id, me)
+    return {"message": _message_view(message, me, _profiles_by_id([me]))}
 
 
 ID = r"[0-9A-Za-z]+"
@@ -2743,7 +3130,10 @@ ROUTES = (
     ("GET", r"^/api/v1/cases/info$", _cases_info, "user"),
     ("GET", r"^/api/v1/cases/mine$", _my_cases, "user"),
     ("POST", r"^/api/v1/cases$", _create_case, "user"),
+    ("GET", r"^/api/v1/cases$", _list_cases, "user"),
     ("GET", rf"^/api/v1/cases/(?P<case_id>{ID})$", _get_case, "user"),
+    ("PUT", rf"^/api/v1/cases/(?P<case_id>{ID})/status$", _set_case_status, "user"),
+    ("POST", rf"^/api/v1/cases/(?P<case_id>{ID})/messages$", _post_case_message, "user"),
 )
 
 

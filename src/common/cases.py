@@ -15,7 +15,8 @@ whose account is being deleted, is neither.
 
 Since H1's second piece, also what both APIs agree on about a case (its
 fixed lists, its key) and the number to call (CA4), which the desk sets
-and the member API shows.
+and the member API shows. Since the third, how a case moves, how it ends,
+and the stop for false reports (CA8), which the desk lifts.
 """
 
 import re
@@ -25,6 +26,14 @@ from common.api import ApiError
 
 MEMBER = "casesMember"
 RESPONDER = "casesResponder"
+# CA8: set on the reporter's profile, in the transaction that closes their
+# second case as a false report. They may still read their cases; they open
+# none until an admin lifts it from the desk. Not a mark the desk sets.
+STOPPED = "casesStopped"
+# How many of the person's cases were closed as false reports, ever: the
+# count the stop is decided on (FALSE_REPORTS_STOP and over stops them).
+FALSE_REPORTS = "casesFalseReports"
+FALSE_REPORTS_STOP = 2
 
 
 def enabled(flags):
@@ -54,11 +63,18 @@ def may_act(profile, role, flags):
     return _allowed(profile, role, flags, RESPONDER)
 
 
+def stopped(profile):
+    """Whether the person's cases are stopped for false reports (CA8)."""
+    return bool((profile or {}).get(STOPPED))
+
+
 def marks(profile):
-    """The two marks as stored, for the desk: absent is false."""
+    """The two marks as stored, and the stop, for the desk: absent is
+    false."""
     return {
         MEMBER: bool((profile or {}).get(MEMBER)),
         RESPONDER: bool((profile or {}).get(RESPONDER)),
+        STOPPED: stopped(profile),
     }
 
 
@@ -74,9 +90,18 @@ KINDS = ("hurt", "limping", "eyes", "thin", "still", "kitten", "other")
 URGENCIES = ("now", "today", "wait")
 # Whether the reporter can stay with the cat, come back, or neither.
 STAYS = ("stay", "back", "no")
-# Where a case is. Only `sent` is written in this piece; the responders'
-# piece moves it on.
+# Where a case is, in the only order it moves (H1, third piece): forward,
+# one step or several, and any open status straight to `closed`.
 STATUSES = ("sent", "seen", "going", "closed")
+OPEN_STATUSES = STATUSES[:-1]
+CLOSED = "closed"
+# How it ended (09-cases.md, "What a case holds"); only a closed case has one.
+OUTCOMES = ("vet", "treated", "not_found", "cared_for", "not_needed", "false_report")
+FALSE_REPORT = "false_report"
+# Messages on a case (CA5): as long as a case's own words, and 30 a day per
+# person per case.
+MESSAGE_MAX = 280
+MESSAGES_PER_DAY = 30
 TEXT_MAX = 280
 PHOTOS_MIN, PHOTOS_MAX = 1, 6
 # CA8: three cases a day per person (common.limits).
@@ -91,6 +116,26 @@ _NUMBER = re.compile(r"^[0-9 +\-()]+$")
 
 def case_key(case_id):
     return {"PK": f"CASE#{case_id}", "SK": "META"}
+
+
+def message_key(case_id, message_id):
+    return {"PK": f"CASE#{case_id}", "SK": f"MSG#{message_id}"}
+
+
+def moves_forward(current, wanted):
+    """May a case at `current` move to `wanted`? Only forward; nothing
+    moves a closed case."""
+    if current == CLOSED or wanted not in STATUSES or current not in STATUSES:
+        return False
+    return STATUSES.index(wanted) > STATUSES.index(current)
+
+
+def open_order(item):
+    """The responders' list of open cases: `now` first, then `today`, then
+    `wait`, the oldest first within each."""
+    urgency = item.get("urgency")
+    rank = URGENCIES.index(urgency) if urgency in URGENCIES else len(URGENCIES)
+    return (rank, item.get("createdAt") or "", item.get("caseId") or "")
 
 
 def settings_key():

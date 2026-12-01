@@ -60,7 +60,10 @@ def open_case(who=HELPER, **over):
 
 def test_a_member_opens_a_case_and_reads_it_back(circle):
     status, info = call("GET", "/api/v1/cases/info", email=HELPER)
-    assert (status, info) == (200, {"ready": True, "number": NUMBER, "label": LABEL})
+    assert (status, info) == (
+        200,
+        {"ready": True, "stopped": False, "number": NUMBER, "label": LABEL},
+    )
 
     status, answer = open_case()
     assert status == 200, answer
@@ -129,9 +132,12 @@ def test_without_the_mark_or_with_the_flag_off_every_route_is_404(circle, monkey
     assert mark(circle, THIRD, member=False)[0] == 200
     for path, (status, answer) in every_route(THIRD).items():
         assert (status, answer.get("code")) == (404, "not_found"), path
-    # A responder is not in the circle by that alone.
+    # A responder is not in the circle by that alone: they open nothing
+    # and have no list of their own, though they read every case (H1, 3).
     assert mark(circle, THIRD, responder=True)[0] == 200
-    assert all(s == 404 for s, _ in every_route(THIRD).values())
+    answers = every_route(THIRD)
+    assert answers.pop(f"/api/v1/cases/{CASE}")[0] == 200
+    assert all(s == 404 for s, _ in answers.values())
     # The flag off: nobody, the reporter and an admin included.
     flag(monkeypatch, False)
     for who in (HELPER, ADMIN):
@@ -143,6 +149,7 @@ def test_no_number_set_is_not_ready(circle):
     assert settings_put("")[0] == 200
     assert call("GET", "/api/v1/cases/info", email=HELPER)[1] == {
         "ready": False,
+        "stopped": False,
         "number": None,
         "label": None,
     }
@@ -210,9 +217,12 @@ def test_the_terms_come_first(circle):
 
 def test_another_member_cannot_read_the_case(circle):
     assert open_case()[0] == 200
+    status, answer = call("GET", f"/api/v1/cases/{CASE}", email=THIRD)
+    assert (status, answer["code"]) == (404, "gone")
+    # An admin is a responder with the flag on (H1, 3): they read it, but
+    # it is not on their own list.
+    assert call("GET", f"/api/v1/cases/{CASE}", email=ADMIN)[0] == 200
     for who in (THIRD, ADMIN):
-        status, answer = call("GET", f"/api/v1/cases/{CASE}", email=who)
-        assert (status, answer["code"]) == (404, "gone"), who
         assert call("GET", "/api/v1/cases/mine", email=who)[1]["cases"] == []
     # Nothing there is the same answer as someone else's.
     status, answer = call("GET", f"/api/v1/cases/{ULID()}", email=HELPER)

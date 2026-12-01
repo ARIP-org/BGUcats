@@ -44,7 +44,7 @@ def test_an_admin_sets_and_clears_each_mark(world, monkeypatch):  # noqa: F811
 
     assert mark(world, HELPER, member=True) == (
         200,
-        {"userId": helper, "casesMember": True, "casesResponder": False},
+        {"userId": helper, "casesMember": True, "casesResponder": False, "casesStopped": False},
     )
     # A key left out leaves its mark as it is.
     assert mark(world, HELPER, responder=True)[1]["casesMember"] is True
@@ -56,6 +56,7 @@ def test_an_admin_sets_and_clears_each_mark(world, monkeypatch):  # noqa: F811
         "userId": helper,
         "casesMember": False,
         "casesResponder": True,
+        "casesStopped": False,
     }
     assert my_cases(HELPER) == {"member": False, "responder": True}
     assert mark(world, HELPER, responder=False)[1]["casesResponder"] is False
@@ -65,6 +66,7 @@ def test_an_admin_sets_and_clears_each_mark(world, monkeypatch):  # noqa: F811
         "userId": helper,
         "casesMember": False,
         "casesResponder": False,
+        "casesStopped": False,
     }
     # Who set it is kept, by address, as for a ban.
     profile = world["social"].get_item(Key={"PK": f"USER#{helper}", "SK": "PROFILE"})["Item"]

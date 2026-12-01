@@ -236,4 +236,27 @@ Get and Update only, as before). The member API's role was never limited
 by key, so it already reached `SETTINGS#cases` and `CASE#*`. What remains
 before a case can be opened on staging is the owner's: merging #199, then
 setting the number from the desk (part of O21). Until then `GET
-/cases/info` says not ready. Next: the responders' side.
+/cases/info` says not ready.
+
+H1, third piece (2026-12-01, #200): **the responders' side, and the loop
+closing,** all in the member API. A responder (`casesResponder`, or an
+admin with the flag on) lists the open cases, `now` first, then `today`,
+then `wait`, the oldest first within each, and the closed ones newest
+first a page at a time (`GET /cases?state=`); reads any case with who
+reported it, who made each change and how many of the reporter's other
+cases were false reports; and moves it on (`PUT /cases/{id}/status`):
+forward only, conditional on the status read, so two responders racing
+get one 409 `changed`, and `closed` with how it ended. Nothing else ever
+moves a case. The reporter sees each change and the outcome, still
+never who. A second case of one person closed as `false_report` stops
+their cases in the same transaction (`casesStopped`, CA8): `POST /cases`
+is 403 `stopped`, `GET /cases/info` says so, and the desk's People
+screen shows it with "Lift". Lifting keeps the count, so the next false
+report stops them again. The reporter and the responders talk on an
+open case in messages of up to 280 characters (CA5; `CASE#{id}` /
+`MSG#{messageId}`, 30 a day per person per case), read with the case.
+Deleting an account treats them as their cases: they stay, with the
+writer `deleted`; a responder's changes of status name `deleted` too.
+Nothing new reaches the events Lambda. Next: the exact place (the
+owner's lane), the reminders and push (H4), and the iPhone app's
+screens (H2, H3).

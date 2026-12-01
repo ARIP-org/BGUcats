@@ -65,6 +65,41 @@ def test_an_admin_marks_a_responder_and_the_circle(app, open_app, shot, cases_on
     assert not row.get_by_role("switch", name="Responder").is_checked()
 
 
+def test_an_admin_lifts_the_stop_two_false_reports_put_on_a_person(app, open_app, shot, cases_on):
+    """Cases (H1, 3): two of a person's cases closed as false reports stop
+    their cases (CA8). The People screen shows it beside the switches, with
+    "Lift"; lifting it lets them open cases again."""
+    people = app.api("GET", "/api/people")[1]["people"]
+    collaborator = next(p for p in people if p["email"] == COLLABORATOR)["userId"]
+    assert app.api("PUT", f"/api/people/{collaborator}/cases", {"member": True})[0] == 200
+    # As the member API's close leaves it after the second false report.
+    app.social.update_item(
+        Key={"PK": f"USER#{collaborator}", "SK": "PROFILE"},
+        UpdateExpression="SET casesStopped = :t, casesFalseReports = :n",
+        ExpressionAttributeValues={":t": True, ":n": 2},
+    )
+    assert app.api("GET", "/api/v1/cases/info", email=COLLABORATOR)[1]["stopped"] is True
+
+    page, panel = people_panel(open_app)
+    row = panel.locator(".row.person", has_text="@collaborator")
+    stop = row.locator(".cases-stop")
+    stop.wait_for()
+    assert "cases stopped: false reports" in stop.inner_text()
+    # Only on the stopped person.
+    assert panel.locator(".cases-stop").count() == 1
+    row.scroll_into_view_if_needed()
+    shot(page, "people-cases-stopped")
+
+    row.get_by_role("button", name="Lift the stop on @collaborator's cases").click()
+    page.get_by_role("button", name="Lift", exact=True).click()
+    page.wait_for_selector(".toast:has-text('@collaborator can open cases again')")
+    page.locator(".app-people .cases-stop").wait_for(state="detached")
+    info = app.api("GET", "/api/v1/cases/info", email=COLLABORATOR)[1]
+    assert info["stopped"] is False
+    profile = app.social.get_item(Key={"PK": f"USER#{collaborator}", "SK": "PROFILE"})["Item"]
+    assert int(profile["casesFalseReports"]) == 2  # the count stays
+
+
 def test_with_the_flag_off_the_list_has_no_switches(app, open_app):
     _page, panel = people_panel(open_app)
     panel.locator(".row.person", has_text="@collaborator").wait_for()
@@ -98,7 +133,12 @@ def test_an_admin_sets_and_clears_the_number_to_call(app, open_app, shot, cases_
     assert "+1 (555) 010-0199 · The campus vet, made up" in panel.inner_text()
     assert app.api("GET", "/api/cases/settings")[1]["number"] == "+1 (555) 010-0199"
     me = app.api("GET", "/api/v1/cases/info", email=ADMIN)[1]
-    assert me == {"ready": True, "number": "+1 (555) 010-0199", "label": "The campus vet, made up"}
+    assert me == {
+        "ready": True,
+        "stopped": False,
+        "number": "+1 (555) 010-0199",
+        "label": "The campus vet, made up",
+    }
     panel.scroll_into_view_if_needed()
     shot(page, "people-cases-number")
 

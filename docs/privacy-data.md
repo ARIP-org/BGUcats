@@ -22,8 +22,8 @@ Functionality** only.
 | Location | **Precise Location** | Where a cat was met: the phone's position when a photo is taken, rounded to three decimal places (about 100 m) before it is stored. Apple calls three decimal places or more precise. A photo that arrives as a file (the phone's own camera, or the library) is stored as it is, with whatever position it carries. | `PHOTO`, `SESSION`, The media bucket, `raw/` and `derived/` |
 | Contacts | **Contacts** | Who a person's friends are in the app, and whom they blocked. Apple's kind includes a social graph. The phone's address book is not read. | `BLOCK`, `BLOCKEDBY`, `FREQ`, `FRIEND` |
 | User Content | **Photos or Videos** | The photos of cats a person takes, which are also the dataset the recognition model is measured on, and their profile photo. | `CASE`, `PHOTO`, `POST`, `PROFILE`, The media bucket, `raw/` and `derived/`, The media bucket, `avatars/` |
-| User Content | **Other User Content** | What a person writes or chooses: posts, name ideas and votes, likes, feedings, new-cat proposals, reports, cases for a cat that is hurt or sick, and which cat they said they met. | `BY`, `CASE`, `ENC`, `FED`, `FEDCAT`, `LIKE`, `NAME`, `PICK`, `POST`, `PROPOSAL`, `REPORT`, `VOTE` |
-| Identifiers | **User ID** | The account's id, the username, and the sign-in service's id for the Google account. | `AUTHOR`, `CASESBY`, `IDENTITY`, `INVITE`, `PROFILE`, `PROPOSER`, `SUBMITTER`, `USER`, `USERNAME`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
+| User Content | **Other User Content** | What a person writes or chooses: posts, name ideas and votes, likes, feedings, new-cat proposals, reports, cases for a cat that is hurt or sick with the messages on them, and which cat they said they met. | `BY`, `CASE`, `ENC`, `FED`, `FEDCAT`, `LIKE`, `MSG`, `NAME`, `PICK`, `POST`, `PROPOSAL`, `REPORT`, `VOTE` |
+| Identifiers | **User ID** | The account's id, the username, and the sign-in service's id for the Google account. | `AUTHOR`, `CASEMSGBY`, `CASESBY`, `IDENTITY`, `INVITE`, `PROFILE`, `PROPOSER`, `SUBMITTER`, `USER`, `USERNAME`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
 | Identifiers | **Device ID** | The phone's address for Apple's notifications and the id the app gives the phone. Only once notifications are turned on (N2). | `DEVICE` |
 | Usage Data | **Other Usage Data** | What the app counts from a person's activity: cats met, points, badges, and short-lived counters that limit how often an action can be repeated. | `BADGE`, `MET`, `METM`, `PUSHED`, `RATE`, `STATS` |
 | Diagnostics | **Other Diagnostic Data** | The servers' logs, which name account ids, and for an admin's actions email addresses. | The servers' logs (CloudWatch) |
@@ -62,7 +62,7 @@ Functionality** only.
 
 - **Tracking: no.** Nothing is shared with a data broker or joined with anyone else's data for advertising. There is no advertising SDK and no analytics SDK in the app.
 - **Who else holds it.** Amazon Web Services stores and runs everything, as a processor. Google is asked who a person is at sign-in and is sent nothing else. When moderation is built (C1) Google will also be sent what is about to become public; this file changes with it.
-- **Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made and cases they opened stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to "Who did you meet?" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.
+- **Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made, cases they opened and their messages on cases stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to "Who did you meet?" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.
 - **Not from the iPhone app.** The Telegram bot's contributors are in the same tables (`SUBMITTER#`, `TGMSG#`) under a salted hash, and the landing page counts visits with no visitor in them. Neither is the app's collection.
 
 ## Outside the two tables
@@ -92,6 +92,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `BY` | who reported it | Other User Content |
 | `BY#` | who reported it | Other User Content |
 | `CASE#` | a case: who reported it, what is wrong with the cat (an animal's health), their words, and which of their photos | Other User Content, Photos or Videos |
+| `CASEMSGBY#` | an index: a person's own messages on cases | User ID |
 | `CASES#` | an index: cases by state | Nothing |
 | `CASESBY#` | an index: a person's own cases | User ID |
 | `CAT#` | a cat | Nothing |
@@ -122,6 +123,8 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `METM#` | what a person adds to a cat's popularity in a month | Other Usage Data |
 | `MGREPLY#` | an album's one reply (the bot) | Nothing |
 | `MOD#` | a moderation run (not written yet) | Nothing |
+| `MSG` | a message on a case, between its reporter and a responder: who wrote it, from which side, and their words | Other User Content |
+| `MSG#` | a message on a case, between its reporter and a responder: who wrote it, from which side, and their words | Other User Content |
 | `NAME` | a name idea, and who suggested it | Other User Content |
 | `NAME#` | a name idea, and who suggested it | Other User Content |
 | `PHOTO#` | a photo's record: its place, taken from the phone or the file | Photos or Videos, Precise Location |
@@ -129,7 +132,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `POST#` | a post: its author, text and photos | Other User Content, Photos or Videos |
 | `PREDICTION` | the model's guess for a session | Nothing |
 | `PREDICTION#` | the model's guess for a session | Nothing |
-| `PROFILE` | the account: email, username, display name, profile photo, settings, and the two cases marks an admin sets (may open a case, responder; H1), never sent to another member | Email Address, Name, User ID, Photos or Videos |
+| `PROFILE` | the account: email, username, display name, profile photo, settings, the two cases marks an admin sets (may open a case, responder; H1), and how many of their cases were closed as false reports with whether that stopped their cases (CA8), never sent to another member | Email Address, Name, User ID, Photos or Videos |
 | `PROPOSAL#` | a new-cat proposal, and who made it | Other User Content |
 | `PROPOSALS#` | an index: proposals by state | Nothing |
 | `PROPOSER#` | an index: a person's own proposals | User ID |
