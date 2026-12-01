@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Cases, the reporter's side (docs/app-plan/09-cases.md, H2): a case for a
 /// cat that is hurt or sick, opened from an encounter at the end of Scan a
-/// cat; the list of the member's cases in Profile; and a case's page. All of it only while `GET
+/// cat, or on its own ("A cat needs help" on Scan a cat's first page,
+/// #221); the list of the member's cases in Profile; and a case's page. All of it only while `GET
 /// /me` says `cases.member`. The web app has no such screens: the words are
 /// the planner's draft (#201), all in `CasesWords`, so the owner changes
 /// them in one edit and the coming design restyles the screens without
@@ -106,6 +107,15 @@ struct CaseForm: View {
     /// The server asked for the terms although the account said they were
     /// accepted: the next "Send" reads the account again and asks.
     @State private var termsChanged = false
+    /// Whether the phone knows where it is, as the form says before
+    /// "Send". Never shown: the place itself is read again at "Send".
+    @State private var located: Located = .looking
+
+    enum Located: Equatable {
+        case looking
+        case found
+        case missing
+    }
 
     init(world: World, session: Session, draft: CaseDraft, outbox: Outbox, sent: @escaping () -> Void) {
         self.world = world
@@ -164,6 +174,9 @@ struct CaseForm: View {
             world.trail.mark("case: form opened")
             await load()
         }
+        .task {
+            await locate()
+        }
         .onChange(of: outbox.cases[draft.caseId]) { _, now in
             heard(now)
         }
@@ -180,6 +193,28 @@ struct CaseForm: View {
                 .accessibilityIdentifier("case.not-emergency")
             if let number = info.number {
                 CallButton(number: number, label: info.label, openURL: openURL)
+            }
+        }
+        // Whether the phone's exact place goes with the case, before "Send".
+        Section {
+            switch located {
+            case .looking:
+                Label(CasesWords.placeLooking, systemImage: "location")
+                    .foregroundStyle(.secondary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.placeLooking)
+                    .accessibilityIdentifier("case.place-line")
+            case .found:
+                Label(CasesWords.placeSent, systemImage: "location.fill")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.placeSent)
+                    .accessibilityIdentifier("case.place-line")
+            case .missing:
+                Label(CasesWords.noPlace, systemImage: "location.slash")
+                    .foregroundStyle(.orange)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.noPlace)
+                    .accessibilityIdentifier("case.place-line")
             }
         }
         Section {
@@ -331,6 +366,24 @@ struct CaseForm: View {
         }
     }
 
+    /// Listens for the phone's place while the form is open: found, or
+    /// none after ten seconds of looking (refused, or no fix in time). A
+    /// fix that comes later still says so. Asking again is harmless: Scan
+    /// a cat, under the form, asks too, and stops when it is left.
+    private func locate() async {
+        world.places.start()
+        var waited = 0.0
+        while !Task.isCancelled {
+            if world.places.exact != nil {
+                located = .found
+            } else if located == .found || waited >= 10 {
+                located = .missing
+            }
+            try? await Task.sleep(for: .seconds(1))
+            waited += 1
+        }
+    }
+
     private func load() async {
         phase = .loading
         do {
@@ -358,6 +411,9 @@ struct CaseForm: View {
         }
         termsChanged = false
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Where the phone is at this moment, exact; none, and the case
+        // goes without one. The trail says which, never where.
+        let place = world.places.exact
         sending = true
         outbox.openCase(CaseBody(
             caseId: draft.caseId,
@@ -367,8 +423,10 @@ struct CaseForm: View {
             text: words.isEmpty ? nil : words,
             urgency: urgency,
             canStay: stay,
-            catId: draft.catId
+            catId: draft.catId,
+            place: place
         ))
+        world.trail.mark(place == nil ? "case: no place" : "case: place sent")
         world.trail.mark("case: queued")
     }
 
@@ -420,6 +478,31 @@ private struct CallButton: View {
         .accessibilityLabel([CasesWords.call(number), label ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("case.call")
+    }
+}
+
+/// "No one has looked at this case yet.", in plain sight at the top of
+/// the reporter's case page and of My cases, once a case has waited two
+/// hours with no responder moving it (`waiting.overdue`, CA4): with the
+/// number to call and who answers it. It never says help is coming.
+struct OverdueSection: View {
+    let call: CatCase.Call?
+    let openURL: OpenURLAction
+
+    var body: some View {
+        Section {
+            Label(CasesWords.overdue, systemImage: "exclamationmark.triangle.fill")
+                .font(.headline)
+                .foregroundStyle(.orange)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(CasesWords.overdue)
+                .accessibilityIdentifier("case.overdue")
+            if let call {
+                Text(CasesWords.overdueCall)
+                    .accessibilityIdentifier("case.overdue-call")
+                CallButton(number: call.number, label: call.label, openURL: openURL)
+            }
+        }
     }
 }
 
@@ -508,6 +591,11 @@ struct CaseView: View {
     }
 
     @ViewBuilder private func page(_ shown: CatCase) -> some View {
+        // Nobody has looked for two hours: above everything else, plainly,
+        // with the number to call (CA4). Never that help is coming.
+        if !asResponder && shown.overdue {
+            OverdueSection(call: shown.call, openURL: openURL)
+        }
         if let notice {
             Section {
                 Label(notice, systemImage: "arrow.triangle.2.circlepath")
@@ -517,7 +605,7 @@ struct CaseView: View {
                     .accessibilityIdentifier("case.notice")
             }
         }
-        if shown.status == "sent" && !asResponder {
+        if shown.status == "sent" && !asResponder && !shown.overdue {
             Section {
                 Text(justSent ? CasesWords.sentNow : CasesWords.notLooked)
                     .font(.headline)
@@ -529,6 +617,8 @@ struct CaseView: View {
         }
         if asResponder {
             reporter(shown)
+            // Where the cat is: the responder's page alone (CA3).
+            CasePlaceSection(world: world, place: shown.place, closed: shown.status == "closed")
         }
         Section(CasesWords.whereItIs) {
             ForEach(CatCase.steps, id: \.self) { step in
@@ -956,6 +1046,7 @@ private struct CloseCaseSheet: View {
 struct MyCasesView: View {
     let world: World
     let session: Session
+    @Environment(\.openURL) private var openURL
     @State private var cases: [CatCase] = []
     @State private var phase: Phase = .loading
 
@@ -991,6 +1082,9 @@ struct MyCasesView: View {
                             .accessibilityIdentifier("my-cases.none")
                     }
                 } else {
+                    if let late = cases.first(where: \.overdue) {
+                        OverdueSection(call: late.call, openURL: openURL)
+                    }
                     Section {
                         ForEach(cases) { shown in
                             NavigationLink {
@@ -1030,6 +1124,11 @@ struct MyCasesView: View {
                 Label(status, systemImage: CasesWords.symbol(shown.status))
                     .font(.subheadline)
                     .foregroundStyle(shown.status == "closed" ? Color.secondary : Color.primary)
+            }
+            if shown.overdue {
+                Label(CasesWords.overdue, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.orange)
             }
         }
         .padding(.vertical, 2)
@@ -1086,6 +1185,28 @@ enum CasesWords {
     static let reported = "What you reported"
     static let caseFailed = "This case could not be loaded."
 
+    // Where the cat is (#221, CA3): the form says it is sent before
+    // "Send"; the responder's page shows it.
+    static let placeLooking = "Finding where you are…"
+    static let placeSent = "Your exact location is sent with this case, for the people who come to help. It is rounded when the case is closed."
+    static let noPlace = "No location: describe where the cat is in the note."
+    static let placeTitle = "Where the cat is"
+    static let noPlaceSent = "No location was sent."
+    static let placeApproximate = "Approximate: rounded to about 100 m when the case was closed."
+    static let openInMaps = "Open in Maps"
+    static let mapsName = "The cat of this case"
+
+    // Nobody has looked yet (#221, CA4).
+    static let overdue = "No one has looked at this case yet."
+    static let overdueCall = "If the cat needs help now, call:"
+    static let waitingLong = "Waiting over two hours"
+
+    // A case on its own (#221): "A cat needs help" beside "Scan a cat".
+    static let start = "A cat needs help"
+    static let startHint = "Photos of the cat that needs help. Then the case form."
+    static let next = "Next"
+    static let toForm = "The case form"
+
     static let none = "You have not opened a case."
     static let listFailed = "Your cases could not be loaded."
     static let aCase = "A case"
@@ -1123,6 +1244,11 @@ enum CasesWords {
 
     static func photo(_ number: Int) -> String {
         "Photo \(number)"
+    }
+
+    /// "Within about 9 m".
+    static func accuracy(_ metres: Double) -> String {
+        "Within about \(Int(metres.rounded())) m"
     }
 
     static func photoCount(_ count: Int) -> String {
