@@ -52,6 +52,11 @@ struct ProfileView: View {
     @State private var showsPosts = false
     @State private var showsFriends = false
     @State private var showsCatsMet = false
+    /// The volunteers' switch as shown: it moves at once, and goes back if
+    /// the server refuses.
+    @State private var alerts: Bool
+    @State private var alertsSending = false
+    @State private var alertsSaid: String?
 
     init(world: World, session: Session, me: Me) {
         self.world = world
@@ -60,6 +65,7 @@ struct ProfileView: View {
         _model = StateObject(wrappedValue: ProfileModel(world: world, session: session))
         _name = State(initialValue: me.displayName)
         _username = State(initialValue: me.username ?? "")
+        _alerts = State(initialValue: (session.me ?? me).caseAlerts)
     }
 
     /// The account as the server last answered.
@@ -100,10 +106,10 @@ struct ProfileView: View {
                 }
             }
 
-            // What the member sent: the new cats proposed, and the cases
-            // for the small circle (`GET /me`'s `cases.member`) and the
-            // responders (`cases.responder`, H3); for everyone else, the
-            // proposals alone.
+            // What the member sent: the new cats proposed, and their cases,
+            // open and closed, while the account has cases (`GET /me`'s
+            // `cases.open`, H7). Every open case is on Feed's Help needed:
+            // no list of them here.
             Section {
                 NavigationLink {
                     MyProposalsView(world: world, session: session)
@@ -111,7 +117,7 @@ struct ProfileView: View {
                     SettingsRow(title: MyProposalsWords.title, symbol: "pawprint.fill", color: .orange)
                 }
                 .accessibilityIdentifier("row.my-proposals")
-                if me.casesMember {
+                if me.casesOpen {
                     NavigationLink {
                         MyCasesView(world: world, session: session)
                     } label: {
@@ -119,13 +125,27 @@ struct ProfileView: View {
                     }
                     .accessibilityIdentifier("row.my-cases")
                 }
-                if me.casesResponder {
-                    NavigationLink {
-                        ResponderCasesView(world: world, session: session)
-                    } label: {
-                        SettingsRow(title: CasesWords.toLookAt, symbol: "stethoscope", color: .pink)
+            }
+
+            // The volunteers' switch (CA13), while the account has cases:
+            // the member's own, off until they turn it on.
+            if me.casesOpen {
+                Section {
+                    Toggle(isOn: alertsBinding) {
+                        SettingsRow(title: CasesWords.alertsTitle, symbol: "bell.badge.fill", color: .red)
                     }
-                    .accessibilityIdentifier("row.responder-cases")
+                    .disabled(alertsSending)
+                    .accessibilityIdentifier("profile.case-alerts")
+                    if let alertsSaid {
+                        Label(alertsSaid, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.red)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(alertsSaid)
+                            .accessibilityIdentifier("profile.case-alerts.said")
+                    }
+                } footer: {
+                    Text(CasesWords.alertsNote)
+                        .accessibilityIdentifier("profile.case-alerts.note")
                 }
             }
 
@@ -246,6 +266,9 @@ struct ProfileView: View {
         // The account as the server answered: the fields follow, but never
         // under a finger that is typing in one.
         .onChange(of: me) { _, now in
+            if !alertsSending {
+                alerts = now.caseAlerts
+            }
             if focus != .name {
                 name = now.displayName
             }
@@ -589,6 +612,34 @@ struct ProfileView: View {
     /// does, and sent if it changed. Nothing typed, or the same again,
     /// puts back what the account says. A name refused does too; a
     /// username refused stays as typed, under its reason.
+    private var alertsBinding: Binding<Bool> {
+        Binding(get: { alerts }, set: { on in
+            Task { await setAlerts(on) }
+        })
+    }
+
+    /// `PATCH /me` `{caseAlerts}`. A failure puts the switch back and says
+    /// so.
+    private func setAlerts(_ on: Bool) async {
+        guard !alertsSending else { return }
+        alerts = on
+        alertsSaid = nil
+        alertsSending = true
+        defer { alertsSending = false }
+        do {
+            let now = try await world.backend.setCaseAlerts(on)
+            alerts = now.caseAlerts
+            session.update(now)
+            world.trail.mark(now.caseAlerts ? "profile: case alerts on" : "profile: case alerts off")
+        } catch {
+            if FeedModel.signInEnded(error) { return }
+            alerts = !on
+            alertsSaid = CasesWords.alertsFailed
+            let status = (error as? ApiError)?.status ?? 0
+            world.trail.mark("profile: case alerts not changed (\(status))")
+        }
+    }
+
     private func commit(_ field: ProfileModel.Field) {
         guard sending == nil else {
             // The same field again ("done", then leaving it) sends nothing
