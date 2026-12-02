@@ -4542,6 +4542,12 @@ def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post()
     # The draft is Scan's: a new post keeps nothing between launches.
     resume = scan.split("private func resume() {")[1].split("// Photos left at")[0]
     assert "if composing {" in resume
+    # A scan left half done comes first, and a new post never joins it
+    # (the reviewer, #248): its own photos would not be sent.
+    kept = scan.split("private func resume() {")[1].split("\n    }\n")[0]
+    assert kept.index("if flow.ended {") < kept.index("composing = false") < kept.index("if flow.isAlone {")
+    commit = scan.split("private func commit(")[1].split("\n    }\n")[0]
+    assert commit.index("if composing && outbox.flow != nil {") < commit.index("try await world.outbox.send(")
     compose = screens.split("struct ComposeScreen: View {")[1]
     assert '.disabled(working || shots.isEmpty || !hasCat)' in compose
     for id in ("compose.library", "compose.camera", "compose.cat", "compose.post", "compose.cancel"):
