@@ -1808,8 +1808,9 @@ final class ScreensUITests: XCTestCase {
 
     // Cases (#201): a pair of its own, cut by launch: a case sent from an
     // encounter and found in My cases; the form with no number set and My
-    // cases with none; the member outside the circle, who sees nothing;
-    // and a case on its own, with an overdue one (#221).
+    // cases with none; the account with no cases, where nothing of them
+    // shows; a case on its own, with an overdue one (#221); and Feed's
+    // Help needed, every open case for every member (#230, H7).
     func testCasesInLight() {
         cases(look: "light")
     }
@@ -1881,12 +1882,11 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "Send cannot be tapped with every answer given. \(onScreen(app))")
         send.tap()
 
-        // Its page: sent, and never that help is coming.
+        // Its page, the Emergency case page: open, sent, the member's own
+        // (no "I can help"), and never that help is coming.
         expect(app, "case.not-looked", "Sent. A person has not looked yet.")
-        XCTAssertEqual(find(app, "case.step.sent").value as? String, "reached", "The page does not mark Sent.")
-        for step in ["seen", "going", "closed"] {
-            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, "not reached", "The page marks \(step) on a case just sent.")
-        }
+        XCTAssertTrue(find(app, "case.state").label.hasPrefix("Open"), "The page does not say the case is open: \(find(app, "case.state").label)")
+        XCTAssertFalse(find(app, "case.going").exists || find(app, "case.ok").exists, "The reporter is offered \"I can help\" on their own case. \(onScreen(app))")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "help is coming")).firstMatch.exists, "The page promises help. \(onScreen(app))")
         keep(app, "case-sent-\(look)")
         app.buttons["case.close"].firstMatch.tap()
@@ -1924,33 +1924,34 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(unknown.label, "A case", "A case with a status this app does not know says more than it knows: \(unknown.label)")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "paused")).firstMatch.exists, "A status's raw word is on screen. \(onScreen(app))")
 
-        // The closed one: every step marked, how it ended, its cat.
+        // The closed one, still the member's to read: how it ended, its
+        // updates, its cat.
         reveal(closed, in: app)
         closed.tap()
-        expect(app, "case.outcome", "Taken to a vet")
-        for step in ["sent", "seen", "going", "closed"] {
-            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, "reached", "The closed case does not mark \(step).")
-        }
+        expect(app, "case.state", "Taken to a vet")
+        let ended = find(app, "case.update.closed")
+        reveal(ended, in: app)
+        XCTAssertTrue(ended.label.hasPrefix("Closed: Taken to a vet"), "The updates do not say how it ended: \(ended.label)")
         XCTAssertFalse(find(app, "case.not-looked").exists, "A closed case says nobody has looked. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.message.field").exists, "A closed case has a field for a message. \(onScreen(app))")
         keep(app, "case-closed-\(look)")
         let cat = find(app, "case.cat")
         reveal(cat, in: app)
-        cat.tap()
+        XCTAssertEqual(cat.label, "Possibly Mitzi")
         let catName = find(app, "cat.name")
+        tapUntil(cat, in: app, shows: catName)
         XCTAssertTrue(catName.waitForExistence(timeout: patience), "The case's cat did not open its page. \(onScreen(app))")
         XCTAssertEqual(catName.label, "Mitzi")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        // Back lands where the page was left, at its cat: How it ended is
-        // scrolled off above it since the messages came below (#209), and
-        // a list draws no row it has scrolled past.
-        XCTAssertTrue(find(app, "case.cat").waitForExistence(timeout: patience), "Back did not come to the case. \(onScreen(app))")
+        XCTAssertTrue(app.navigationBars["Emergency case"].waitForExistence(timeout: patience), "Back did not come to the case. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "Back did not come to My cases. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        // In the circle, not a responder: no "Cases to look at" (#209).
+        // H7: My cases stays one row; the responders' row is gone, since
+        // Help needed is that list now.
         XCTAssertTrue(find(app, "row.my-cases").exists, "Profile is not where My cases is. \(onScreen(app))")
-        XCTAssertFalse(find(app, "row.responder-cases").exists, "A member who is not a responder has Cases to look at. \(onScreen(app))")
+        XCTAssertFalse(find(app, "row.responder-cases").exists, "Profile still has Cases to look at. \(onScreen(app))")
 
         let shown = appInfo(app)
         let asks = served(shown)
@@ -1990,12 +1991,16 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// "-casesOff": the member is not in the small circle. The end of Scan
-    /// a cat has no line, and Profile no My cases: the app is what it was.
+    /// "-casesOff": the account has no cases (`cases.open` false). Feed has
+    /// no Help needed and no dot, the end of Scan a cat no line, and Profile
+    /// no My cases and no switch: the app is what it was.
     private func casesOff(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-casesOff"]
         app.launch()
+        XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
+        XCTAssertFalse(find(app, "feed.tab.help").exists, "Help needed is there with the account's cases off. \(onScreen(app))")
+        XCTAssertFalse(find(app, "feed.help.dot").exists, "The red dot is there with the account's cases off. \(onScreen(app))")
         openScan(app)
         XCTAssertTrue(find(app, "scan.take").waitForExistence(timeout: patience), "Scan a cat did not open. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.case-start").exists, "A member outside the circle is offered \"A cat needs help\". \(onScreen(app))")
@@ -2006,13 +2011,13 @@ final class ScreensUITests: XCTestCase {
         // My cases would be just under My proposals: scrolled to, it is drawn.
         reveal(find(app, "row.my-proposals"), in: app)
         XCTAssertFalse(find(app, "row.my-cases").exists, "A member outside the circle has My cases. \(onScreen(app))")
-        XCTAssertFalse(find(app, "row.responder-cases").exists, "A member who is not a responder has Cases to look at. \(onScreen(app))")
+        XCTAssertFalse(find(app, "profile.case-alerts").exists, "Profile has the volunteers' switch with the account's cases off. \(onScreen(app))")
         let trail = appInfo(app)
-        XCTAssertFalse(trail.contains("case info") || trail.contains("my cases"), "A member outside the circle reached a cases route.")
+        XCTAssertFalse(trail.contains("case info") || trail.contains("my cases") || trail.contains("open cases"), "A member outside the circle reached a cases route.")
         app.terminate()
     }
 
-    /// "-responder" off: Scan a cat's first page has "A cat needs help";
+    /// A plain member: Scan a cat's first page has "A cat needs help";
     /// its photo goes straight to the case form, never to "Which cat?";
     /// the case is sent with the phone's place and found in My cases; and
     /// CA4, sent three hours ago with nobody moving it, says so plainly
@@ -2077,9 +2082,10 @@ final class ScreensUITests: XCTestCase {
         let number = find(app, "case.call")
         XCTAssertTrue(number.waitForExistence(timeout: patience), "The overdue page has no number to call. \(onScreen(app))")
         XCTAssertTrue(number.label.contains("Call 050-000-0000") && number.label.contains("The made-up campus cat line"), "The overdue page does not say the number and who answers: \(number.label)")
-        XCTAssertTrue(find(app, "case.overdue").frame.minY < find(app, "case.step.sent").frame.minY, "Nobody having looked is not above everything. \(onScreen(app))")
         XCTAssertFalse(find(app, "case.not-looked").exists, "The overdue page also says the quiet line. \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.place.map").exists || find(app, "case.place.none").exists, "The reporter's page shows a place. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.going").exists || find(app, "case.ok").exists, "The reporter is offered \"I can help\" on their own case. \(onScreen(app))")
+        // The server sends a member no place yet: no map.
+        XCTAssertFalse(find(app, "case.place.map").exists, "A case sent with no place shows a map. \(onScreen(app))")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", "help is coming")).firstMatch.exists, "The page promises help. \(onScreen(app))")
         keep(app, "case-overdue-\(look)")
 
@@ -2098,55 +2104,13 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// "-responder": CB3's page, open, with its exact place on a map, the
-    /// accuracy, and "Open in Maps" (not tapped: it leaves the app); CB1,
-    /// closed, with its rounded place said to be approximate. Words only,
-    /// never the map's tiles.
-    private func casePlaces(look: String) {
-        let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
-        app.launch()
-        openResponderCases(app)
-        let cb3 = find(app, "case.01JC0000000000000000000CB3")
-        XCTAssertTrue(cb3.waitForExistence(timeout: patience), "Cases to look at does not list CB3. \(onScreen(app))")
-        cb3.tap()
-        let map = find(app, "case.place.map")
-        XCTAssertTrue(map.waitForExistence(timeout: patience), "A case with a place shows no map. \(onScreen(app))")
-        XCTAssertEqual(map.label, "Where the cat is")
-        expect(app, "case.place.accuracy", "Within about 9 m")
-        let open = find(app, "case.place.open")
-        reveal(open, in: app)
-        XCTAssertEqual(open.label, "Open in Maps")
-        XCTAssertFalse(find(app, "case.place.approximate").exists, "An open case's exact place is said to be approximate. \(onScreen(app))")
-        reveal(map, in: app)
-        keep(app, "case-responder-place-\(look)")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        let closedLink = find(app, "cases.closed")
-        reveal(closedLink, in: app)
-        closedLink.tap()
-        let cb1 = find(app, "case.01JC0000000000000000000CB1")
-        XCTAssertTrue(cb1.waitForExistence(timeout: patience), "Closed does not list CB1. \(onScreen(app))")
-        cb1.tap()
-        let approximate = find(app, "case.place.approximate")
-        XCTAssertTrue(approximate.waitForExistence(timeout: patience), "A closed case's place is not said to be approximate. \(onScreen(app))")
-        XCTAssertEqual(approximate.label, "Approximate: rounded to about 100 m when the case was closed.")
-        XCTAssertFalse(find(app, "case.place.accuracy").exists, "A closed case's place has an accuracy. \(onScreen(app))")
-        reveal(find(app, "case.place.map"), in: app)
-        keep(app, "case-closed-place-\(look)")
-        let trail = appInfo(app)
-        for word in ["31.26", "34.80", "bike racks"] {
-            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
-        }
-        app.terminate()
-    }
-
     /// Feed's v4 top bar and its two tabs (#230), a launch of its own: the
     /// search leaves the cards it matches; scrolling down folds the row to
     /// a magnifier beside "+", and back at the top it opens; a post's cat
-    /// opens its page. Help needed, with its red dot, holds the member's
-    /// open cases, newest first, as emergency cards with no "I can help"
-    /// (not a responder) and no place; a card opens its case. "+" there is
+    /// opens its page. Help needed, with its red dot, holds every open case
+    /// in the server's order (H7), as emergency cards: the member's own
+    /// marked and with no "I can help", someone else's with it, and "I can
+    /// help" says "1 on the way"; a card opens its case. "+" there is
     /// a menu: "Report emergency" opens Scan in its case mode, "Report
     /// missing" a page of its own.
     private func helpNeeded(look: String) {
@@ -2189,39 +2153,53 @@ final class ScreensUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
 
-        // Help needed, with its red dot: the member's open cases.
+        // Help needed, with its red dot: every open case, the member's and
+        // other people's (H7), in the server's order.
         let help = find(app, "feed.tab.help")
         expect(app, "feed.tab.help", "Help needed, cases open")
         help.tap()
         let card = { (tail: String) in self.find(app, "case.01JC0000000000000000000\(tail)") }
-        XCTAssertTrue(card("CA4").waitForExistence(timeout: patience), "Help needed does not hold the newest open case. \(onScreen(app))")
+        XCTAssertTrue(card("CA2").waitForExistence(timeout: patience), "Help needed does not hold the most urgent case. \(onScreen(app))")
         XCTAssertTrue(help.isSelected, "Help needed is not the tab chosen. \(onScreen(app))")
-        expect(app, "case.title.01JC0000000000000000000CA4", "Cat with sore eyes")
-        XCTAssertTrue(card("CA3").exists, "Help needed does not hold the second open case. \(onScreen(app))")
-        XCTAssertLessThan(card("CA4").frame.minY, card("CA3").frame.minY, "The newest case is not first. \(onScreen(app))")
-        expect(app, "case.cat.01JC0000000000000000000CA3", "Possibly Shachor")
-        XCTAssertFalse(find(app, "case.help.01JC0000000000000000000CA4").exists, "A member who is not a responder is offered \"I can help\". \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.map.01JC0000000000000000000CA4").exists, "A member who is not a responder is offered the case's place. \(onScreen(app))")
-        XCTAssertTrue(find(app, "case.share.01JC0000000000000000000CA4").exists, "An emergency card has no Share. \(onScreen(app))")
+        XCTAssertTrue(card("CB3").exists, "Help needed does not hold another member's case. \(onScreen(app))")
+        XCTAssertLessThan(card("CA2").frame.minY, card("CB3").frame.minY, "The cases are not in the server's order. \(onScreen(app))")
+        expect(app, "case.title.01JC0000000000000000000CB3", "Injured cat")
+        // Second Tester is on the way to CA2, the member's own: no "I can
+        // help" on it, and "Your case".
+        expect(app, "case.going.01JC0000000000000000000CA2", "1 on the way")
+        expect(app, "case.yours.01JC0000000000000000000CA2", "Your case")
+        XCTAssertFalse(find(app, "case.help.01JC0000000000000000000CA2").exists, "The member's own case offers \"I can help\". \(onScreen(app))")
+        // CB3, someone else's: nobody yet; "I can help", Share, no map (the
+        // server sends a member no place yet).
+        XCTAssertFalse(find(app, "case.going.01JC0000000000000000000CB3").exists, "A case nobody is going to says someone is. \(onScreen(app))")
+        let canHelp = find(app, "case.help.01JC0000000000000000000CB3")
+        XCTAssertEqual(canHelp.label, "I can help")
+        XCTAssertTrue(find(app, "case.share.01JC0000000000000000000CB3").exists, "An emergency card has no Share. \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.map.01JC0000000000000000000CB3").exists, "A card offers a place the server did not send. \(onScreen(app))")
         keep(app, "home-help-\(look)")
-        // The third, on its way; nothing closed, nothing of a status this
-        // app does not know.
-        reveal(find(app, "case.title.01JC0000000000000000000CA2"), in: app)
-        expect(app, "case.going.01JC0000000000000000000CA2", "On the way")
-        XCTAssertFalse(card("CA1").exists || card("CA0").exists, "Help needed holds a case that is not open. \(onScreen(app))")
+        // "I can help": the member is going, and the card says so.
+        canHelp.tap()
+        expect(app, "case.going.01JC0000000000000000000CB3", "1 on the way")
+        expect(app, "case.help.01JC0000000000000000000CB3", "I'm going")
+        keep(app, "home-help-going-\(look)")
+        // CA4, the member's, has waited three hours: marked, not moved.
+        reveal(find(app, "case.title.01JC0000000000000000000CA4"), in: app)
+        expect(app, "case.waiting.01JC0000000000000000000CA4", "Waiting over two hours")
+        XCTAssertFalse(card("CA1").exists || card("CA0").exists || card("CB1").exists, "Help needed holds a case that is not open. \(onScreen(app))")
         for _ in 0..<8 where !find(app, "feed.search").exists {
             app.swipeDown(velocity: .fast)
         }
 
-        // A card opens its case: the reporter's page.
-        let title = find(app, "case.title.01JC0000000000000000000CA4")
+        // A card opens its case: the Emergency case page.
+        let title = find(app, "case.title.01JC0000000000000000000CB3")
         reveal(title, in: app)
-        let page = app.navigationBars["Your case"]
+        let page = app.navigationBars["Emergency case"]
         tapUntil(title, in: app, shows: page)
         XCTAssertTrue(page.waitForExistence(timeout: patience), "A card did not open its case. \(onScreen(app))")
+        XCTAssertTrue(app.tabBars.buttons["Feed"].exists, "The case's page hides the tab bar. \(onScreen(app))")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
-        XCTAssertTrue(card("CA4").waitForExistence(timeout: patience), "Back from the case did not come to Help needed. \(onScreen(app))")
+        XCTAssertTrue(card("CB3").waitForExistence(timeout: patience), "Back from the case did not come to Help needed. \(onScreen(app))")
 
         // "+" on Help needed: Report missing, a page not designed yet.
         let plus = app.buttons["feed.new"].firstMatch
@@ -2242,328 +2220,285 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(atFeed(app), "Closing Scan did not come back to Feed. \(onScreen(app))")
 
         let trail = appInfo(app)
-        for line in ["help: 3 open", "feed: help needed", "feed: opened a cat", "help: opened a case", "feed: report missing", "feed: report emergency"] {
+        for line in ["help: 5 open", "cases: help needed", "feed: help needed", "feed: opened a cat", "help: opened a case", "feed: report missing", "feed: report emergency"] {
             XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
         }
         let told = trail.components(separatedBy: "stand-in server:").first ?? trail
-        for word in ["Shachor", "Mitzi", "01JC", "sore eyes"] {
+        for word in ["Shachor", "Mitzi", "01JC", "sore eyes", "bike racks", "Second Tester"] {
             XCTAssertFalse(told.contains(word), "The trail holds \"\(word)\".")
         }
+        XCTAssertTrue(served(trail).contains("case going CB3 on"), "\"I can help\" did not go as the server takes it: \(served(trail))")
         app.terminate()
     }
 
-    /// "-responder": Help needed holds every open case, other people's
-    /// too, each with "I can help", which opens the responder's page.
-    private func helpForResponders(look: String) {
+    // The Emergency case page (H7, #245), a pair of its own, cut by launch,
+    // in place of the responders' pair of #209: a member going to someone
+    // else's case, reporting it, saying the cat is OK as the second person,
+    // which closes it, and writing on their own; the reporter deleting
+    // theirs; an admin's page with a place and without one, and Close…
+    // with "The cat is OK" first; nothing open; the volunteers' switch.
+    func testEmergencyCaseInLight() {
+        emergency(look: "light")
+    }
+
+    func testEmergencyCaseInDark() {
+        emergency(look: "dark")
+    }
+
+    private func emergency(look: String) {
+        caseHelping(look: look)
+        caseDeleted(look: look)
+        caseAdmin(look: look)
+        helpNone(look: look)
+        caseAlertsSwitch(look: look)
+    }
+
+    /// A plain member. CB3, First Tester's, just sent: its page (read, so
+    /// seen), with no map (the server sends a member no place yet); "I
+    /// can help" says "I'm going" and the updates name the member; Report a
+    /// problem sends a report of the case. CB2, which Second Tester already
+    /// says is OK: the member's "The cat is OK" is the second, and closes
+    /// it; it leaves Help needed. CA3, the member's own: no "I can help";
+    /// its messages, and one written.
+    private func caseHelping(look: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
+        app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
-        let help = find(app, "feed.tab.help")
-        expect(app, "feed.tab.help", "Help needed, cases open")
-        help.tap()
-        let mine = find(app, "case.help.01JC0000000000000000000CA4")
-        XCTAssertTrue(mine.waitForExistence(timeout: patience), "A responder's card has no \"I can help\". \(onScreen(app))")
-        XCTAssertEqual(mine.label, "I can help")
-        keep(app, "home-help-responder-\(look)")
-        // Someone else's open case is there too.
-        let others = find(app, "case.title.01JC0000000000000000000CB2")
-        reveal(others, in: app)
-        for _ in 0..<8 where !find(app, "feed.search").exists {
-            app.swipeDown(velocity: .fast)
-        }
+        openHelp(app)
+        openCaseCard(app, "CB3")
+        expect(app, "case.title", "Injured cat")
+        XCTAssertTrue(find(app, "case.state").label.hasPrefix("Open · "), "The page does not say the case is open: \(find(app, "case.state").label)")
+        XCTAssertFalse(find(app, "case.place.map").exists, "A member's page shows a place the server did not send. \(onScreen(app))")
+        XCTAssertTrue(app.tabBars.buttons["Feed"].exists, "The case's page hides the tab bar. \(onScreen(app))")
+        let going = app.buttons["case.going"].firstMatch
+        XCTAssertTrue(going.waitForExistence(timeout: patience), "Someone else's case has no \"I can help\". \(onScreen(app))")
+        XCTAssertEqual(going.label, "I can help")
+        expect(app, "case.ok-count", "0 of 2 people say the cat is OK")
+        XCTAssertTrue(find(app, "case.update.seen").label.hasPrefix("Seen"), "Reading the case did not make it seen. \(onScreen(app))")
+        keep(app, "case-page-\(look)")
+        going.tap()
+        let goingNow = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "I'm going"), object: going)
+        XCTAssertEqual(XCTWaiter().wait(for: [goingNow], timeout: patience), .completed, "\"I can help\" did not say the member is going. \(onScreen(app))")
+        let mine = find(app, "case.update.going.u-me")
         reveal(mine, in: app)
-        let page = app.navigationBars["Case"]
-        tapUntil(mine, in: app, shows: page)
-        XCTAssertTrue(page.waitForExistence(timeout: patience), "\"I can help\" did not open the responder's page. \(onScreen(app))")
+        XCTAssertEqual(mine.label, "Test Member is on the way")
+        keep(app, "case-going-\(look)")
+
+        // Report a problem: the report sheet a post has, for the case.
+        let menu = app.buttons["case.menu"].firstMatch
+        let report = openMenu(menu, in: app, until: "Report a problem")
+        XCTAssertTrue(item(app, "Share").exists, "The case's menu has no Share. \(onScreen(app))")
+        XCTAssertFalse(item(app, "Delete my case").exists, "Someone else's case offers Delete my case. \(onScreen(app))")
+        report.tap()
+        let spam = find(app, "reason.spam")
+        XCTAssertTrue(spam.waitForExistence(timeout: patience), "Report a problem did not open the report sheet. \(onScreen(app))")
+        spam.tap()
+        app.buttons["report.send"].firstMatch.tap()
+        XCTAssertTrue(find(app, "report.thanks").waitForExistence(timeout: patience), "The report was not sent. \(onScreen(app))")
+        app.buttons["report.done"].firstMatch.tap()
+        XCTAssertTrue(gone(find(app, "report.thanks")), "Done did not close the report. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        // CB2: the second "The cat is OK" closes it.
+        openCaseCard(app, "CB2")
+        expect(app, "case.ok-count", "1 of 2 people say the cat is OK")
+        let theirs = find(app, "case.update.ok.u-b")
+        reveal(theirs, in: app)
+        XCTAssertEqual(theirs.label, "Second Tester says the cat is OK")
+        let ok = app.buttons["case.ok"].firstMatch
+        XCTAssertEqual(ok.label, "The cat is OK")
+        ok.tap()
+        expect(app, "case.state", "The cat is OK")
+        let closed = find(app, "case.update.closed")
+        reveal(closed, in: app)
+        XCTAssertTrue(closed.label.hasPrefix("Closed: The cat is OK"), "The updates do not say how it ended: \(closed.label)")
+        XCTAssertFalse(app.buttons["case.going"].exists || app.buttons["case.ok"].exists, "A closed case still offers its actions. \(onScreen(app))")
+        keep(app, "case-ok-closed-\(look)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
-        app.terminate()
-    }
+        XCTAssertTrue(gone(find(app, "case.01JC0000000000000000000CB2")), "A closed case stays in Help needed. \(onScreen(app))")
 
-    // The responders' side of cases (#209): a pair of its own, cut by
-    // launch: a case moved from sent to going to closed, someone else's
-    // move first, the closed list and the reporter's page of the same
-    // case; messages, sent as the reporter and read as a responder; no
-    // open case; and where the cat is (#221).
-    func testRespondersInLight() {
-        responders(look: "light")
-    }
-
-    func testRespondersInDark() {
-        responders(look: "dark")
-    }
-
-    private func responders(look: String) {
-        responderMoves(look: look)
-        responderMessages(look: look)
-        respondersNone(look: look)
-        // #221: where the cat is, open and closed.
-        casePlaces(look: look)
-        // #230: Help needed on Feed, as a responder sees it.
-        helpForResponders(look: look)
-    }
-
-    /// "-responder": Cases to look at, most urgent first; CB2, whose
-    /// reporter left, moved on by someone else first; CA4, the member's
-    /// own, moved to going and closed as taken to a vet without being
-    /// marked seen; then under Closed, a second page read through the
-    /// cursor; and the reporter's page of CA4 with each step.
-    private func responderMoves(look: String) {
-        let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
-        app.launch()
-        openResponderCases(app)
-        let order = ["CA2", "CB3", "CB2", "CA3", "CA4"].map { find(app, "case.01JC0000000000000000000\($0)") }
-        for row in order {
-            XCTAssertTrue(row.waitForExistence(timeout: patience), "Cases to look at does not list \(row). \(onScreen(app))")
-        }
-        for (above, below) in zip(order, order.dropFirst()) {
-            XCTAssertTrue(above.frame.minY < below.frame.minY, "\(above.identifier) is not above \(below.identifier). \(onScreen(app))")
-        }
-        for (row, says) in [
-            (order[1], ["Hurt or bleeding", "Now", "Sent"]),
-            (order[2], ["Eyes or nose, Very thin", "Today", "Seen by a person"]),
-        ] {
-            for words in says {
-                XCTAssertTrue(row.label.contains(words), "\(row.identifier) does not say \"\(words)\": \(row.label)")
-            }
-        }
-        // CA4 has waited three hours with nobody moving it: marked, and
-        // still where the server put it. CB3, an hour old, is not.
-        XCTAssertTrue(order[4].label.contains("Waiting over two hours"), "An overdue case is not marked: \(order[4].label)")
-        XCTAssertFalse(order[1].label.contains("Waiting over two hours"), "A case an hour old is marked overdue: \(order[1].label)")
-        XCTAssertFalse(find(app, "case.01JC0000000000000000000CA1").exists, "A closed case is in the open list. \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.01JC0000000000000000000CA0").exists, "A case of a status this app does not know is in the open list. \(onScreen(app))")
-        keep(app, "cases-open-\(look)")
-
-        // CB2: who reported it (gone), their false report, who saw it.
-        order[2].tap()
-        let reporter = find(app, "case.reporter")
-        XCTAssertTrue(reporter.waitForExistence(timeout: patience), "A responder's page does not say who reported it. \(onScreen(app))")
-        XCTAssertEqual(reporter.label, "Someone who left")
-        expect(app, "case.false-reports", "1 earlier false report")
-        XCTAssertTrue(find(app, "case.step.seen").label.contains("Second Tester"), "The page does not say who saw it: \(find(app, "case.step.seen").label)")
-        XCTAssertFalse(find(app, "case.call").exists, "A responder's page offers the number to call. \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.move.seen").exists, "A case already seen offers \"I've seen it\". \(onScreen(app))")
-        keep(app, "case-responder-\(look)")
-        // CB2 was sent with no place: the page says so, and offers no map.
-        let nowhere = find(app, "case.place.none")
-        reveal(nowhere, in: app)
-        XCTAssertEqual(nowhere.label, "No location was sent.")
-        XCTAssertFalse(find(app, "case.place.open").exists, "A case with no place offers Maps. \(onScreen(app))")
-        keep(app, "case-responder-no-place-\(look)")
-        // Someone else moved it first: the page shows it as it is now.
-        let going = find(app, "case.move.going")
-        reveal(going, in: app)
-        XCTAssertEqual(going.label, "I'm going")
-        going.tap()
-        expect(app, "case.notice", "Someone else updated this case.")
-        XCTAssertEqual(find(app, "case.step.going").value as? String, "reached", "The page does not show the move someone else made. \(onScreen(app))")
-        XCTAssertTrue(find(app, "case.step.going").label.contains("Third Tester"), "The page does not say who is going.")
-        XCTAssertFalse(find(app, "case.move.going").exists, "\"I'm going\" is still offered on a case someone is going to. \(onScreen(app))")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        // CA4: just sent. Opening it marks nothing.
-        let ca4 = find(app, "case.01JC0000000000000000000CA4")
-        XCTAssertTrue(ca4.waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
-        reveal(ca4, in: app)
-        ca4.tap()
-        let reported = find(app, "case.reporter")
-        XCTAssertTrue(reported.waitForExistence(timeout: patience), "CA4's page did not open. \(onScreen(app))")
-        XCTAssertEqual(reported.label, "Test Member")
-        XCTAssertFalse(find(app, "case.false-reports").exists, "A reporter with no false report is said to have some. \(onScreen(app))")
-        for move in ["seen", "going", "close"] {
-            XCTAssertTrue(find(app, "case.move.\(move)").exists, "A case just sent does not offer \(move). \(onScreen(app))")
-        }
-        XCTAssertEqual(find(app, "case.step.seen").value as? String, "not reached", "Opening the page marked it seen.")
-
-        // I'm going, then Close… as taken to a vet.
-        let goingNow = find(app, "case.move.going")
-        reveal(goingNow, in: app)
-        goingNow.tap()
-        let reachedGoing = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "reached"), object: find(app, "case.step.going"))
-        XCTAssertEqual(XCTWaiter().wait(for: [reachedGoing], timeout: patience), .completed, "\"I'm going\" did not move the case. \(onScreen(app))")
-        XCTAssertTrue(find(app, "case.step.going").label.contains("Test Member"), "The step does not say who is going.")
-        XCTAssertFalse(find(app, "case.move.seen").exists, "A case someone is going to offers \"I've seen it\". \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.notice").exists, "The member's own move is said to be someone else's. \(onScreen(app))")
-        keep(app, "case-going-\(look)")
-        let close = find(app, "case.move.close")
-        reveal(close, in: app)
-        XCTAssertEqual(close.label, "Close…")
-        close.tap()
-        XCTAssertTrue(app.navigationBars["How did it end?"].waitForExistence(timeout: patience), "Close… did not ask how it ended. \(onScreen(app))")
-        for (outcome, words) in [
-            ("vet", "Taken to a vet"), ("treated", "Treated on the spot"), ("not_found", "The cat was not found"),
-            ("cared_for", "Already being cared for"), ("not_needed", "No help was needed"), ("false_report", "A false report"),
-        ] {
-            expect(app, "case.outcome.\(outcome)", words)
-        }
-        keep(app, "case-close-ask-\(look)")
-        // A false report asks once more; Cancel sends nothing.
-        find(app, "case.outcome.false_report").tap()
-        let asked = app.alerts["Close as a false report?"]
-        XCTAssertTrue(asked.waitForExistence(timeout: patience), "A false report was not asked about. \(onScreen(app))")
-        answer(asked, "Cancel")
-        find(app, "case.outcome.vet").tap()
-        expect(app, "case.outcome", "Taken to a vet")
-        XCTAssertEqual(find(app, "case.step.closed").value as? String, "reached", "Closing did not close the case.")
-        XCTAssertFalse(find(app, "case.move.close").exists, "A closed case offers Close… again. \(onScreen(app))")
-        keep(app, "case-closed-responder-\(look)")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        // The open list no longer has it; Closed does, newest first, and
-        // the second page comes with the cursor.
-        XCTAssertTrue(find(app, "cases.closed").waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
-        XCTAssertTrue(gone(find(app, "case.01JC0000000000000000000CA4")), "A closed case stays in the open list. \(onScreen(app))")
-        let closedLink = find(app, "cases.closed")
-        reveal(closedLink, in: app)
-        closedLink.tap()
-        XCTAssertTrue(app.navigationBars["Closed"].waitForExistence(timeout: patience), "Closed did not open. \(onScreen(app))")
-        let closedOrder = ["CA4", "CB1", "CA1"].map { find(app, "case.01JC0000000000000000000\($0)") }
-        for row in closedOrder {
-            XCTAssertTrue(row.waitForExistence(timeout: patience), "Closed does not list \(row). \(onScreen(app))")
-        }
-        XCTAssertTrue(closedOrder[0].label.contains("Taken to a vet"), "The case just closed does not say how it ended: \(closedOrder[0].label)")
-        XCTAssertTrue(closedOrder[1].label.contains("Treated on the spot"), "CB1 does not say how it ended: \(closedOrder[1].label)")
-        XCTAssertTrue(closedOrder[0].frame.minY < closedOrder[1].frame.minY, "The case just closed is not first. \(onScreen(app))")
-        keep(app, "cases-closed-\(look)")
-
-        // The reporter's page of the same case: each step.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Cases to look at"].waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        openMyCases(app)
-        let mine = find(app, "case.01JC0000000000000000000CA4")
-        XCTAssertTrue(mine.waitForExistence(timeout: patience), "My cases does not list CA4. \(onScreen(app))")
-        XCTAssertTrue(mine.label.contains("Closed"), "My cases does not say CA4 is closed: \(mine.label)")
-        mine.tap()
-        expect(app, "case.outcome", "Taken to a vet")
-        for (step, state) in [("sent", "reached"), ("seen", "not reached"), ("going", "reached"), ("closed", "reached")] {
-            XCTAssertEqual(find(app, "case.step.\(step)").value as? String, state, "The reporter's page has \(step) \(state == "reached" ? "not " : "")reached.")
-        }
-        XCTAssertFalse(find(app, "case.step.going").label.contains("Test Member"), "The reporter's page says who moved the case.")
-        XCTAssertFalse(find(app, "case.reporter").exists || find(app, "case.move.close").exists, "The reporter's page is a responder's. \(onScreen(app))")
-
-        let shown = appInfo(app)
-        let asks = served(shown)
-        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
-        for line in ["open cases", "case status CB2 changed", "case status CA4 going", "case status CA4 closed vet", "closed cases 1", "closed cases 2"] {
-            XCTAssertTrue(asks.contains(line), "The stand-in was not asked \"\(line)\": \(asks)")
-        }
-        XCTAssertFalse(asks.contains { $0.hasPrefix("case status CA4 seen") || $0.contains("false_report") }, "A move nobody chose was sent: \(asks)")
-        // Lines the end of the walk writes too: the trail keeps eighty.
-        for line in ["cases: list", "case: opened by a responder", "case: moved first by someone else", "case: moved", "cases: closed list", "cases: 1 more closed"] {
-            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
-        }
-        for word in ["Taken to a vet", "vet)", "Third Tester", "Second Tester", "Test Member", "01JC", "bike racks"] {
-            XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
-        }
-        app.terminate()
-    }
-
-    /// "-responder": the messages of CA3, the member's own case, from both
-    /// sides; one sent as its reporter, found on a responder's page of it;
-    /// and CA1, closed, with its message and no field.
-    private func responderMessages(look: String) {
-        let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
-        app.launch()
-        openMyCases(app)
-        let ca3 = find(app, "case.01JC0000000000000000000CA3")
-        XCTAssertTrue(ca3.waitForExistence(timeout: patience), "My cases does not list CA3. \(onScreen(app))")
-        ca3.tap()
-        XCTAssertTrue(find(app, "case.step.sent").waitForExistence(timeout: patience), "CA3's page did not open. \(onScreen(app))")
-        // The messages are last: a list draws no row it has not scrolled to.
+        // CA3, the member's own: where it stands, no action; its messages.
+        openCaseCard(app, "CA3")
+        expect(app, "case.where", "Seen by a person")
+        XCTAssertFalse(app.buttons["case.going"].exists || app.buttons["case.ok"].exists, "The reporter is offered \"I can help\". \(onScreen(app))")
         let field = find(app, "case.message.field")
         reveal(field, in: app)
-        let theirs = find(app, "case.message.01JC00000000000000000000M1")
-        let mineBefore = find(app, "case.message.01JC00000000000000000000M2")
-        XCTAssertTrue(theirs.label.contains("Second Tester") && theirs.label.contains("Responder"), "A responder's message does not say who wrote it: \(theirs.label)")
-        XCTAssertTrue(mineBefore.label.hasPrefix("You"), "The member's own message is not theirs: \(mineBefore.label)")
-        XCTAssertEqual(mineBefore.value as? String, "mine")
-        XCTAssertTrue(theirs.frame.minY < mineBefore.frame.minY, "The messages are not oldest first. \(onScreen(app))")
-        let send = app.buttons["case.message.send"].firstMatch
-        XCTAssertFalse(send.isEnabled, "Send can be tapped with nothing written.")
+        let other = find(app, "case.message.01JC00000000000000000000M1")
+        let before = find(app, "case.message.01JC00000000000000000000M2")
+        XCTAssertTrue(other.label.contains("Second Tester"), "Another member's message does not say who wrote it: \(other.label)")
+        XCTAssertTrue(before.label.hasPrefix("You"), "The member's own message is not theirs: \(before.label)")
+        XCTAssertTrue(other.frame.minY < before.frame.minY, "The messages are not oldest first. \(onScreen(app))")
         field.tap()
         field.typeText("Still there at noon.")
+        let send = app.buttons["case.message.send"].firstMatch
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: send)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "Send cannot be tapped with a message written. \(onScreen(app))")
         send.tap()
         let sent = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "case.message.", "Still there at noon.")).firstMatch
         XCTAssertTrue(sent.waitForExistence(timeout: patience), "The message sent is not on the page. \(onScreen(app))")
-        XCTAssertTrue(sent.label.hasPrefix("You"), "The message sent is not the member's own: \(sent.label)")
-        let emptied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == nil OR value == '' OR value == %@", "Write a message"), object: field)
-        XCTAssertEqual(XCTWaiter().wait(for: [emptied], timeout: patience), .completed, "The field kept the message sent. \(onScreen(app))")
         reveal(sent, in: app)
         keep(app, "case-messages-\(look)")
-
-        // A responder's page of the same case has it.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        openResponderCases(app)
-        let theirsNow = find(app, "case.01JC0000000000000000000CA3")
-        XCTAssertTrue(theirsNow.waitForExistence(timeout: patience), "Cases to look at does not list CA3. \(onScreen(app))")
-        reveal(theirsNow, in: app)
-        theirsNow.tap()
-        XCTAssertTrue(find(app, "case.reporter").waitForExistence(timeout: patience), "CA3's responder page did not open. \(onScreen(app))")
-        let found = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label CONTAINS %@", "case.message.", "Still there at noon.")).firstMatch
-        reveal(found, in: app)
-        XCTAssertTrue(found.exists, "The responder's page does not have the reporter's message. \(onScreen(app))")
-
-        // CA1, closed: its message, and no field.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
-        let closedLink = find(app, "cases.closed")
-        XCTAssertTrue(closedLink.waitForExistence(timeout: patience), "Back did not come to the list. \(onScreen(app))")
-        reveal(closedLink, in: app)
-        closedLink.tap()
-        let ca1 = find(app, "case.01JC0000000000000000000CA1")
-        XCTAssertTrue(ca1.waitForExistence(timeout: patience), "Closed does not list CA1. \(onScreen(app))")
-        reveal(ca1, in: app)
-        ca1.tap()
-        XCTAssertTrue(find(app, "case.outcome").waitForExistence(timeout: patience), "CA1's page did not open. \(onScreen(app))")
-        let closed = find(app, "case.messages.closed")
-        reveal(closed, in: app)
-        XCTAssertEqual(closed.label, "This case is closed. No more messages.")
-        XCTAssertTrue(find(app, "case.message.01JC00000000000000000000M3").exists, "A closed case does not show its messages. \(onScreen(app))")
-        XCTAssertFalse(find(app, "case.message.field").exists, "A closed case has a field for a message. \(onScreen(app))")
-        keep(app, "case-messages-closed-\(look)")
 
         let shown = appInfo(app)
         let asks = served(shown)
         let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
-        XCTAssertTrue(asks.contains("case message CA3 from reporter"), "The message did not go as the server takes it: \(asks)")
-        XCTAssertTrue(trail.contains("case: message sent"), "App info did not keep \"case: message sent\".")
-        for word in ["Still there", "noon", "Second Tester", "01JC"] {
+        for line in ["open cases", "case seen CB3", "case going CB3 on", "report case spam", "case ok CB2 on", "case ok CB2 closed", "case message CA3 from reporter"] {
+            XCTAssertTrue(asks.contains(line), "The stand-in was not asked \"\(line)\": \(asks)")
+        }
+        for line in ["case: opened", "case: going", "case: reported", "case: ok said", "case: message sent"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        for word in ["Second Tester", "Test Member", "01JC", "bike racks", "Still there", "Injured"] {
             XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
         }
         app.terminate()
     }
 
-    /// "-responder -noOpenCases": nothing open; Closed is still there.
-    private func respondersNone(look: String) {
+    /// The reporter deletes their own CA4, overdue, from its page: asked
+    /// once more, then back on Help needed, where it is no more.
+    private func caseDeleted(look: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-uiTesting", "-look", look, "-responder", "-noOpenCases"]
+        app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        openResponderCases(app)
-        expect(app, "cases.none", "No open cases.")
-        XCTAssertTrue(find(app, "cases.closed").exists, "No open case hides Closed. \(onScreen(app))")
-        keep(app, "cases-none-\(look)")
+        openHelp(app)
+        openCaseCard(app, "CA4")
+        expect(app, "case.overdue", "No one has looked at this case yet.")
+        XCTAssertTrue(find(app, "case.call").exists, "The overdue page has no number to call. \(onScreen(app))")
+        keep(app, "case-overdue-page-\(look)")
+        let menu = app.buttons["case.menu"].firstMatch
+        let delete = openMenu(menu, in: app, until: "Delete my case")
+        XCTAssertFalse(item(app, "Report a problem").exists, "The reporter's own case offers Report a problem. \(onScreen(app))")
+        delete.tap()
+        let asked = app.alerts["Delete this case? It leaves everyone's list."]
+        XCTAssertTrue(asked.waitForExistence(timeout: patience), "Delete my case was not asked about. \(onScreen(app))")
+        keep(app, "case-delete-ask-\(look)")
+        answer(asked, "Delete")
+        XCTAssertTrue(atFeed(app), "Deleting did not go back to Help needed. \(onScreen(app))")
+        XCTAssertTrue(find(app, "case.01JC0000000000000000000CA2").waitForExistence(timeout: patience), "Back is not Help needed. \(onScreen(app))")
+        XCTAssertTrue(gone(find(app, "case.01JC0000000000000000000CA4")), "A deleted case stays in Help needed. \(onScreen(app))")
+        let shown = appInfo(app)
+        XCTAssertTrue(served(shown).contains("case delete CA4"), "The case was not deleted as the server takes it: \(served(shown))")
+        XCTAssertTrue(shown.contains("case: deleted"), "App info did not keep \"case: deleted\".")
         app.terminate()
     }
 
-    /// Profile, then Cases to look at, below My cases.
-    private func openResponderCases(_ app: XCUIApplication) {
+    /// "-admin": CB3's page with its place, a map and "Open in Maps" (not
+    /// tapped: it leaves the app), and its card's map; CB2's with none.
+    /// Close…, "The cat is OK" first among the outcomes, and a false report
+    /// asked once more; closed as taken to a vet.
+    private func caseAdmin(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-admin"]
+        app.launch()
+        openHelp(app)
+        XCTAssertTrue(find(app, "case.map.01JC0000000000000000000CB3").waitForExistence(timeout: patience), "A card with a place has no map. \(onScreen(app))")
+        openCaseCard(app, "CB3")
+        let map = find(app, "case.place.map")
+        XCTAssertTrue(map.waitForExistence(timeout: patience), "A case with a place shows no map. \(onScreen(app))")
+        XCTAssertEqual(map.label, "Where the cat is")
+        expect(app, "case.place.open", "Open in Maps")
+        keep(app, "case-place-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+
+        openCaseCard(app, "CB2")
+        XCTAssertFalse(find(app, "case.place.map").exists || find(app, "case.place.open").exists, "A case with no place shows a map. \(onScreen(app))")
+        keep(app, "case-no-place-\(look)")
+        let close = app.buttons["case.close-ask"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: patience), "An admin has no Close…. \(onScreen(app))")
+        close.tap()
+        XCTAssertTrue(app.navigationBars["How did it end?"].waitForExistence(timeout: patience), "Close… did not ask how it ended. \(onScreen(app))")
+        for (outcome, words) in [
+            ("ok", "The cat is OK"), ("vet", "Taken to a vet"), ("treated", "Treated on the spot"), ("not_found", "The cat was not found"),
+            ("cared_for", "Already being cared for"), ("not_needed", "No help was needed"), ("false_report", "A false report"),
+        ] {
+            expect(app, "case.outcome.\(outcome)", words)
+        }
+        XCTAssertTrue(find(app, "case.outcome.ok").frame.minY < find(app, "case.outcome.vet").frame.minY, "\"The cat is OK\" is not first. \(onScreen(app))")
+        keep(app, "case-close-ask-\(look)")
+        find(app, "case.outcome.false_report").tap()
+        let asked = app.alerts["Close as a false report?"]
+        XCTAssertTrue(asked.waitForExistence(timeout: patience), "A false report was not asked about. \(onScreen(app))")
+        answer(asked, "Cancel")
+        find(app, "case.outcome.vet").tap()
+        expect(app, "case.state", "Taken to a vet")
+        XCTAssertFalse(app.buttons["case.close-ask"].exists, "A closed case offers Close… again. \(onScreen(app))")
+        keep(app, "case-closed-admin-\(look)")
+        let shown = appInfo(app)
+        let asks = served(shown)
+        XCTAssertTrue(asks.contains("case status CB2 closed vet"), "The close did not go as the server takes it: \(asks)")
+        XCTAssertFalse(asks.contains { $0.contains("false_report") }, "A close nobody chose was sent: \(asks)")
+        for word in ["31.26", "34.80", "Taken to a vet", "01JC"] {
+            XCTAssertFalse((shown.components(separatedBy: "stand-in server:").first ?? shown).contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// "-noOpenCases": Help needed says nobody needs help, and Feed has no
+    /// red dot.
+    private func helpNone(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-noOpenCases"]
+        app.launch()
+        openHelp(app)
+        XCTAssertTrue(app.staticTexts["No one needs help right now."].waitForExistence(timeout: patience), "Help needed with nothing open does not say so. \(onScreen(app))")
+        XCTAssertFalse(find(app, "feed.help.dot").exists, "The red dot is there with nothing open. \(onScreen(app))")
+        keep(app, "home-help-none-\(look)")
+        app.terminate()
+    }
+
+    /// The volunteers' switch in Profile: off to begin with, turned on, and
+    /// still on when Profile is opened again.
+    private func caseAlertsSwitch(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
         openProfile(app)
-        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends counter. \(onScreen(app))")
-        let row = find(app, "row.responder-cases")
-        reveal(row, in: app)
-        XCTAssertEqual(row.label, "Cases to look at")
-        let page = app.navigationBars["Cases to look at"]
-        tapUntil(row, in: app, shows: page)
-        XCTAssertTrue(page.waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
+        let toggle = app.switches["profile.case-alerts"].firstMatch
+        reveal(toggle, in: app)
+        XCTAssertTrue(toggle.exists, "Profile has no \"Tell me about cats that need help\". \(onScreen(app))")
+        XCTAssertEqual(toggle.value as? String, "0", "The volunteers' switch is on before the member turned it on.")
+        XCTAssertTrue(app.staticTexts["One notification for each new case. Notifications on this phone are not set up yet."].exists, "The switch has no line under it. \(onScreen(app))")
+        // The switch itself, at the row's trailing end: the row's words
+        // are not a tap on it.
+        if toggle.switches.firstMatch.exists {
+            toggle.switches.firstMatch.tap()
+        } else {
+            toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        }
+        let on = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "1"), object: toggle)
+        XCTAssertEqual(XCTWaiter().wait(for: [on], timeout: patience), .completed, "The switch did not turn on. \(onScreen(app))")
+        keep(app, "profile-case-alerts-\(look)")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        openProfile(app)
+        let again = app.switches["profile.case-alerts"].firstMatch
+        reveal(again, in: app)
+        XCTAssertEqual(again.value as? String, "1", "The switch is off when Profile is opened again.")
+        let shown = appInfo(app)
+        XCTAssertTrue(served(shown).contains("case alerts on"), "The switch did not go as the server takes it: \(served(shown))")
+        XCTAssertTrue(shown.contains("profile: case alerts on"), "App info did not keep \"profile: case alerts on\".")
+        app.terminate()
+    }
+
+    /// Feed's Help needed tab.
+    private func openHelp(_ app: XCUIApplication) {
+        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
+        let help = find(app, "feed.tab.help")
+        XCTAssertTrue(help.waitForExistence(timeout: patience), "Feed has no Help needed. \(onScreen(app))")
+        help.tap()
+        let chosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "selected == true"), object: help)
+        XCTAssertEqual(XCTWaiter().wait(for: [chosen], timeout: patience), .completed, "Help needed is not the tab chosen. \(onScreen(app))")
+    }
+
+    /// A case's page, from its card's title on Help needed.
+    private func openCaseCard(_ app: XCUIApplication, _ tail: String) {
+        let title = find(app, "case.title.01JC0000000000000000000\(tail)")
+        XCTAssertTrue(title.waitForExistence(timeout: patience), "Help needed does not hold \(tail). \(onScreen(app))")
+        reveal(title, in: app)
+        let page = find(app, "case.title")
+        tapUntil(title, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "\(tail)'s card did not open its page. \(onScreen(app))")
+        XCTAssertTrue(app.navigationBars["Emergency case"].exists, "The page is not the Emergency case. \(onScreen(app))")
     }
 
     /// Profile, then My cases, under My proposals: below the fold, where a
@@ -3227,7 +3162,7 @@ final class ScreensUITests: XCTestCase {
             // The case's form and its page after "Send" are a sheet; the
             // closed case's page has its photos under its steps.
             || name.hasPrefix("case-")
-            // The responders' lists have a photo on every row (#209).
+            // Lists of cases had a photo on every row (#209).
             || name.hasPrefix("cases-")
             // The "+" menu on Help needed (#230), and the gallery's sort
             // menu (#231).
