@@ -518,7 +518,8 @@ defined, one iOS version, nothing that signs.
   and the walk read the web card's "120 points · 2 badges". A tap opens
   **the pop-up** (`AchievementsView.swift`): the screen dimmed by 45 %
   and a clear-glass island (`.glassEffect(.clear, in: .rect(cornerRadius:
-  34))`) growing out of the card's place (a spring; a 0.2 s cross-fade
+  34))`), frosted inside with the system's `.regularMaterial` so Social
+  does not show through its words, growing out of the card's place (a spring; a 0.2 s cross-fade
   with Reduce Motion), as tall as what it holds and scrolled only when
   that does not fit. Closed by a tap outside, a swipe down on its top or
   its `xmark`. **Friends**: "Friends ›" pushes the ranked list, "This
