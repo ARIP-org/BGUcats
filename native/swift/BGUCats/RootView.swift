@@ -120,7 +120,7 @@ struct TabsView: View {
             }
         }
         .tint(.orange)
-        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabBarFollowsScroll()
         .fullScreenCover(item: $scanning) { opening in
             // The terms are asked over the camera too: a dialog of the
             // tabs' cannot show while the cover is up.
