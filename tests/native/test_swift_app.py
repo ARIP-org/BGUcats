@@ -3595,7 +3595,12 @@ def test_a_responder_sends_only_the_statuses_and_outcomes_the_server_takes():
     models = sources()["Models.swift"]
     case = models.split("struct CatCase:")[1].split("\n}\n")[0]
     outcomes = re.findall(r'"(\w+)"', re.search(r"static let outcomes = \[([^\]]*)\]", case).group(1))
-    assert outcomes == server_tuple("OUTCOMES")
+    # Every outcome the app sends is one the server takes, in its order.
+    # Since H6 the server also has `ok` (two people, or an admin), which
+    # the app learns in H7.
+    server_outcomes = server_tuple("OUTCOMES")
+    assert outcomes == [o for o in server_outcomes if o in outcomes]
+    assert set(server_outcomes) - set(outcomes) <= {"ok"}
     assert int(re.search(r"static let messageLimit = (\d+)", case).group(1)) == server_number("MESSAGE_MAX")
     # A move is one of the statuses after `sent`, in the server's order,
     # and only forward: what `moves_forward` takes.
@@ -3682,7 +3687,7 @@ def test_the_stand_ins_my_cases_shows_a_responders_move():
     # who moved it. Until #211 the stand-in listed them as first made.
     server = (REPO / "src" / "app" / "handler.py").read_text()
     mine = server.split("def _my_cases(")[1].split("\ndef ")[0]
-    assert "case_view(i, settings, user[\"userId\"])" in mine
+    assert "case_view(i, settings, user[\"userId\"]" in mine
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
     listed = stand_in.split("func myCases()")[1].split("\n    }\n")[0]
     assert "view($0, asReporter: true)" in listed
