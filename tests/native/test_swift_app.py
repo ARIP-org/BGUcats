@@ -5204,6 +5204,21 @@ def test_feeds_search_filters_on_the_phone():
     assert "HelpWords.matches($0, search)" in view
 
 
+def test_a_cases_camera_says_so_just_above_the_shutter():
+    # The owner, 2026-12-02: the line "Photos of the cat that needs help.
+    # Then the case form." sat at the top, under the close button, out of
+    # proportion. It sits just above the shutter now, in the bottom row.
+    scan = sources()["ScanView.swift"]
+    capture = scan.split("private var capture: some View {")[1].split("private var shutter: some View {")[0]
+    bottom = capture.split(".overlay(alignment: .bottom) {")[1]
+    assert "Text(CasesWords.startHint)" in bottom
+    row = "library\n                    Spacer()\n                    shutter"
+    assert bottom.index('.accessibilityIdentifier("scan.case-hint")') < bottom.index(row)
+    assert ".padding(.top, 64)" not in capture
+    top = capture.split(".overlay(alignment: .bottom) {")[0]
+    assert "CasesWords.startHint" not in top
+
+
 def test_the_walk_holds_feeds_bar_tabs_and_cards():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     # Feed has no title: the walk knows it by its row.
