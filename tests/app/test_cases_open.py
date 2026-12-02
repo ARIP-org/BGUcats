@@ -311,6 +311,7 @@ def test_a_stopped_member_still_reads_but_cannot_open(members):
         "member": False,
         "responder": False,
         "open": True,
+        "alerts": False,
     }
 
 
