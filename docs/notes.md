@@ -78,6 +78,15 @@ an hour that a sentence would have saved.
   that the events Lambda keeps current. The same shape as hiding a post
   (`modAction`, B8b). Widening the role was the other way, and is the
   owner's lane (`infra/`).
+- **Nor on what an index's copy says of an item.** An index holds a copy
+  of each item, and the copy can say `visible` a moment after the item
+  says `removed`. My posts was built from the author index's copy of each
+  post's `status`, and the phone reads it again the moment the author
+  comes back from deleting one: the post was there again (2026-12-02,
+  "I can't delete some posts", build 134). Every list of posts now reads
+  the posts themselves by key (`_posts_now` in `src/app/handler.py`); an
+  index says which ones to read, never what they are.
+  `tests/app/test_posts.py` plays the lag with `LaggingIndexes`.
 - **Mocks are always consistent.** moto answers every read with the latest
   write, so none of the above can fail in a unit test. They were found by
   running real calls against a real table.
@@ -308,6 +317,15 @@ an hour that a sentence would have saved.
   shadow on the clipped layer disappears. And CSS's own default,
   `transition: all 0s`, names every property: only a transition that
   takes time counts.
+- **A change made in one list is a change to every list on screen.**
+  Each of the Swift app's lists of posts is its own `FeedModel`, and
+  Feed reads itself again only when pulled. A post deleted in My posts,
+  on a cat's page or on one's own page left that list and stayed in
+  Feed, so it looked undeleted until Feed was pulled down or the post
+  deleted a second time there (build 134, 2026-12-02). A delete is now told to
+  every list (`Posts` in `FeedView.swift`, as `People` tells a block).
+  The walk never saw it: it deletes from Feed and looks at Feed. Ask of
+  any change made on one screen which other screens already hold it.
 
 ## GitHub
 

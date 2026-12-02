@@ -105,6 +105,49 @@ def test_not_for_someone_else_s_encounter(campus):  # noqa: F811
     assert propose(email=ADMIN)[0] == 403
 
 
+def stored(world, proposal_id=PROPOSAL):
+    return world["social"].get_item(
+        Key={"PK": f"PROPOSAL#{proposal_id}", "SK": "META"}
+    )["Item"]
+
+
+def test_about_is_optional_cleaned_and_kept_with_the_proposal(campus):  # noqa: F811
+    encounter(campus)
+    about = "  Sleeps under the   bench\u200b by the library.\n\n\n\nVery shy.  "
+    status, body = propose(about=about)
+    assert status == 200
+    said = "Sleeps under the bench by the library.\n\nVery shy."
+    assert body["proposal"]["about"] == said
+    assert stored(campus)["about"] == said
+    mine = call("GET", "/api/v1/me/proposals", email=HELPER)[1]["proposals"]
+    assert mine[0]["about"] == said
+    (listed,) = desk_proposals()
+    assert listed["about"] == said
+
+
+def test_without_about_nothing_is_stored(campus):  # noqa: F811
+    encounter(campus)
+    encounter(campus, session="01JD0000000000000000000SE2", photo="01JD0000000000000000000PH2")
+    assert propose()[1]["proposal"]["about"] == ""
+    assert "about" not in stored(campus)
+    # Only spaces is nothing too.
+    status, body = propose(OTHER_PROPOSAL, session="01JD0000000000000000000SE2", about=" \n ")
+    assert status == 200 and body["proposal"]["about"] == ""
+    assert "about" not in stored(campus, OTHER_PROPOSAL)
+
+
+def test_about_is_at_most_280_characters_of_text(campus):  # noqa: F811
+    encounter(campus)
+    # Counted in code points after cleaning, as the cat's description is.
+    assert propose(about="🐈" * 280)[0] == 200
+    encounter(campus, session="01JD0000000000000000000SE2", photo="01JD0000000000000000000PH2")
+    for bad in ("x" * 281, 42, ["words"]):
+        status, body = propose(
+            OTHER_PROPOSAL, session="01JD0000000000000000000SE2", about=bad
+        )
+        assert status == 400 and "about" in body["error"], bad
+
+
 def test_capture_may_answer_a_new_cat(campus):  # noqa: F811
     encounter(campus)
     body = {
@@ -208,6 +251,43 @@ def test_approving_makes_the_cat_labels_the_encounter_and_publishes_the_post(
     assert (
         desk_call("POST", f"/api/proposals/{PROPOSAL}/approve")[1]["catId"] == PROPOSAL
     )
+
+
+def test_approving_makes_about_the_new_cats_description(campus):  # noqa: F811
+    encounter(campus)
+    propose(about="Sleeps under the bench by the library.\nVery shy.")
+    status, _ = desk_call(
+        "POST", f"/api/proposals/{PROPOSAL}/approve", {"name": "Hummus"}
+    )
+    assert status == 200
+    cat = call("GET", f"/api/v1/cats/{PROPOSAL}", email=HELPER)[1]["cat"]
+    assert cat["bio"] == "Sleeps under the bench by the library.\nVery shy."
+    item = campus["data"].get_item(Key={"PK": f"CAT#{PROPOSAL}", "SK": "META"})
+    assert item["Item"]["bio"] == cat["bio"]
+    # The admins' own notes stay theirs.
+    assert item["Item"]["notes"] == ""
+
+
+def test_approving_without_about_leaves_no_description(campus):  # noqa: F811
+    encounter(campus)
+    propose()
+    desk_call("POST", f"/api/proposals/{PROPOSAL}/approve", {"name": "Hummus"})
+    item = campus["data"].get_item(Key={"PK": f"CAT#{PROPOSAL}", "SK": "META"})
+    assert "bio" not in item["Item"]
+    assert call("GET", f"/api/v1/cats/{PROPOSAL}", email=HELPER)[1]["cat"]["bio"] == ""
+
+
+def test_merging_leaves_the_known_cats_description_alone(campus):  # noqa: F811
+    campus["data"].update_item(
+        Key={"PK": f"CAT#{SIMBA}", "SK": "META"},
+        UpdateExpression="SET bio = :bio",
+        ExpressionAttributeValues={":bio": "The admins' own words."},
+    )
+    encounter(campus)
+    propose(about="A cat nobody has seen before.")
+    desk_call("POST", f"/api/proposals/{PROPOSAL}/merge", {"catId": SIMBA})
+    cat = call("GET", f"/api/v1/cats/{SIMBA}", email=HELPER)[1]["cat"]
+    assert cat["bio"] == "The admins' own words."
 
 
 def test_approving_without_a_name_needs_one(campus):  # noqa: F811

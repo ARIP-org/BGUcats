@@ -1592,8 +1592,9 @@ def _user_posts(user, user_id, **_):
         ScanIndexForward=False,
         Limit=FEED_QUERY,
     )["Items"]
-    visible = [i for i in items if i.get("status") == "visible"][:FEED_PAGE]
-    return {"cards": _cards(visible, user)}
+    # Those the index says are public, then as they are now (`_posts_now`).
+    listed = [i for i in items if _public(i)][:FEED_PAGE]
+    return {"cards": _cards(_posts_now(listed, _public), user)}
 
 
 # --------------------------------------------------------------------------
@@ -1863,16 +1864,54 @@ def _decode_cursor(text_value):
         raise ApiError(400, "not a cursor from this API", code="bad_cursor")
 
 
-def _batch_get(table, keys):
+def _batch_get(table, keys, consistent=False):
     """Items by key, any number of them, in no particular order."""
     found, name, client = [], table.name, table.meta.client
     for start in range(0, len(keys), BATCH_GET_LIMIT):
-        request = {name: {"Keys": keys[start : start + BATCH_GET_LIMIT]}}
+        request = {
+            name: {
+                "Keys": keys[start : start + BATCH_GET_LIMIT],
+                "ConsistentRead": consistent,
+            }
+        }
         while request:
             answer = client.batch_get_item(RequestItems=request)
             found += answer["Responses"].get(name, [])
             request = answer.get("UnprocessedKeys") or None
     return found
+
+
+def _posts_now(items, keep):
+    """The posts an index listed, each read again by its own key, in the
+    index's order, keeping those `keep` accepts as they are now.
+
+    An index is a copy of the table that DynamoDB brings up to date a
+    moment after each write, and it can never be read consistently
+    (docs/notes.md, "DynamoDB"). Right after an author deletes a post, the
+    lists built from an index can still hold it as it was, `visible`; the
+    app reads them again at once (Social's grid as the author comes back
+    from My posts), and the post was there again: "I can't delete some
+    posts". So whether a post is shown is decided from the post itself.
+    One read of each post on the page, which is at most a page."""
+    if not items:
+        return []
+    now = {
+        post["PK"]: post
+        for post in _batch_get(
+            social_table,
+            [{"PK": item["PK"], "SK": item["SK"]} for item in items],
+            consistent=True,
+        )
+    }
+    return [
+        now[item["PK"]]
+        for item in items
+        if item["PK"] in now and keep(now[item["PK"]])
+    ]
+
+
+def _public(post):
+    return post.get("status") == "visible"
 
 
 def _post_photos_ok(session_id, photo_ids, email):
@@ -2030,6 +2069,7 @@ def proposal_view(item):
         "proposalId": item["proposalId"],
         "sessionId": item["sessionId"],
         "nameIdea": item.get("nameIdea") or "",
+        "about": item.get("about") or "",
         "coat": item.get("coat"),
         "regionId": item.get("regionId"),
         "traits": list(item.get("traits") or []),
@@ -2056,6 +2096,10 @@ def _create_proposal(user, body, **_):
     proposal_id = api.ulid_param(body, "proposalId")
     session_id = api.ulid_param(body, "sessionId")
     idea = text.clean(body.get("nameIdea"), "nameIdea", 24, required=False)
+    # Cleaned as the cat's description is, which it becomes if approved.
+    about = text.clean(
+        body.get("about"), "about", proposals.ABOUT_MAX, required=False, multiline=True
+    )
     coat = body.get("coat")
     if coat is not None and coat not in proposals.COATS:
         raise ApiError(400, f"coat is one of {', '.join(proposals.COATS)}")
@@ -2106,6 +2150,8 @@ def _create_proposal(user, body, **_):
         "GSI1PK": f"PROPOSER#{user['userId']}",
         "GSI1SK": now,
     }
+    if about:
+        item["about"] = about  # absent when nothing was said
     try:
         social_table.put_item(Item=item, ConditionExpression="attribute_not_exists(PK)")
     except social_table.meta.client.exceptions.ConditionalCheckFailedException:
@@ -2498,13 +2544,28 @@ def _get_feed(user, query, **_):
             start_key = page["LastEvaluatedKey"]
             continue
         month, start_key = _previous_month(month), None
+    # Whether the index filled the page, decided before anything is left
+    # out below: a page one short because a post went a moment ago is not
+    # the feed's end, and the cursor still goes on from where it stopped.
+    filled = len(entries) == FEED_PAGE
+    # A post the index still holds a moment after it was deleted or hidden
+    # is left out; one moved to another cat shows that cat (`_posts_now`).
+    now = {
+        post["PK"]: post
+        for post in _posts_now([e for kind, e in entries if kind == "post"], _public)
+    }
+    entries = [
+        (kind, now[entry["PK"]] if kind == "post" else entry)
+        for kind, entry in entries
+        if kind != "post" or entry["PK"] in now
+    ]
     posts = iter(_cards([e for kind, e in entries if kind == "post"], user, friends))
     cards = [
         next(posts) if kind == "post" else _vote_card(entry, user, friends)
         for kind, entry in entries
     ]
     answer = {"cards": [card for card in cards if card]}
-    if month >= FEED_START and (len(entries) == FEED_PAGE or queries == FEED_QUERIES):
+    if month >= FEED_START and (filled or queries == FEED_QUERIES):
         answer["cursor"] = _encode_cursor(
             {"month": month, "key": start_key, "cats": sorted(voted)}
         )
@@ -2518,7 +2579,13 @@ def _my_posts(user, **_):
         KeyConditionExpression=Key("GSI1PK").eq(f"AUTHOR#{user['userId']}"),
         ScanIndexForward=False,
     )
-    return {"cards": _cards([i for i in items if i.get("status") != "removed"], user)}
+    # Every state but removed, as each post is now: the author reads this
+    # list again the moment they come back from deleting one (`_posts_now`).
+    mine = _posts_now(
+        [i for i in items if i.get("status") != "removed"],
+        lambda post: post.get("status") != "removed",
+    )
+    return {"cards": _cards(mine, user)}
 
 
 def _cat_posts(user, cat_id, **_):
@@ -2529,7 +2596,11 @@ def _cat_posts(user, cat_id, **_):
         Limit=FEED_PAGE,
     )["Items"]
     hidden = _hidden(user["userId"])
-    return {"cards": _cards([i for i in items if i["authorId"] not in hidden], user)}
+    posts = _posts_now(
+        [i for i in items if i["authorId"] not in hidden],
+        lambda post: _public(post) and post.get("catId") == cat_id,
+    )
+    return {"cards": _cards(posts, user)}
 
 
 # --------------------------------------------------------------------------

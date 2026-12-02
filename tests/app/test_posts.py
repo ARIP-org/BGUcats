@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 import pytest
+from boto3.dynamodb.conditions import Key
 from boto3.dynamodb.types import TypeSerializer
 
 from app import handler
@@ -198,6 +199,100 @@ def test_deleting_a_post_takes_it_out_of_every_list_and_count(campus):
     )  # again: the same
 
 
+class LaggingIndexes:
+    """The social table, its indexes answering as they did a moment ago.
+
+    DynamoDB copies a write to an index after the write, and an index can
+    never be read consistently (docs/notes.md, "DynamoDB"); moto copies at
+    once, so the lag is played here. While `recording`, each index query's
+    answer is kept; after, the same query gets the kept answer, as a read
+    that reaches the index before the write does. Everything else is the
+    table itself."""
+
+    def __init__(self, table):
+        self.table = table
+        self.kept = {}
+        self.recording = True
+
+    def __getattr__(self, name):
+        return getattr(self.table, name)
+
+    def query(self, **kwargs):
+        if "IndexName" not in kwargs:
+            return self.table.query(**kwargs)
+        condition = kwargs["KeyConditionExpression"].get_expression()["values"]
+        key = (kwargs["IndexName"], tuple(getattr(v, "name", v) for v in condition))
+        if self.recording or key not in self.kept:
+            self.kept[key] = self.table.query(**kwargs)
+        return self.kept[key]
+
+
+def test_a_deleted_post_is_not_listed_again_while_the_indexes_catch_up(
+    campus, monkeypatch
+):
+    """The owner, on TestFlight build 134 (2026-12-02): "I can't delete some
+    posts that I did." The delete was done; the lists the phone reads again
+    right after it (Social's grid and My posts, as the author comes back)
+    were built from an index's copy, which still said `visible`, and the
+    post was there again. Every list now reads its posts themselves."""
+    make_post()
+    published(campus["social"], POST)
+    me = call("GET", "/api/v1/me", email=HELPER)[1]["userId"]
+    lists = (
+        ("/api/v1/me/posts", HELPER),
+        ("/api/v1/feed", ADMIN),
+        (f"/api/v1/cats/{CAT}/posts", ADMIN),
+        (f"/api/v1/users/{me}/posts", ADMIN),
+        (f"/api/v1/users/{me}/posts", HELPER),
+    )
+    lagging = LaggingIndexes(campus["social"])
+    monkeypatch.setattr(handler, "social_table", lagging)
+    for path, who in lists:
+        assert [c["postId"] for c in call("GET", path, email=who)[1]["cards"]] == [
+            POST
+        ], path
+    lagging.recording = False
+
+    assert call("DELETE", f"/api/v1/posts/{POST}", email=HELPER)[0] == 200
+    # The indexes still hold it as it was...
+    author = lagging.query(
+        IndexName="GSI1", KeyConditionExpression=Key("GSI1PK").eq(f"AUTHOR#{me}")
+    )["Items"]
+    assert [(i["postId"], i["status"]) for i in author] == [(POST, "visible")]
+    # ...and no list shows it.
+    for path, who in lists:
+        assert call("GET", path, email=who)[1]["cards"] == [], path
+
+
+def test_a_list_shows_a_post_as_it_is_now(campus, monkeypatch):
+    """The same lag the other way: an admin hid a post, or a label moved
+    it to another cat, a moment ago. The feed leaves the hidden one out,
+    and a cat's list shows only what is that cat's now."""
+    make_post()
+    published(campus["social"], POST)
+    lagging = LaggingIndexes(campus["social"])
+    monkeypatch.setattr(handler, "social_table", lagging)
+    assert len(call("GET", "/api/v1/feed", email=ADMIN)[1]["cards"]) == 1
+    assert len(call("GET", f"/api/v1/cats/{CAT}/posts")[1]["cards"]) == 1
+    lagging.recording = False
+    campus["social"].update_item(
+        Key={"PK": f"POST#{POST}", "SK": "META"},
+        UpdateExpression="SET catId = :other",
+        ExpressionAttributeValues={":other": "01JD0000000000000000000CA9"},
+    )
+    assert call("GET", f"/api/v1/cats/{CAT}/posts")[1]["cards"] == []
+    campus["social"].update_item(
+        Key={"PK": f"POST#{POST}", "SK": "META"},
+        UpdateExpression="SET #s = :hidden",
+        ExpressionAttributeNames={"#s": "status"},
+        ExpressionAttributeValues={":hidden": "hidden"},
+    )
+    assert call("GET", "/api/v1/feed", email=ADMIN)[1]["cards"] == []
+    # Its author still finds it in their own list, as it is: hidden.
+    (mine,) = call("GET", "/api/v1/me/posts", email=HELPER)[1]["cards"]
+    assert mine["state"] == "hidden"
+
+
 def test_sending_the_same_post_again_is_the_same_post(campus):
     first = make_post()[1]["post"]
     again = make_post(text="different words")[1]["post"]
@@ -268,6 +363,48 @@ def test_the_feed_pages_newest_first(campus, monkeypatch):
         if not cursor:
             break
     assert seen == ["P4", "P3", "P2", "P1", "P0"]
+
+
+def test_a_full_page_short_of_a_deleted_post_still_goes_on(campus, monkeypatch):
+    """The feed's index can still list a post a moment after it went. The
+    page is then one card short, but the index filled it, so the cursor
+    still goes on: the phone would otherwise take the feed as ended and
+    never reach the older posts until a refresh."""
+    monkeypatch.setattr(handler, "FEED_PAGE", 2)
+    social = campus["social"]
+    for n in range(5):
+        social.put_item(
+            Item={
+                "PK": f"POST#P{n}",
+                "SK": "META",
+                "postId": f"P{n}",
+                "authorId": "someone",
+                "photoIds": [],
+                "status": "visible",
+                "createdAt": f"2026-11-0{n + 1}T00:00:00Z",
+                "GSI2PK": "FEED#2026-11",
+                "GSI2SK": f"2026-11-0{n + 1}T00:00:00Z#P#P{n}",
+            }
+        )
+    lagging = LaggingIndexes(social)
+    monkeypatch.setattr(handler, "social_table", lagging)
+    status, first = _call_with_query("/api/v1/feed", None)
+    assert status == 200 and [c["postId"] for c in first["cards"]] == ["P4", "P3"]
+    lagging.recording = False
+    social.delete_item(Key={"PK": "POST#P4", "SK": "META"})
+
+    status, page = _call_with_query("/api/v1/feed", None)
+    assert status == 200 and [c["postId"] for c in page["cards"]] == ["P3"]
+    assert page.get("cursor"), "a full page from the index has a next one"
+    # The index has caught up by the next page.
+    monkeypatch.setattr(handler, "social_table", social)
+    seen, cursor = ["P3"], page["cursor"]
+    while cursor:
+        status, page = _call_with_query("/api/v1/feed", {"cursor": cursor})
+        assert status == 200
+        seen += [c["postId"] for c in page["cards"]]
+        cursor = page.get("cursor")
+    assert seen == ["P3", "P2", "P1", "P0"]
 
 
 def _call_with_query(path, query):

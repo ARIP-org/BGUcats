@@ -9,3 +9,7 @@ TRAITS = ("friendly", "shy", "ear-tipped", "kitten", "collar")
 ELSEWHERE = "elsewhere"
 
 STATUSES = ("open", "approved", "merged", "rejected")
+
+# "About": what the person says of the cat, optional. Approved, it becomes
+# the new cat's public description (`bio`), which takes as much.
+ABOUT_MAX = 280

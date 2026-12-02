@@ -202,6 +202,33 @@ in the app looks wrong. A person acting while the table is read can show
 as a difference that the next run does not. A real difference is put
 right by the Lambda the next time one of that person's items changes.
 
+## Clearing staging's posts
+
+Staging's posts are test data; `scripts/wipe_staging_posts.py` (since
+2026-12-02, the owner's ask after TestFlight build 134) deletes all of
+them. The owner runs it from a codespace; nothing in CI or a Claude
+session does. Without `--yes` it only counts:
+
+```
+aws sso login --profile bgucats-staging-admin --use-device-code   # serves -ro too
+AWS_PROFILE=bgucats-staging-admin python scripts/wipe_staging_posts.py         # counts
+AWS_PROFILE=bgucats-staging-admin python scripts/wipe_staging_posts.py --yes   # deletes
+AWS_PROFILE=bgucats-staging-ro python scripts/recount.py   # a minute later
+```
+
+It stops, before reading anything, on a profile that is not
+`bgucats-staging-*` (the production and management ones by name), on
+leftover `AWS_ACCESS_KEY_ID`, and on credentials of any account but the
+one `infra/main/backend/staging.hcl` names (586943192664). In
+`bgucats-social` it deletes every post with its likes, the reports of
+posts and their one-per-person rows, and the posting rate counters; it
+sets each cat's `posts` and `likes` to 0 and removes `lastSeenAt`; and it
+takes `postId` off the encounters that name one, which the events Lambda
+hears and counts each person's posts, points and badges, and the cats'
+popularity, again from. The dataset, proposals, votes and feedings stay.
+The recount should then report nothing; a phone that read a list before
+shows it until it reads again (pull down).
+
 ## Rollback
 
 ```bash

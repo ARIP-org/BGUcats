@@ -1342,6 +1342,7 @@ def _get_proposals(query, **_):
                 "proposalId": item["proposalId"],
                 "sessionId": item["sessionId"],
                 "nameIdea": item.get("nameIdea") or "",
+                "about": item.get("about") or "",
                 "coat": item.get("coat"),
                 "regionId": item.get("regionId"),
                 "traits": list(item.get("traits") or []),
@@ -1419,6 +1420,10 @@ def _approve_proposal(proposal_id, body, email, **_):
         public["coat"] = proposal["coat"]
     if proposal.get("regionId") in regions.ids():
         public["usualRegionId"] = proposal["regionId"]
+    if proposal.get("about"):
+        # What the person said about it: the cat's public description,
+        # which an admin may change on the cat as any other.
+        public["bio"] = proposal["about"]
     if public:
         _update_cat(cat_id, public)
     _assign_session(proposal["sessionId"], {"catId": cat_id}, email)

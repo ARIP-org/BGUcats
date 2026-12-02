@@ -583,6 +583,20 @@ struct PostActions: ViewModifier {
                     Task { await model.catchUpUnblocks() }
                 }
             }
+            // A post deleted in another list (My posts, a cat's page, one's
+            // own page) leaves this one too, at once. Feed never reads
+            // itself again unasked, so it kept a post deleted elsewhere,
+            // and the post looked undeleted (build 134, 2026-12-02).
+            .onReceive(NotificationCenter.default.publisher(for: Posts.deleted)) { note in
+                if let postId = Posts.read(note) {
+                    model.forget(postId)
+                }
+            }
+            // A list out of sight that did not hear it drops it when it
+            // shows next.
+            .onAppear {
+                model.forgetDeleted()
+            }
     }
 
     private var noteShown: Binding<Bool> {
@@ -605,6 +619,33 @@ struct PostActions: ViewModifier {
 extension View {
     func postActions(_ model: FeedModel, world: World) -> some View {
         modifier(PostActions(model: model, world: world))
+    }
+}
+
+/// The member's posts deleted this launch, told to every list of posts
+/// (`People` does the same for a block). A list read again a moment after
+/// a delete leaves the post out too, whatever the server's lists still
+/// hold of it (`_posts_now` in src/app/handler.py).
+enum Posts {
+    static let deleted = Notification.Name("bgucats.posts.deleted")
+
+    private(set) static var gone: Set<String> = []
+
+    static func post(deleted postId: String) {
+        gone.insert(postId)
+        NotificationCenter.default.post(name: deleted, object: nil, userInfo: ["postId": postId])
+    }
+
+    static func read(_ note: Notification) -> String? {
+        note.userInfo?["postId"] as? String
+    }
+
+    /// The cards without the posts deleted this launch.
+    static func kept(_ cards: [FeedCard]) -> [FeedCard] {
+        cards.filter { card in
+            guard let post = card.post else { return true }
+            return !gone.contains(post.id)
+        }
     }
 }
 
@@ -726,7 +767,7 @@ final class FeedModel: ObservableObject {
         unblocksRead = People.unblocks
         do {
             let page = try await read(nil)
-            cards = page.cards
+            cards = Posts.kept(page.cards)
             cursor = page.cursor
             hasMore = page.cursor != nil
             phase = .loaded
@@ -768,7 +809,7 @@ final class FeedModel: ObservableObject {
         do {
             let page = try await read(from)
             let known = Set(cards.map(\.id))
-            cards += page.cards.filter { !known.contains($0.id) }
+            cards += Posts.kept(page.cards).filter { !known.contains($0.id) }
             cursor = page.cursor
             hasMore = page.cursor != nil
             world.trail.mark("\(kind): \(FeedModel.counted(page, true))")
@@ -821,16 +862,20 @@ final class FeedModel: ObservableObject {
     }
 
     /// Leaves the feed at once, then asks the server; a refusal puts the
-    /// card back where it was and says why.
+    /// card back where it was and says why. The server is asked even when
+    /// the list was read again while the question was up and the card is
+    /// no longer in it: the member said delete. Once deleted, every other
+    /// list drops it too (`Posts`).
     func delete(_ post: Post) async {
         toDelete = nil
-        guard let index = place(of: post.id) else { return }
-        let card = cards.remove(at: index)
+        let index = place(of: post.id)
+        let card = index.map { cards.remove(at: $0) }
         do {
             try await world.backend.deletePost(postId: post.id)
             world.trail.mark("post: deleted")
+            Posts.post(deleted: post.id)
         } catch {
-            if !cards.contains(where: { $0.id == card.id }) {
+            if let card, let index, !cards.contains(where: { $0.id == card.id }) {
                 cards.insert(card, at: min(index, cards.count))
             }
             world.trail.mark("post: delete failed (\((error as? ApiError)?.status ?? 0))")
@@ -843,6 +888,20 @@ final class FeedModel: ObservableObject {
     /// leaves them out of every list read after.
     func keepApart(_ userId: String) {
         cards.removeAll { $0.post?.author.userId == userId }
+    }
+
+    /// A post deleted in another list leaves this one.
+    func forget(_ postId: String) {
+        cards.removeAll { $0.post?.id == postId }
+    }
+
+    /// Every post deleted this launch leaves this list: for a list that
+    /// was out of sight when it was deleted.
+    func forgetDeleted() {
+        let kept = Posts.kept(cards)
+        if kept.count != cards.count {
+            cards = kept
+        }
     }
 
     /// A tap on a name on a vote card: the member's vote moves to it, or,
@@ -1101,7 +1160,13 @@ struct PostCard: View {
                 .overlay {
                     // The thumbnail first, then the photo over it.
                     if post.photos.count == 1 {
+                        // Drawn to fill the frame and clipped: a clip cuts
+                        // what is drawn, not what is touched, so a photo
+                        // taller than 4:5 lay over the menu above it. The
+                        // photo takes no touch; the menu, the author and
+                        // the cat stay reachable.
                         PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos, preview: post.photos[0].thumb)
+                            .allowsHitTesting(false)
                     } else {
                         TabView {
                             ForEach(post.photos) { photo in

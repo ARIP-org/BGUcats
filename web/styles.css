@@ -519,6 +519,16 @@ input::placeholder {
   font-size: 13px;
 }
 
+/* A proposal's "About", as the person wrote it: their line breaks kept. */
+.proposal-about {
+  margin: 4px 0 2px;
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--line-strong);
+  font-size: 14px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 a.place {
   color: var(--ginger-deep);
   text-decoration: none;
