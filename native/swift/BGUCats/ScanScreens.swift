@@ -21,9 +21,10 @@ struct WhichCatSheet: View {
     let meet: (Cat) -> Void
     let newCat: (ScanFlow.Proposal) -> Void
     let retry: () -> Void
+    /// The primary button's word: "Meet" in Scan, "Choose" for a new post.
+    var verb = "Meet"
     @State private var browsing = false
     @State private var naming = false
-    @State private var namingDetent: PresentationDetent = .medium
 
     var body: some View {
         VStack(spacing: 16) {
@@ -81,7 +82,7 @@ struct WhichCatSheet: View {
                     meet(cat)
                 }
             } label: {
-                Text(chosen.map { "Meet \($0.shownName)" } ?? "Choose a cat")
+                Text(chosen.map { "\(verb) \($0.shownName)" } ?? "Choose a cat")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
             }
@@ -103,11 +104,11 @@ struct WhichCatSheet: View {
             .presentationDetents([.large])
         }
         .sheet(isPresented: $naming) {
-            NewCatSheet(detent: $namingDetent) { proposal in
+            NewCatSheet { proposal in
                 naming = false
                 newCat(proposal)
             }
-            .presentationDetents([.medium, .large], selection: $namingDetent)
+            .presentationDetents([.large])
         }
     }
 
@@ -244,155 +245,110 @@ struct BrowseAllSheet: View {
     }
 }
 
-/// "New cat" (§15): a name to suggest, and "Add cat". Below it, folded
-/// away, what the app always asked of a new cat (its coat, where it hangs
-/// out, anything else), every answer optional: it is what an admin reads
-/// to tell the cat from the others.
+/// "New cat" (§15), a whole page (the owner, 2026-12-02: not a name
+/// alone): everything a new cat's proposal holds, each answer optional,
+/// the name to suggest first, then its coat, where it hangs out and what
+/// else is true of it; and "Add cat". It is what an admin reads to tell
+/// the cat from the others.
 struct NewCatSheet: View {
-    /// Opened all the way when the details are, so every answer is in sight.
-    @Binding var detent: PresentationDetent
     let add: (ScanFlow.Proposal) -> Void
     @State private var proposal = ScanFlow.Proposal()
-    @State private var more = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Text("New cat")
-                    .font(.headline)
-                HStack {
-                    Button {
-                        dismiss()
-                    } label: {
-                        Image(systemName: "xmark")
-                            .frame(width: 44, height: 44)
-                    }
-                    .glassEffect(.regular.interactive(), in: .circle)
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("new.close")
-                    Spacer()
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Name idea · optional", text: nameIdea, prompt: Text("e.g. Hummus"))
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .accessibilityLabel("Name idea · optional")
+                        .accessibilityIdentifier("new.name")
+                } header: {
+                    Text("Suggest a name")
+                } footer: {
+                    Text("It becomes the first option of the cat's name poll.")
                 }
-            }
-            .padding(.top, 16)
-            ScrollView {
-                VStack(spacing: 14) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "pencil")
-                            .foregroundStyle(.secondary)
-                        TextField("Name idea · optional", text: nameIdea, prompt: Text("e.g. Hummus"))
-                            .textInputAutocapitalization(.words)
-                            .autocorrectionDisabled()
-                            .submitLabel(.done)
-                            .accessibilityLabel("Name idea · optional")
-                            .accessibilityIdentifier("new.name")
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(height: 52)
-                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
-                    Button {
-                        withAnimation(.snappy) {
-                            more.toggle()
-                            if more {
-                                detent = .large
-                            }
+                Section {
+                    Picker("Coat", selection: $proposal.coat) {
+                        Text("Not said").tag(String?.none)
+                        ForEach(Campus.coats) { choice in
+                            Text(choice.name).tag(Optional(choice.id))
                         }
-                    } label: {
-                        HStack {
-                            Text("Coat, place, more · optional")
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-                            Image(systemName: more ? "chevron.up" : "chevron.down")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityValue(more ? "open" : "closed")
-                    .accessibilityIdentifier("new.more")
-                    if more {
-                        VStack(alignment: .leading, spacing: 14) {
-                            LabeledContent("Coat") {
-                                Picker("Coat", selection: $proposal.coat) {
-                                    Text("Not said").tag(String?.none)
-                                    ForEach(Campus.coats) { choice in
-                                        Text(choice.name).tag(Optional(choice.id))
-                                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("new.coat")
+                    Picker("Where does it hang out?", selection: $proposal.regionId) {
+                        Text("Not said").tag(String?.none)
+                        ForEach(Campus.places + [Campus.elsewhere]) { choice in
+                            Text(choice.name).tag(Optional(choice.id))
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("new.where")
+                } header: {
+                    Text("Its look and its place")
+                }
+                Section {
+                    ForEach(Campus.traits) { trait in
+                        let chosen = proposal.traits.contains(trait.id)
+                        Button {
+                            toggle(trait.id)
+                        } label: {
+                            HStack {
+                                Text(trait.name)
+                                    .foregroundStyle(.primary)
+                                Spacer()
+                                if chosen {
+                                    Image(systemName: "checkmark")
+                                        .foregroundStyle(.orange)
+                                        .accessibilityHidden(true)
                                 }
-                                .pickerStyle(.menu)
-                                .tint(.orange)
-                                .accessibilityIdentifier("new.coat")
                             }
-                            LabeledContent("Where does it hang out?") {
-                                Picker("Where does it hang out?", selection: $proposal.regionId) {
-                                    Text("Not said").tag(String?.none)
-                                    ForEach(Campus.places + [Campus.elsewhere]) { choice in
-                                        Text(choice.name).tag(Optional(choice.id))
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                .tint(.orange)
-                                .accessibilityIdentifier("new.where")
-                            }
-                            Text("Anything else?")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                            traits
                         }
-                        .transition(.opacity)
+                        .accessibilityValue(chosen ? "chosen" : "not chosen")
+                        .accessibilityIdentifier("new.trait.\(trait.id)")
                     }
+                } header: {
+                    Text("Anything else?")
+                } footer: {
                     Text("An admin looks at every new cat before anyone else sees it.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
-            Button {
-                add(proposal)
-            } label: {
-                Text("Add cat")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
+            .navigationTitle("New cat")
+            .navigationBarTitleDisplayMode(.inline)
             .tint(.orange)
-            .controlSize(.large)
-            .accessibilityIdentifier("new.add")
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close", systemImage: "xmark") {
+                        dismiss()
+                    }
+                    .accessibilityIdentifier("new.close")
+                }
+            }
+            .safeAreaInset(edge: .bottom) {
+                Button {
+                    add(proposal)
+                } label: {
+                    Text("Add cat")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.orange)
+                .controlSize(.large)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
+                .accessibilityIdentifier("new.add")
+            }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
     }
 
     private var nameIdea: Binding<String> {
         Binding(get: { proposal.nameIdea }, set: { now in
             proposal.nameIdea = ScanFlow.cut(now, to: ScanFlow.nameLimit)
         })
-    }
-
-    /// The server's traits, each a capsule to turn on, kept in its order;
-    /// as many to a line as fit.
-    private var traits: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], alignment: .leading, spacing: 8) {
-            ForEach(Campus.traits) { trait in
-                let chosen = proposal.traits.contains(trait.id)
-                Button {
-                    toggle(trait.id)
-                } label: {
-                    Text(trait.name)
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 36)
-                        .foregroundStyle(chosen ? Color.white : .primary)
-                        .background(chosen ? Color.orange : Color(.tertiarySystemFill), in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityValue(chosen ? "chosen" : "not chosen")
-                .accessibilityIdentifier("new.trait.\(trait.id)")
-            }
-        }
     }
 
     private func toggle(_ trait: String) {
@@ -872,5 +828,206 @@ struct NewPostScreen: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(kept.count == 1 ? "1 photo" : "\(kept.count) photos")
         .accessibilityIdentifier("post.photos")
+    }
+}
+
+/// A new post from Feed's "+" (the owner, 2026-12-02): not the camera
+/// first, but the post, its photos chosen from the phone first. More can
+/// be added from the library or taken with the camera; then the words,
+/// the cat ("Which cat is it?", the model's guess over these photos) and
+/// "Location". Nothing is sent until "Post", which sends the photos as
+/// one encounter with the cat said, and the post behind them.
+struct ComposeScreen: View {
+    let world: World
+    @Binding var shots: [Chosen]
+    @Binding var text: String
+    @Binding var shareRegion: Bool
+    let catLine: String
+    let hasCat: Bool
+    let working: Bool
+    let cancel: () -> Void
+    let library: () -> Void
+    let camera: () -> Void
+    let chooseCat: () -> Void
+    let send: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                if shots.isEmpty {
+                    empty
+                } else {
+                    photos
+                }
+                VStack(alignment: .trailing, spacing: 6) {
+                    TextField("What was the cat up to?", text: $text, axis: .vertical)
+                        .lineLimit(3...8)
+                        .accessibilityIdentifier("compose.text")
+                        .onChange(of: text) { _, now in
+                            if ScanFlow.length(now) > ScanFlow.textLimit {
+                                text = ScanFlow.cut(now)
+                            }
+                        }
+                    if ScanFlow.length(text) > ScanFlow.textLimit - 40 {
+                        Text("\(ScanFlow.length(text))/\(ScanFlow.textLimit)")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(16)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 16)
+                VStack(spacing: 0) {
+                    Button(action: chooseCat) {
+                        HStack {
+                            Text("Cat")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(catLine)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(hasCat ? Color.primary : Color.orange)
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(16)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(shots.isEmpty)
+                    .accessibilityIdentifier("compose.cat")
+                    Divider().padding(.leading, 16)
+                    Toggle(isOn: $shareRegion) {
+                        Label("Location", systemImage: "mappin.and.ellipse")
+                    }
+                    .tint(.green)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .accessibilityIdentifier("compose.region")
+                    Text(shareRegion ? "Friends see roughly where, never the exact spot" : "Off: the spot stays with you")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 14)
+                }
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 16)
+            }
+            .padding(.top, 8)
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top) {
+            ZStack {
+                Text("New post")
+                    .font(.headline)
+                HStack {
+                    Button(action: cancel) {
+                        Image(systemName: "xmark")
+                            .frame(width: 44, height: 44)
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Cancel")
+                    .accessibilityIdentifier("compose.cancel")
+                    Spacer()
+                    Button(action: send) {
+                        if working {
+                            ProgressView()
+                        } else {
+                            Text("Post")
+                                .font(.headline)
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.orange)
+                    .disabled(working || shots.isEmpty || !hasCat)
+                    .accessibilityIdentifier("compose.post")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    /// No photo yet: the library first, the camera beside it.
+    private var empty: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "photo.on.rectangle.angled")
+                .font(.system(size: 44))
+                .foregroundStyle(.secondary)
+                .padding(.top, 24)
+            Text("Choose photos of the cat")
+                .font(.headline)
+            Button(action: library) {
+                Label("Choose from library", systemImage: "photo.on.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.orange)
+            .controlSize(.large)
+            .accessibilityIdentifier("compose.library")
+            Button(action: camera) {
+                Label("Take a photo", systemImage: "camera.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            .accessibilityIdentifier("compose.camera")
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 8)
+    }
+
+    /// The photos at 4:5, each with a way out, then two tiles to add more.
+    private var photos: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(shots) { shot in
+                    Image(uiImage: shot.thumb)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 240, height: 300)
+                        .clipShape(RoundedRectangle(cornerRadius: 28))
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                shots.removeAll { $0.id == shot.id }
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.footnote.weight(.bold))
+                                    .frame(width: 30, height: 30)
+                            }
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .padding(10)
+                            .accessibilityLabel("Leave out")
+                        }
+                }
+                VStack(spacing: 10) {
+                    addTile("photo.on.rectangle", "Library", id: "compose.library", action: library)
+                    addTile("camera.fill", "Camera", id: "compose.camera", action: camera)
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(shots.count == 1 ? "1 photo" : "\(shots.count) photos")
+        .accessibilityIdentifier("compose.photos")
+    }
+
+    private func addTile(_ symbol: String, _ title: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.title2)
+                Text(title)
+                    .font(.footnote.weight(.semibold))
+            }
+            .frame(width: 110, height: 145)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
     }
 }
