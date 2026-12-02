@@ -77,10 +77,12 @@ enum AppTab: String, CaseIterable {
     case feed, scan, social
 }
 
-/// One opening of Scan's cover, and the mode it opens in.
+/// One opening of Scan's cover, and the mode it opens in: a case's
+/// photos, or a new post from Feed's "+" (photos chosen first).
 struct ScanOpening: Identifiable {
     let id = UUID()
     let asCase: Bool
+    var compose = false
 }
 
 struct TabsView: View {
@@ -96,24 +98,26 @@ struct TabsView: View {
     @State private var scanning: ScanOpening?
 
     var body: some View {
+        // Scan opens the camera over the cats' gallery: the tab is chosen
+        // under it, so closing the camera lands on the gallery (the owner,
+        // 2026-12-02), not on the empty page it used to show. Tapped
+        // again, the tab opens the camera again.
         TabView(selection: Binding(get: { tab }, set: { chosen in
             if chosen == .scan {
                 scanning = ScanOpening(asCase: false)
-                world.trail.mark("tab: scan")
-            } else {
-                tab = chosen
             }
+            tab = chosen
         })) {
             Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed) {
-                // Its "+" opens Scan too: until the composer is reached
-                // from there, a new post starts with the camera.
                 FeedView(world: world, session: session, me: me) { asCase in
-                    scanning = ScanOpening(asCase: asCase)
+                    // "+" on Feed: a new post, its photos chosen first;
+                    // "Report emergency": the camera in its case mode.
+                    scanning = ScanOpening(asCase: asCase, compose: !asCase)
                     world.trail.mark(asCase ? "feed: report emergency" : "feed: new post")
                 }
             }
             Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {
-                Color.clear
+                CatsView(world: world, session: session)
             }
             Tab("Social", systemImage: "person.2.fill", value: AppTab.social) {
                 SocialView(world: world, session: session, me: me)
@@ -124,7 +128,7 @@ struct TabsView: View {
         .fullScreenCover(item: $scanning) { opening in
             // The terms are asked over the camera too: a dialog of the
             // tabs' cannot show while the cover is up.
-            ScanView(world: world, session: session, asCase: opening.asCase)
+            ScanView(world: world, session: session, asCase: opening.asCase, compose: opening.compose)
                 .termsDialog(session)
         }
         .onChange(of: tab) { _, opened in
