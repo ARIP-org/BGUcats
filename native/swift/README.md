@@ -76,9 +76,14 @@ for both sides.
 ## Working on it without a Mac
 
 Swift cannot be compiled on Linux. `.github/workflows/ios.yml` is the
-compiler and the eyes: on every pull request that touches `native/` with
-more than words (a change to `*.md` alone builds nothing), the `swift` job
-builds the app on a macOS runner, and the three `walk` jobs each run a
+compiler: on every pull request that touches `native/` with more than
+words (a change to `*.md` alone builds nothing), the `swift` job builds
+the app on a macOS runner. **Since 2026-12-02 the eyes are the owner's**:
+the walk is off unless the repository variable `IOS_WALK` is `on`, every
+merge of the Swift app goes to TestFlight, and he tests it on his phone
+and says what is wrong. Keep the UI tests compiling and true to the
+screens (the `swift` job builds them); a new screen need not add a walk
+step while the walk is off. When it is on, the three `walk` jobs each run a
 third of the UI tests in an iPhone simulator at the same time (every
 third test in name order, `scripts/ios_walk.py`) and keep their pictures
 as the run's artifacts `ios-swift-walk-1` to `-3` (`home-light.png`,
