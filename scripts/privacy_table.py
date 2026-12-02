@@ -194,7 +194,7 @@ KEYS = {
     "META": ((), "the main item of whatever its partition is"),
     # ---- bgucats-social: people
     "USER#": ((USER_ID,), "everything of one account, under its id"),
-    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member"),
+    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, whether they turned on case alerts (a volunteer, CA13: while on, the profile is also listed on an index for the events Lambda), how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member"),
     "IDENTITY#": ((EMAIL, USER_ID), "sign-in: from an email to its account"),
     "USERNAME#": ((USER_ID,), "from a username to its account"),
     "INVITE#": ((USER_ID,), "from an invite code to its account"),
@@ -238,7 +238,7 @@ KEYS = {
     "PROPOSAL#": ((CONTENT,), "a new-cat proposal, and who made it"),
     "PROPOSALS#": ((), "an index: proposals by state"),
     "PROPOSER#": ((USER_ID,), "an index: a person's own proposals"),
-    "REPORT#": ((CONTENT,), "a report: who reported, whom or what, and their note"),
+    "REPORT#": ((CONTENT, PHOTOS), "a report: who reported, whom or what, and their note; for a case (H6), a copy for the desk of what is wrong with the cat, its reporter's words, which photos, and its status, never its place"),
     "REPORTS#": ((), "an index: reports by state"),
     "REPORTED#": ((), "what was reported"),
     "BY#": ((CONTENT,), "who reported it"),
