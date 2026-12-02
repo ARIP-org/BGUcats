@@ -345,6 +345,15 @@ struct FeedView: View {
 
     // MARK: Feed
 
+    /// The first photos of the three posts after `card`, fetched to the
+    /// phone (not drawn) so they are there when the feed reaches them.
+    private func fetchAhead(after card: FeedCard) {
+        let cards = found
+        guard let at = cards.firstIndex(where: { $0.id == card.id }) else { return }
+        let next = cards[(at + 1)...].prefix(3).compactMap { $0.post?.photos.first }
+        world.photos.prefetch(next.compactMap { $0.medium ?? $0.thumb })
+    }
+
     /// The cards the search leaves: a post by its cat or its words, a vote
     /// card by its cat or the name voted for.
     private var found: [FeedCard] {
@@ -390,18 +399,25 @@ struct FeedView: View {
                 ScrollView {
                     LazyVStack(spacing: 28) {
                         ForEach(found) { card in
-                            switch card {
-                            case .post(let post):
-                                PostCard(post: post, world: world, model: model) { person in
-                                    world.trail.mark("feed: opened an author")
-                                    author = person
+                            Group {
+                                switch card {
+                                case .post(let post):
+                                    PostCard(post: post, world: world, model: model) { person in
+                                        world.trail.mark("feed: opened an author")
+                                        author = person
+                                    }
+                                    .opensCat { catId in
+                                        world.trail.mark("feed: opened a cat")
+                                        path.append(CatRoute(id: catId))
+                                    }
+                                case .vote(let vote):
+                                    VoteCard(vote: vote, world: world, model: model)
                                 }
-                                .opensCat { catId in
-                                    world.trail.mark("feed: opened a cat")
-                                    path.append(CatRoute(id: catId))
-                                }
-                            case .vote(let vote):
-                                VoteCard(vote: vote, world: world, model: model)
+                            }
+                            // The next posts' photos are fetched to the
+                            // phone while this one is read.
+                            .onAppear {
+                                fetchAhead(after: card)
                             }
                         }
                         // More pages while the whole feed is shown: a
@@ -424,6 +440,8 @@ struct FeedView: View {
                 } action: { _, offset in
                     scrolled(to: offset)
                 }
+                // Up anywhere brings the tab bar back, as it does this row.
+                .scrollMovesTabBar()
                 .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
             }
         }
@@ -485,6 +503,8 @@ struct FeedView: View {
                 } action: { _, offset in
                     scrolled(to: offset)
                 }
+                // Up anywhere brings the tab bar back, as it does this row.
+                .scrollMovesTabBar()
                 .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
             }
         }
@@ -1047,12 +1067,13 @@ struct PostCard: View {
             Color.clear
                 .aspectRatio(4.0 / 5.0, contentMode: .fit)
                 .overlay {
+                    // The thumbnail first, then the photo over it.
                     if post.photos.count == 1 {
-                        PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos)
+                        PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos, preview: post.photos[0].thumb)
                     } else {
                         TabView {
                             ForEach(post.photos) { photo in
-                                PhotoView(url: photo.medium ?? photo.thumb, photos: world.photos)
+                                PhotoView(url: photo.medium ?? photo.thumb, photos: world.photos, preview: photo.thumb)
                             }
                         }
                         .tabViewStyle(.page)

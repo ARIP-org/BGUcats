@@ -184,6 +184,8 @@ struct ProfileView: View {
         }
         .navigationTitle("Profile")
         .navigationBarTitleDisplayMode(.inline)
+        // Up anywhere brings the tab bar back.
+        .scrollMovesTabBar()
         .navigationDestination(isPresented: $showsPosts) {
             MyPostsView(world: world, session: session)
         }

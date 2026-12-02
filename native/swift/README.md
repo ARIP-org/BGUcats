@@ -45,6 +45,7 @@ for both sides.
 | `Session.swift` | who is signed in, whether the app has started, and the terms first |
 | `Terms.swift` | the terms' words and their dialog |
 | `RootView.swift` | the first screen by state, and the tabs |
+| `TabBarMotion.swift` | the tab bar's motion: shrunk as a page scrolls down, grown again as soon as it scrolls up |
 | `SocialView.swift` | Social, the third tab: the profile pill and the add-friends circle, the achievements card and its pop-up, the podium of this month, My posts as a grid |
 | `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters (Cats, Posts, Friends), Cats met, My proposals and the cases, the settings (Language, Appearance, Privacy with Blocked people, App info), Sign out, Delete account; and the member's own posts |
 | `MyProposalsView.swift` | My proposals: the new cats the member added and what became of each, and its words |
@@ -69,7 +70,7 @@ for both sides.
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
 | `Places.swift` | where the phone is when a photo is taken |
 | `Ulid.swift` | an id made on the phone (a report's, an encounter's, a photo's), so a retry is the same request |
-| `Photos.swift` | loading a picture, and the drawn ones UI tests get (and a drawn camera file with made-up EXIF, for the profile photo) |
+| `Photos.swift` | loading a picture, kept on the phone by its address without the signature and made as large as it is drawn; and the drawn ones UI tests get (and a drawn camera file with made-up EXIF, for the profile photo) |
 | `Trail.swift` | the app's own account of what it did |
 | `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
@@ -506,13 +507,44 @@ defined, one iOS version, nothing that signs.
   cat chosen, a new cat's answer the server would not take) is dropped,
   the trail says so, and Scan opens on an empty camera.
 
+- **The tab bar grows again as soon as a page scrolls up**
+  (`TabBarMotion.swift`; the owner, on TestFlight, 2026-12-02). The
+  system's `.tabBarMinimizeBehavior(.onScrollDown)` shrinks it as a page
+  scrolls down, and grew it back only at the very top. So the pages
+  under the tabs that scroll (Feed and Help needed, the gallery, a cat's
+  page, Social, Profile) tell the tabs which way they go
+  (`.scrollMovesTabBar()`, their offset held between their top and their
+  bottom, so a bounce or a pull to refresh is no scroll), and the tabs
+  (`.tabBarFollowsScroll()`) hold the bar open (`.never`) after more than
+  24 pt up, and give it back to `.onScrollDown` after more than 24 pt
+  down, at the top, or when the page goes: Feed's row's thresholds.
+- **A photo is kept by its address without the signature** (`NetPhotos`
+  in `Photos.swift`; the web app's `stablePhotoUrl`, CLAUDE.md, "Caching
+  lives in web/lib/"). The API's photo addresses are presigned S3 URLs,
+  signed anew in every answer, so a cache keyed by the whole URL never
+  hits. Each file is kept in the Caches folder (`photos/`, under the
+  SHA-256 of its host and path; 200 MB at most, the least used going
+  first by the app's own count in `index.json`, never the file system's
+  dates or sizes), downloaded once at a time per photo (`PhotoLoads`),
+  decoded away from the screen's thread at the size it is drawn
+  (ImageIO's thumbnail, never larger than the photo), and kept in memory
+  at that size (`NSCache`, 128 MB). `PhotoView` measures its place, draws
+  from memory at once, and shows the small thumbnail (`preview`) until
+  the larger photo comes: the feed's photos, the gallery's tiles, the cat
+  of the day and a cat's cover. The feed fetches the next three posts'
+  first photos as a card shows. The model's reads (`Photos.data`) stay
+  whole and kept nowhere.
 - **Cats** (`CatsView.swift`, `CatView.swift`; the v4 design,
   `docs/ui-v4-spec.md` §6 and §7, #231). **The gallery** is pushed from
   Feed's leading circle, the tab bar under it: every cat of `GET /cats`
   in two columns of masonry (`Masonry`, a `Layout` that puts each tile
   in the shortest column), each its photo at radius 20, of one of four
   shapes that is the cat's own (the API sends no photo's size), and its
-  name alone: no place, no counter, no cat of the day (§1). The system's
+  name alone: no place, no counter (§1). **The cat of the day** is back
+  above the masonry (the owner, 2026-12-02), while nothing is searched:
+  `GET /cats`' `catOfTheDay`, "Cat of the day" (the web app's words), its
+  larger picture and its name, which open its page (`cats.today`), and
+  no place under it. The system's
   bar holds the back circle, the "Search" pill (regular glass, filtering
   by name on the phone) and a circle that is the sort, the system's
   `Menu` with an inline `Picker`: **Most met** (the first; the cat's
@@ -582,10 +614,14 @@ defined, one iOS version, nothing that signs.
   to refresh. **The top row** (`.safeAreaInset(edge: .top)`, the bar
   hidden, no search): the profile pill, 52 pt of regular glass with the
   photo (40), the name, "N cats met" (`GET /me`'s `catsMet`) and a
-  chevron, which pushes Profile; and the circle
+  chevron, which pushes Profile; scrolling down folds it to the photo
+  alone in a circle of the same glass, and scrolling up opens it again
+  (`BarFold`, Feed's rule, with the design's spring; the owner,
+  2026-12-02), VoiceOver hearing the same words; and the circle
   `person.crop.circle.badge.plus`, which pushes Add friends. **The
   achievements card**, while `flags.achievements` is on: regular glass
-  over a soft orange glow (a gradient, never a blur), the trophy and
+  with nothing behind it (the orange glow went, the owner, 2026-12-02;
+  never a blur), the trophy and
   "1,240 points", "Level 4" and its bar, the badges earned; VoiceOver
   and the walk read the web card's "120 points · 2 badges". A tap opens
   **the pop-up** (`AchievementsView.swift`): the screen dimmed by 45 %
