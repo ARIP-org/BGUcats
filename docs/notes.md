@@ -60,12 +60,13 @@ an hour that a sentence would have saved.
   findable from that person, and `delete_account` must learn it: the
   test that scans for the id after a deletion is what notices.
 - **A list kept by the write that sets a mark only knows marks set
-  since.** The responders to tell of a new case are read from an index
-  entry the desk writes on the profile with `casesResponder` (H4, #214);
-  no role may Scan to find them otherwise. A responder marked before
-  that change is not on it until the mark is set again from the desk.
-  The same goes for any future "everyone with X" list built this way:
-  say how the people already marked get on it.
+  since.** From H4 (#214) to H6 (#235) the responders to tell of a new
+  case were read from an index entry the desk wrote on the profile with
+  `casesResponder`; no role may Scan to find them otherwise, and a
+  responder marked before #214 was not on it until the mark was set
+  again. H6 retired the mark and the entry; the volunteers' switch
+  (CA13) will be such a list again. For any "everyone with X" list built
+  this way, say how the people already marked get on it.
 - **Mocks are always consistent.** moto answers every read with the latest
   write, so none of the above can fail in a unit test. They were found by
   running real calls against a real table.
