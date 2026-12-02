@@ -10,6 +10,9 @@ struct BGUCatsApp: App {
     @StateObject private var session: Session
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
+    /// The app went to the background: iOS brings it back through
+    /// `.inactive`, never straight to `.active`, so it is remembered.
+    @State private var away = false
 
     init() {
         let world = World.current()
@@ -21,12 +24,14 @@ struct BGUCatsApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(world: world, session: session)
-                .onChange(of: phase) { before, now in
+                .onChange(of: phase) { _, now in
                     // When the app left the screen and came back: an
                     // upload's fate reads against it in App info.
-                    if now == .background {
+                    if now == .background && !away {
+                        away = true
                         world.trail.mark("app: left the screen")
-                    } else if now == .active && before == .background {
+                    } else if now == .active && away {
+                        away = false
                         world.trail.mark("app: back")
                         // What waits to be tried again goes now, not at
                         // the end of a wait that began before.
