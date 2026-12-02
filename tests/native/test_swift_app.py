@@ -4089,7 +4089,14 @@ def test_photos_at_which_cat_are_kept_on_the_phone_until_sent():
     # Brought back only with no flow open and nothing taken yet.
     resume = scan.split("private func resume() {")[1]
     assert "await outbox.draft()" in resume
-    assert "guard !back.isEmpty, shots.isEmpty, stage == .camera, outbox.flow == nil else { return }" in resume
+    assert "guard shots.isEmpty, stage == .camera, outbox.flow == nil else { return }" in resume
+    # A draft found is said before it is used, so a walk sees one that
+    # should not be there even when a tap came first.
+    assert resume.index('photos back from before")') < resume.index("guard shots.isEmpty")
+    # Retake hands the photos back to the camera, where they change: the
+    # draft goes, and the next Ready keeps them as they are then.
+    retake = scan.split('world.trail.mark("scan: retake")')[1].split("stage = .camera")[0]
+    assert "outbox.dropDraft()" in retake
     # In a folder of its own, which the queue's cleanup of stray photos at
     # launch never reads; writes and deletes in the order asked; the
     # listing written last, and a draft missing a photo not read.
