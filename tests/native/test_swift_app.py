@@ -1114,7 +1114,9 @@ def test_a_post_made_a_moment_ago_says_just_now_as_the_web_app_does():
     assert words["time.justNow"] == "Just now"
     assert "Math.abs(seconds) < 60" in (REPO / "web" / "social" / "i18n.js").read_text()
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert '" · Just now"' in tests and '" · in "' in tests
+    # The line under the name is the time alone since the v4 card (#230).
+    assert '"identifier BEGINSWITH %@ AND label == %@", "post.when.", "Just now"' in tests
+    assert '"identifier BEGINSWITH %@ AND label BEGINSWITH %@", "post.when.", "in "' in tests
 
 
 # ------------------------------------------------- Scan a cat, a new cat
@@ -1772,51 +1774,37 @@ def test_my_posts_says_each_state_and_deletes_as_the_feed_does():
     assert made_up.count("mine: true") == 1 and 'state: "pending"' in made_up
 
 
-def test_a_posts_card_shows_the_area_it_knows_and_nothing_for_any_other():
-    # Issue 174: the web card's `post-place` (web/social/feed.js), a pin and
-    # the region's English name from web/regions.json, after the time.
+def test_a_posts_card_shows_no_place_even_where_the_server_sends_one():
+    # Issue 174 showed the area a post was met in after its time; the v4
+    # design (docs/ui-v4-spec.md, §1, §5; #230) shows no place name
+    # anywhere: the card's line is the time alone. The server still sends
+    # `region` to the author and their friends, and the app still reads it.
     code = sources()
     models = code["Models.swift"]
-    post = models.split("struct Post: Equatable, Identifiable {")[1].split("\n}\n")[0]
-    # The card's `region`, read as the API sends it (src/app/handler.py).
     assert "region: text(json[\"region\"])" in models
     assert '"region": p.get("regionId")' in (REPO / "src" / "app" / "handler.py").read_text()
-    # A name only for a place the app's copy of web/regions.json has: an
-    # id it does not know (and "elsewhere", which is no area) is nil.
-    assert "region.flatMap { id in Campus.places.first { $0.id == id }?.name }" in post
-    assert "Campus.elsewhere" not in post
     feed = code["FeedView.swift"]
     card = feed.split("struct PostCard: View {")[1]
     when = card.split("private var when: some View {")[1].split("\n    }\n")[0]
-    # Nothing at all without a name: no gap, no raw id.
-    assert "if let area = post.area {" in when
-    assert "post.region" not in card
-    assert 'Label(area, systemImage: "mappin.and.ellipse")' in when
-    # Text, not a button: there is no map in this app yet.
-    assert "Button" not in when and "onTapGesture" not in when
-    # The time and the place, one element, one phrase.
-    assert ".accessibilityElement(children: .ignore)" in when
-    assert ".accessibilityLabel(Self.spoken(under: under, area: post.area))" in when
+    assert "Text(under)" in when
     assert '.accessibilityIdentifier("post.when.\\(post.id)")' in when
-    spoken = card.split("static func spoken(under: String, area: String?) -> String {")[1].split("\n    }\n")[0]
-    assert "guard let area else { return under }" in spoken
-    assert 'return under.isEmpty ? "At \\(area)" : "\\(under), at \\(area)"' in spoken
-    # The stand-in: a post with an area, one without, one with an id that
-    # is not a campus place, all on Home.
+    for place in ("post.area", "post.region", "mappin", "Campus.places", "PlaceLabelStyle"):
+        assert place not in card, place
+    # The stand-in still sends areas: a known one, an unknown one, none.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     made_up = stand_in.split("private var madeUp: [Post]")[1].split("\n    }\n")[0]
     regions = re.findall(r'region: "([^"]+)"', made_up)
     known = {r["id"] for r in json.loads((REPO / "web" / "regions.json").read_text())["regions"]}
     assert len(regions) == 2 and made_up.count("Post(") == 3
     assert regions[0] in known and regions[1] not in known
-    # The walk holds all three on Home, and the area out of the trail.
+    # The walk finds none of them on Home: not the name, not the raw id.
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert '", at Aranne Library"' in tests
+    assert '"A place\'s name is on Home. ' in tests
     assert 'find(app, "post.when.p2")' in tests and 'find(app, "post.when.p3")' in tests
     assert '"Aranne Library", "old-quad"]' in tests
-    # The README no longer lists it as missing.
-    missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
-    assert "the area" not in missing
+    # The README no longer says the card shows it.
+    readme = (SWIFT / "README.md").read_text()
+    assert "A post's card says where the cat was met" not in readme
 
 
 def test_the_trail_gains_no_place_from_a_posts_card():
@@ -3916,7 +3904,7 @@ def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
     # Launches of the cases' and the responders' tests: the step holds
     # eighteen tests, and a pair of its own would be the nineteenth.
     cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
-    assert "\n        caseAlone(look: look)\n    }" in cases.split("private func caseSent(")[0]
+    assert "\n        caseAlone(look: look)\n" in cases.split("private func caseSent(")[0]
     alone = cases.split("private func caseAlone(look: String) {")[1]
     for name in ("camera-with-case-entry", "case-form-alone", "case-overdue"):
         assert f'keep(app, "{name}-\\(look)")' in alone, name
@@ -3926,7 +3914,7 @@ def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
     assert 'keep(app, "case-form-\\(look)")' in cases
     assert 'XCTAssertFalse(find(app, "scan.case-start").exists' in cases
     responders = tests.split("private func responders(look: String) {")[1].split("\n    /// Profile, then Cases to look at")[0]
-    assert "\n        casePlaces(look: look)\n    }" in responders.split("private func responderMoves(")[0]
+    assert "\n        casePlaces(look: look)\n" in responders.split("private func responderMoves(")[0]
     for name in ("case-responder-no-place", "cases-open"):
         assert f'keep(app, "{name}-\\(look)")' in responders, name
     places = tests.split("private func casePlaces(look: String) {")[1].split("\n    }\n")[0]
@@ -4212,7 +4200,217 @@ def test_three_tabs_and_scan_is_an_action_over_them():
     tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
     for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
         assert tab in tabs, tab
-    assert "if chosen == .scan {\n                scanning = true" in tabs
-    assert ".fullScreenCover(isPresented: $scanning)" in tabs
+    assert "if chosen == .scan {\n                scanning = ScanOpening(asCase: false)" in tabs
+    assert ".fullScreenCover(item: $scanning) { opening in" in tabs
     assert ".tabBarMinimizeBehavior(.onScrollDown)" in tabs and ".tint(.orange)" in tabs
     assert tabs.count("Tab(") == 3
+
+
+# ------------------------------------------------- Feed, the v4 design (#230)
+
+
+def feed_view():
+    feed = sources()["FeedView.swift"]
+    return feed.split("struct FeedView: View {")[1].split("/// What a post's card can ask for")[0]
+
+
+def test_feeds_top_bar_is_a_pinned_row_of_regular_glass():
+    # docs/ui-v4-spec.md, §4: no navigation title; a row pinned with
+    # safeAreaInset, built only from regular glass: the gallery, "Search",
+    # and "+".
+    view = feed_view()
+    assert "navigationTitle" not in view
+    assert ".toolbar(.hidden, for: .navigationBar)" in view
+    assert ".safeAreaInset(edge: .top, spacing: 0) {\n                    header\n                }" in view
+    row = view.split("private var row: some View {")[1].split("\n    }\n")[0]
+    assert "GlassEffectContainer(spacing: 8)" in row
+    assert '.accessibilityIdentifier("feed.gallery")' in row and "path.append(GalleryRoute())" in row
+    assert 'glyph("square.grid.2x2.fill")' in row
+    assert '.accessibilityIdentifier("chrome.top")' in row
+    # Glass only, and only the regular kind: no material, no blur.
+    for name in ("FeedView.swift", "HelpNeeded.swift"):
+        code = sources()[name]
+        assert ".glassEffect(.clear" not in code and "Material" not in code and ".blur(" not in code, name
+        for glass in re.findall(r"\.glassEffect\(([^)]*\)?)", code):
+            assert glass.startswith(".regular"), (name, glass)
+    pill = view.split("private var searchPill: some View {")[1].split("\n    }\n")[0]
+    assert "TextField(HelpWords.search, text: $search)" in pill and 'static let search = "Search"' in sources()["HelpNeeded.swift"]
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in pill
+    assert ".frame(maxWidth: .infinity, minHeight: 44)" in pill
+    # Circles of 44 pt.
+    assert ".frame(width: 44, height: 44)" in view.split("private func glyph(")[1]
+
+
+def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
+    view = feed_view()
+    plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
+    assert "if tab == .help {\n            Menu {" in plus
+    # Report emergency only for whoever may open a case: Scan in its case
+    # mode. Report missing: a placeholder page titled with its name.
+    assert "if me.casesMember {\n                    Button(HelpWords.reportEmergency" in plus
+    assert "scan(true)" in plus and "scan(false)" in plus
+    assert "path.append(MissingRoute())" in plus
+    help = sources()["HelpNeeded.swift"]
+    missing = help.split("struct ReportMissingView: View {")[1].split("\n}\n")[0]
+    assert ".navigationTitle(HelpWords.reportMissing)" in missing
+    assert 'static let reportMissing = "Report missing"' in help and 'static let reportEmergency = "Report emergency"' in help
+    # The tabs open Scan for it, and Scan starts in its case mode.
+    root = sources()["RootView.swift"]
+    # The mode rides in the cover's item: a second @State read inside an
+    # isPresented: cover was the value before the tap (the walk, 2026-12-02).
+    assert "FeedView(world: world, session: session, me: me) { asCase in\n                    scanning = ScanOpening(asCase: asCase)" in root
+    assert "ScanView(world: world, session: session, asCase: opening.asCase)" in root
+    assert "@State private var scanning: ScanOpening?" in root and "isPresented: $scanning" not in root
+    assert "scanAsCase" not in root
+    scan = sources()["ScanView.swift"]
+    assert "_alone = State(initialValue: asCase && session.me?.casesMember == true)" in scan
+
+
+def test_the_bar_folds_as_the_design_says():
+    # §4, phase 1: fold after more than 24 pt down past the last change of
+    # direction once above 60 pt; open at 8 pt or less, or after more than
+    # 24 pt up; the design's spring, a cross-fade with Reduce Motion.
+    help = sources()["HelpNeeded.swift"]
+    fold = help.split("final class BarFold {")[1]
+    for rule in ("if offset <= 8 {", "if down && offset > 60 && offset - turn > 24 {", "if !down && turn - offset > 24 {", "turn = last"):
+        assert rule in fold, rule
+    view = feed_view()
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in view
+    # Folded: a magnifier joined to "+" in one glass; the tabs fade up 20.
+    row = view.split("private var row: some View {")[1].split("\n    }\n")[0]
+    folded = row.split("if folded {")[1].split("} else {")[0]
+    assert folded.count('.glassEffectUnion(id: "tools", namespace: glass)') == 2
+    assert '.glassEffectID("search", in: glass)' in folded and '.glassEffectID("new", in: glass)' in folded
+    assert 'glyph("magnifyingglass")' in folded
+    # A union is drawn in its pieces' shape over both: circles there are
+    # one empty circle between the glyphs, capsules one pill (2026-12-02).
+    assert ".glassEffect(.regular.interactive(), in: .circle)" not in folded
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in folded
+    plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
+    assert plus.count(".glassEffect(.regular.interactive(), in: .capsule)") == 2 and "in: .circle" not in plus
+    header = view.split("private var header: some View {")[1].split("\n    }\n")[0]
+    assert ".offset(y: folded && !reduceMotion ? -20 : 0)" in header and ".opacity(folded ? 0 : 1)" in header
+    # Solid at rest, soft under the row when folded.
+    assert "Color(.systemBackground)\n                .opacity(folded ? 0 : 1)" in header
+    assert view.count(".scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)") == 2
+    assert view.count(".onScrollGeometryChange(for: CGFloat.self)") == 2
+
+
+def test_feed_and_help_needed_are_two_tabs_with_a_sliding_line():
+    view = feed_view()
+    tabs = view.split("private var tabs: some View {")[1].split("\n    }\n")[0]
+    assert "tabButton(.feed, HelpWords.feed, dot: false)" in tabs
+    # Help needed only for whoever may see cases; its dot while one is open.
+    assert "if helpShown {\n                tabButton(.help, HelpWords.helpNeeded, dot: help.anyOpen)" in tabs
+    assert '.accessibilityIdentifier("feed.switch")' in tabs
+    button = view.split("private func tabButton(")[1].split("\n    }\n")[0]
+    assert ".font(.headline)" in button
+    assert "chosen ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary" in button
+    assert '.frame(height: 3)\n                                .matchedGeometryEffect(id: "underline", in: underline)' in button
+    assert ".fill(Color.red)" in button
+    assert '.accessibilityIdentifier("feed.tab.\\(which.rawValue)")' in button
+    help = sources()["HelpNeeded.swift"]
+    assert "me.casesMember || me.casesResponder" in help
+
+
+def test_help_needed_reads_what_the_member_may_and_shows_the_open_ones():
+    help = sources()["HelpNeeded.swift"]
+    model = help.split("final class HelpModel")[1].split("\n}\n")[0]
+    # A responder every open case; anyone else in the circle their own.
+    assert "if me.casesResponder {\n                read = try await world.backend.openCases()\n            } else {\n                read = try await world.backend.myCases()" in model
+    assert "guard HelpModel.reads(me), !reading else { return }" in model
+    # Open ones, newest first.
+    assert 'read.filter { CatCase.steps.dropLast().contains($0.status ?? "") }' in model
+    assert ".sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }" in model
+    # The trail says how many, never which.
+    for mark in re.findall(r"trail\.mark\((.*)\)", help):
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken.startswith(("cases.count", "(error as? ApiError")), mark
+    # The routes, unchanged (docs/app-plan/04-api.md, "Cases").
+    backend = sources()["Backend.swift"]
+    assert 'call("GET", "/cases/mine", as: "my cases")' in backend and "func openCases() async throws -> [CatCase]" in backend
+
+
+def test_the_emergency_card_is_the_designs_with_no_place():
+    help = sources()["HelpNeeded.swift"]
+    card = help.split("struct EmergencyCard: View {")[1].split("\n}\n")[0]
+    assert 'static let emergency = "EMERGENCY"' in help and "Text(HelpWords.emergency)" in card
+    assert 'case "hurt": return "Injured cat"' in help
+    assert 'static let canHelp = "I can help"' in help
+    assert "Button(HelpWords.canHelp, action: open)\n                    .buttonStyle(.glassProminent)\n                    .tint(.red)" in card
+    assert "if responder {" in card
+    assert "ShareLink(item: HelpWords.share(shown))" in card
+    # The map is the exact place: a responder's alone, as on the page.
+    assert "if responder, let place = shown.place, let address = CasePlaceSection.maps(place) {" in card
+    assert "openCat(catId)" in card and 'static func possibly(_ name: String) -> String {\n        "Possibly \\(name)"' in help
+    assert 'if shown.status == "going" {' in card and ".foregroundStyle(.green)" in card
+    assert ".onTapGesture(perform: open)" in card
+    assert '.accessibilityIdentifier("case.\\(shown.id)")' in card
+    # No photo, no place in words, no distance.
+    for absent in ("PhotoView", "place.lat", "accuracy", "distance"):
+        assert absent not in card, absent
+    share = help.split("static func share(_ shown: CatCase) -> String {")[1].split("\n    }\n")[0]
+    assert "place" not in share
+    # Its page, on Feed's stack, as the responder's when they are one.
+    view = feed_view()
+    assert "CaseView(world: world, session: session, caseId: route.id, asResponder: me.casesResponder)" in view
+    assert "path.append(CaseRoute(id: open.id))" in view
+
+
+def test_the_post_card_is_the_designs_encounter():
+    feed = sources()["FeedView.swift"]
+    card = feed.split("struct PostCard: View {")[1].split("/// The cats' gallery on Feed's stack.")[0]
+    # "{name} met {cat}", the cat orange and a way to its page.
+    met = card.split("@ViewBuilder private var met: some View {")[1].split("\n    }\n")[0]
+    assert 'Text("met")' in met
+    assert "if let openCat, let catId = post.catId, !post.heldForNewCat {" in met
+    assert '.accessibilityIdentifier("post.cat.\\(post.id)")' in met
+    assert ".foregroundStyle(.orange)" in card.split("private func catName(")[1]
+    # 4:5, corners of 28, the cat's name on a glass chip.
+    pictures = card.split("@ViewBuilder private var pictures: some View {")[1]
+    assert ".aspectRatio(4.0 / 5.0, contentMode: .fit)" in pictures
+    assert ".clipShape(RoundedRectangle(cornerRadius: 28))" in pictures
+    assert ".glassEffect(.regular, in: .capsule)" in pictures
+    # Today's identifiers, for the walk.
+    for id in ('"like.\\(post.id)"', '"author.\\(post.id)"', '"menu.\\(post.id)"', '"post.when.\\(post.id)"'):
+        assert id in card, id
+    # Feed's cards open the cat on Feed's stack; the post reads its id.
+    assert ".opensCat { catId in" in feed_view() and "path.append(CatRoute(id: catId))" in feed_view()
+    assert 'catId: text((json["cat"] as? [String: Any])?["catId"])' in sources()["Models.swift"]
+    assert '"cat": {"catId": p["catId"], "name": names.get(p["catId"])}' in (REPO / "src" / "app" / "handler.py").read_text()
+
+
+def test_feeds_search_filters_on_the_phone():
+    view = feed_view()
+    found = view.split("private var found: [FeedCard] {")[1].split("\n    }\n")[0]
+    assert "case .post(let post): has(post.catName) || has(post.text)" in found
+    assert "case .vote(let vote): has(vote.catName) || has(vote.name)" in found
+    assert "[.caseInsensitive, .diacriticInsensitive]" in found
+    # No call: the search reads nothing from the server.
+    assert "backend" not in found
+    # A search does not page on.
+    assert "if model.hasMore && search.isEmpty {" in view
+    assert "HelpWords.matches($0, search)" in view
+
+
+def test_the_walk_holds_feeds_bar_tabs_and_cards():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    # Feed has no title: the walk knows it by its row.
+    assert 'navigationBars["Home"]' not in tests
+    assert 'find(app, "chrome.top").exists' in tests
+    cases = tests.split("private func cases(look: String) {")[1].split("\n    }\n")[0]
+    assert "helpNeeded(look: look)" in cases
+    responders = tests.split("private func responders(look: String) {")[1].split("\n    }\n")[0]
+    assert "helpForResponders(look: look)" in responders
+    help = tests.split("private func helpNeeded(look: String) {")[1].split("\n    }\n")[0]
+    for name in ("home-search", "home-folded", "home-help", "home-help-menu"):
+        assert f'keep(app, "{name}-\\(look)")' in help, name
+    for step in ('expect(app, "feed.tab.help", "Help needed, cases open")', 'find(app, "feed.search.open")', 'find(app, "post.cat.p1")',
+                 'app.navigationBars["Your case"]', 'app.navigationBars["Report missing"]', 'find(app, "scan.case-hint").exists'):
+        assert step in help, step
+    responder = tests.split("private func helpForResponders(look: String) {")[1].split("\n    }\n")[0]
+    assert 'keep(app, "home-help-responder-\\(look)")' in responder and 'app.navigationBars["Case"]' in responder
+    # A flow's first call is still the encounter; Feed's read of the cases
+    # at the start is passed over.
+    assert tests.count('record.first { !ScreensUITests.feedReads.contains($0) }, "encounter place"') == 2
+    assert 'private static let feedReads: Set<String> = ["my cases", "open cases"]' in tests

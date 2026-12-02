@@ -1525,6 +1525,24 @@ What landed before the list below is in the roadmap.
   change to the API or the project. Pictured in a simulator only
   (`profile-photo-taken`, `profile-photo-menu`): the real camera not
   tried on a phone yet.
+- **Feed, the v4 design: the top bar, Feed and Help needed, the cards**
+  (#230, built 2026-12-02; `docs/ui-v4-spec.md`, §4 and §5, on the
+  Swift app). Feed has no title: a pinned row of regular glass (the
+  gallery, "Search" filtering the cards on the phone, "+"), folding as
+  the feed scrolls down (§4's phase 1); under it Feed and Help needed,
+  with a sliding line under the chosen one and a red dot while a case
+  is open. "+" opens Scan until the composer is reached from Feed; on
+  Help needed it is "Report emergency" (Scan in its case mode) and
+  "Report missing" (a placeholder: not designed yet). The post card is
+  the design's encounter: "{name} met {cat}", the cat opening its page,
+  the time alone (the area #174 showed is gone: §1, no place names),
+  photos 4:5. Help needed holds the open cases the member may see (a
+  responder all, anyone else in the circle their own; nothing, and no
+  tab, outside it), as emergency cards with no photo and no place; "I
+  can help" and the map are a responder's. Missing animals wait for
+  their data (`10-lost.md`). No change to the API. Pictured in a
+  simulator only (`home`, `home-search`, `home-folded`, `home-help`,
+  `home-help-menu`, `home-help-responder`): not tried on a phone yet.
 
 ---
 
