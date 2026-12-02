@@ -2544,6 +2544,10 @@ def _get_feed(user, query, **_):
             start_key = page["LastEvaluatedKey"]
             continue
         month, start_key = _previous_month(month), None
+    # Whether the index filled the page, decided before anything is left
+    # out below: a page one short because a post went a moment ago is not
+    # the feed's end, and the cursor still goes on from where it stopped.
+    filled = len(entries) == FEED_PAGE
     # A post the index still holds a moment after it was deleted or hidden
     # is left out; one moved to another cat shows that cat (`_posts_now`).
     now = {
@@ -2561,7 +2565,7 @@ def _get_feed(user, query, **_):
         for kind, entry in entries
     ]
     answer = {"cards": [card for card in cards if card]}
-    if month >= FEED_START and (len(entries) == FEED_PAGE or queries == FEED_QUERIES):
+    if month >= FEED_START and (filled or queries == FEED_QUERIES):
         answer["cursor"] = _encode_cursor(
             {"month": month, "key": start_key, "cats": sorted(voted)}
         )
