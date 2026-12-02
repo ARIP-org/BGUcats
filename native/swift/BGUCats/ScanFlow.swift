@@ -30,10 +30,15 @@ struct ScanFlow: Codable, Equatable {
         var coat: String?
         var regionId: String?
         var traits: [String] = []
+        /// What the member says of the cat, in their words; it becomes the
+        /// cat's description if an admin adds the cat. Absent from a flow
+        /// kept before this existed.
+        var about: String?
 
         /// Every answer is one the server takes.
         var whole: Bool {
             ScanFlow.length(nameIdea) <= ScanFlow.nameLimit
+                && ScanFlow.length(about ?? "") <= ScanFlow.aboutLimit
                 && (coat.map { coat in Campus.coats.contains { $0.id == coat } } ?? true)
                 && (regionId.map { region in region == Campus.elsewhere.id || Campus.places.contains { $0.id == region } } ?? true)
                 && Set(traits).count == traits.count
@@ -43,6 +48,12 @@ struct ScanFlow: Codable, Equatable {
         /// The name idea as it goes, and as the post page names the cat.
         var name: String? {
             let words = nameIdea.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            return words.isEmpty ? nil : words
+        }
+
+        /// The description as it goes: nil when nothing was said.
+        var said: String? {
+            let words = (about ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             return words.isEmpty ? nil : words
         }
     }
@@ -95,6 +106,8 @@ struct ScanFlow: Codable, Equatable {
     static let photoLimit = 50
     /// `POST /proposals` takes a name idea of up to 24.
     static let nameLimit = 24
+    /// A new cat's description (`ABOUT_MAX` in src/common/proposals.py).
+    static let aboutLimit = 280
 
     /// The length the server checks: code points after NFKC
     /// (src/common/text.py), not what Swift calls characters. "❤️" is one
@@ -192,7 +205,8 @@ struct ScanFlow: Codable, Equatable {
                 nameIdea: proposal.name,
                 coat: proposal.coat,
                 regionId: proposal.regionId,
-                traits: proposal.traits
+                traits: proposal.traits,
+                about: proposal.said
             )
         }
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
