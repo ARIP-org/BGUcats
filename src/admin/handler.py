@@ -102,7 +102,7 @@ SOCIAL = os.environ.get("SOCIAL", "off") == "on"
 SOCIAL_TABLE_NAME = os.environ.get("SOCIAL_TABLE_NAME", "bgucats-social")
 # The account's flags (infra/main/variables.tf, `app_flags`), the same the
 # member API reads. The desk reads only `cases` from them: whether the
-# people list shows the two cases switches. Absent: none are on.
+# People screen shows the number to call and the stop. Absent: none are on.
 FLAGS = json.loads(os.environ.get("FLAGS") or "{}")
 
 # Who may call a route (see ROUTES).
@@ -1601,87 +1601,46 @@ def _get_people(**_):
             }
             for i in items
         ],
-        # Whether the desk shows the cases switches (09-cases.md, H1).
+        # Whether the desk shows what cases need of it: the number to call,
+        # and "Lift" beside a stopped person (09-cases.md).
         "casesOn": cases.enabled(FLAGS),
     }
 
 
 def _set_cases(user_id, body, email, **_):
-    """`PUT /api/people/{id}/cases`: the two cases marks (09-cases.md, CA1
-    and CA11). `{member, responder}`; a key left out leaves its mark as it
-    is. A banned person, or one being deleted, can lose a mark but not gain
-    one. Neither mark is a role, and neither changes what else they may do.
+    """`PUT /api/people/{id}/cases`, `{stopped: false}`: lifts the stop two
+    false reports put on a person's cases (CA8); only the member API's
+    close sets it, so `true` is refused. Lifting keeps the count: the next
+    false report stops them again.
 
-    `stopped: false` lifts the stop two false reports put on a person's
-    cases (CA8); only the member API's close sets it, so `true` is refused.
-    Lifting keeps the count: the next false report stops them again."""
+    The two marks H1 set here (`member`, `responder`) are retired since H6
+    (09-cases.md, "The flag, and no circle"): every member uses cases while
+    the flag is on. Those keys are ignored, not refused, so an older desk
+    page still works; nothing writes the marks or the responders' pointer."""
     if not SOCIAL:
         raise ApiError(404, "the app is not open on this account")
     if not isinstance(body, dict):
-        raise ApiError(400, "send {member, responder, stopped}")
-    wanted = {}
-    for key, attribute in (("member", cases.MEMBER), ("responder", cases.RESPONDER)):
-        if key in body:
-            if not isinstance(body[key], bool):
-                raise ApiError(400, f"{key} must be true or false")
-            wanted[attribute] = body[key]
-    if "stopped" in body:
-        if body["stopped"] is not False:
-            raise ApiError(400, "stopped can only be lifted: send false")
-        wanted[cases.STOPPED] = False
+        raise ApiError(400, "send {stopped: false}")
+    lift = "stopped" in body
+    if lift and body["stopped"] is not False:
+        raise ApiError(400, "stopped can only be lifted: send false")
     profile = _social_item(f"USER#{user_id}", "PROFILE")
     if profile is None:
         raise ApiError(404, "no such person")
-    if not wanted:
+    if not lift:
         return {"userId": user_id, **cases.marks(profile)}
-    gains = any(value for value in wanted.values())
-    names = {f"#m{n}": attribute for n, attribute in enumerate(wanted)}
-    values = {f":m{n}": value for n, value in enumerate(wanted.values())}
-    sets = [f"#m{n} = :m{n}" for n in range(len(wanted))]
-    names["#s"] = "status"
-    values[":by"] = email
-    values[":now"] = _now_iso()
-    sets += ["casesSetBy = :by", "casesSetAt = :now"]
-    removes = []
-    if cases.RESPONDER in wanted:
-        # H4: the responders, listed for the events Lambda to tell of a new
-        # case without scanning the table: the profile on GSI1 while the
-        # mark is set, off it when it goes (cases.RESPONDERS_INDEX).
-        if wanted[cases.RESPONDER]:
-            sets += ["GSI1PK = :responders", "GSI1SK = :uid"]
-            values[":responders"] = cases.RESPONDERS_INDEX
-            values[":uid"] = user_id
-        else:
-            removes = ["GSI1PK", "GSI1SK"]
-    if gains:
-        # Only an active person gains a mark; the condition, not the read
-        # above, is what decides (docs/notes.md: a read can be stale).
-        condition = "attribute_exists(PK) AND (attribute_not_exists(#s) OR #s = :active)"
-        values[":active"] = "active"
-    else:
-        condition = "attribute_exists(PK)"
-        del names["#s"]
     try:
         answer = social_table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
-            UpdateExpression="SET "
-            + ", ".join(sets)
-            + (" REMOVE " + ", ".join(removes) if removes else ""),
-            ConditionExpression=condition,
-            ExpressionAttributeNames=names,
-            ExpressionAttributeValues=values,
+            UpdateExpression="SET #stop = :off, casesSetBy = :by, casesSetAt = :now",
+            ConditionExpression="attribute_exists(PK)",
+            ExpressionAttributeNames={"#stop": cases.STOPPED},
+            ExpressionAttributeValues={":off": False, ":by": email, ":now": _now_iso()},
             ReturnValues="ALL_NEW",
         )
     except social_table.meta.client.exceptions.ConditionalCheckFailedException:
-        if _social_item(f"USER#{user_id}", "PROFILE") is None:
-            raise ApiError(404, "no such person") from None
-        raise ApiError(409, "a banned or departing person gains no cases mark") from None
-    logger.info(
-        "user=%s set cases marks of user=%s: %s",
-        email,
-        user_id,
-        ", ".join(f"{k}={v}" for k, v in wanted.items()),
-    )
+        raise ApiError(404, "no such person") from None
+    logger.info("user=%s lifted the stop on the cases of user=%s", email, user_id)
     return {"userId": user_id, **cases.marks(answer["Attributes"])}
 
 
