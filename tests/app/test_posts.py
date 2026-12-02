@@ -365,6 +365,48 @@ def test_the_feed_pages_newest_first(campus, monkeypatch):
     assert seen == ["P4", "P3", "P2", "P1", "P0"]
 
 
+def test_a_full_page_short_of_a_deleted_post_still_goes_on(campus, monkeypatch):
+    """The feed's index can still list a post a moment after it went. The
+    page is then one card short, but the index filled it, so the cursor
+    still goes on: the phone would otherwise take the feed as ended and
+    never reach the older posts until a refresh."""
+    monkeypatch.setattr(handler, "FEED_PAGE", 2)
+    social = campus["social"]
+    for n in range(5):
+        social.put_item(
+            Item={
+                "PK": f"POST#P{n}",
+                "SK": "META",
+                "postId": f"P{n}",
+                "authorId": "someone",
+                "photoIds": [],
+                "status": "visible",
+                "createdAt": f"2026-11-0{n + 1}T00:00:00Z",
+                "GSI2PK": "FEED#2026-11",
+                "GSI2SK": f"2026-11-0{n + 1}T00:00:00Z#P#P{n}",
+            }
+        )
+    lagging = LaggingIndexes(social)
+    monkeypatch.setattr(handler, "social_table", lagging)
+    status, first = _call_with_query("/api/v1/feed", None)
+    assert status == 200 and [c["postId"] for c in first["cards"]] == ["P4", "P3"]
+    lagging.recording = False
+    social.delete_item(Key={"PK": "POST#P4", "SK": "META"})
+
+    status, page = _call_with_query("/api/v1/feed", None)
+    assert status == 200 and [c["postId"] for c in page["cards"]] == ["P3"]
+    assert page.get("cursor"), "a full page from the index has a next one"
+    # The index has caught up by the next page.
+    monkeypatch.setattr(handler, "social_table", social)
+    seen, cursor = ["P3"], page["cursor"]
+    while cursor:
+        status, page = _call_with_query("/api/v1/feed", {"cursor": cursor})
+        assert status == 200
+        seen += [c["postId"] for c in page["cards"]]
+        cursor = page.get("cursor")
+    assert seen == ["P3", "P2", "P1", "P0"]
+
+
 def _call_with_query(path, query):
     import json
 
