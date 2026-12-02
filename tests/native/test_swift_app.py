@@ -4195,8 +4195,8 @@ def test_three_tabs_and_scan_is_an_action_over_them():
     tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
     for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
         assert tab in tabs, tab
-    assert "if chosen == .scan {\n                scanning = true" in tabs
-    assert ".fullScreenCover(isPresented: $scanning)" in tabs
+    assert "if chosen == .scan {\n                scanning = ScanOpening(asCase: false)" in tabs
+    assert ".fullScreenCover(item: $scanning) { opening in" in tabs
     assert ".tabBarMinimizeBehavior(.onScrollDown)" in tabs and ".tint(.orange)" in tabs
     assert tabs.count("Tab(") == 3
 
@@ -4251,9 +4251,12 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     assert 'static let reportMissing = "Report missing"' in help and 'static let reportEmergency = "Report emergency"' in help
     # The tabs open Scan for it, and Scan starts in its case mode.
     root = sources()["RootView.swift"]
-    assert "FeedView(world: world, session: session, me: me) { asCase in\n                    scanAsCase = asCase\n                    scanning = true" in root
-    assert "ScanView(world: world, session: session, asCase: scanAsCase)" in root
-    assert "scanning = true\n                scanAsCase = false" in root
+    # The mode rides in the cover's item: a second @State read inside an
+    # isPresented: cover was the value before the tap (the walk, 2026-12-02).
+    assert "FeedView(world: world, session: session, me: me) { asCase in\n                    scanning = ScanOpening(asCase: asCase)" in root
+    assert "ScanView(world: world, session: session, asCase: opening.asCase)" in root
+    assert "@State private var scanning: ScanOpening?" in root and "isPresented: $scanning" not in root
+    assert "scanAsCase" not in root
     scan = sources()["ScanView.swift"]
     assert "_alone = State(initialValue: asCase && session.me?.casesMember == true)" in scan
 
@@ -4274,6 +4277,12 @@ def test_the_bar_folds_as_the_design_says():
     assert folded.count('.glassEffectUnion(id: "tools", namespace: glass)') == 2
     assert '.glassEffectID("search", in: glass)' in folded and '.glassEffectID("new", in: glass)' in folded
     assert 'glyph("magnifyingglass")' in folded
+    # A union is drawn in its pieces' shape over both: circles there are
+    # one empty circle between the glyphs, capsules one pill (2026-12-02).
+    assert ".glassEffect(.regular.interactive(), in: .circle)" not in folded
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in folded
+    plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
+    assert plus.count(".glassEffect(.regular.interactive(), in: .capsule)") == 2 and "in: .circle" not in plus
     header = view.split("private var header: some View {")[1].split("\n    }\n")[0]
     assert ".offset(y: folded && !reduceMotion ? -20 : 0)" in header and ".opacity(folded ? 0 : 1)" in header
     # Solid at rest, soft under the row when folded.
