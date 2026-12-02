@@ -2919,11 +2919,14 @@ def test_achievements_are_built_on_the_systems_own_controls():
     for control in ("ScrollView {", "ViewThatFits(in: .vertical) {", "ProgressView(value:", "ContentUnavailableView {", "LazyVGrid(", '"Try again"'):
         assert control in page, control
     # The pop-up (docs/ui-v4-spec.md, §11): clear glass, the system's, and
-    # its xmark the one regular glass circle; no material, no blur.
+    # its xmark the one regular glass circle; and inside the glass the
+    # system's material, since clear glass alone let Social's words run
+    # into the points and badges. No blur of its own.
     assert ".glassEffect(.clear, in: .rect(cornerRadius: 34))" in page
     assert page.count(".glassEffect(") == 2
     assert ".glassEffect(.regular.interactive(), in: .circle)" in page
-    assert "Material" not in page and ".blur(" not in page
+    assert ".background(.regularMaterial, in: .rect(cornerRadius: 34))\n        .glassEffect(.clear" in page
+    assert ".blur(" not in page
     # Closed by its xmark or a swipe down on its top; Social dims the
     # screen by 45 %, closes it on a tap outside, and grows it out of the
     # card, a cross-fade with Reduce Motion.
