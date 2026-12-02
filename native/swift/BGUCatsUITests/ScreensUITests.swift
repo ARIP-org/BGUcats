@@ -717,7 +717,13 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: patience), "Profile is not on App info as the walk left it. \(onScreen(app))")
         back.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        for row in ["profile.me", "profile.name", "profile.username", "row.my-posts", "row.friends"] {
+        // The list is where App info left it, scrolled down past the
+        // header (the photo and the large name): back up to the top.
+        let me = find(app, "profile.me")
+        for _ in 0..<6 where !(me.exists && me.isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        for row in ["profile.me","profile.name", "profile.username", "row.my-posts", "row.friends"] {
             XCTAssertTrue(find(app, row).waitForExistence(timeout: patience), "Profile has no \(row). \(onScreen(app))")
         }
         // The settings, below the fold: a list draws no row it has not
