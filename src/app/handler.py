@@ -3092,10 +3092,14 @@ def _open_case_for(user, role, case_id):
 def _set_going(user, role, case_id, **_):
     """`PUT /cases/{caseId}/going`: "I'm going" (CA12), any member. The
     first moves a `sent` or `seen` case to `going`, in the same write that
-    adds the person; several may say it. The same call again is once."""
+    adds the person; several may say it. The same call again is once.
+    Never its reporter's (409 `own_case`): every member reads who is
+    going by name, and who reported a case is an admin's alone."""
     me = user["userId"]
     for _attempt in range(CASE_STATUS_ATTEMPTS):
         item, admin = _open_case_for(user, role, case_id)
+        if item.get("reporterId") == me:
+            raise ApiError(409, "the reporter does not say they are going", code="own_case")
         if me in (item.get("goingBy") or ()):
             return {"case": case_view(item, _cases_settings(), me, admin)}
         current = item["status"]
