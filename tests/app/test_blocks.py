@@ -1,25 +1,19 @@
-"""Blocks (B8): blocking a person hides each from the other everywhere and
-ends the friendship (06-moderation.md, "Reports, blocks and bans").
+"""Blocks (B8): blocking a person hides each from the other everywhere
+(06-moderation.md, "Reports, blocks and bans").
 """
 
 import random
 
 from app import handler
 
-from .test_friends import (  # noqa: F401  (the fixtures)
+from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import (  # noqa: F401  (the fixtures)
     PEOPLE,
     THIRD,
-    accept,
     feed,
-    friend_items,
     kinds,
-    mirrored,
     people,
-    suggest,
-    vote,
-    voting,
 )
-from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 from .test_posts import CAT, POST, campus, make_post, published  # noqa: F401
 
 
@@ -54,13 +48,11 @@ def blocked_by(who):
     return [p["username"] for p in body["people"]]
 
 
-def test_a_block_is_two_items_and_ends_the_friendship(people):  # noqa: F811
-    accept(people, of=ADMIN, by=HELPER)
+def test_a_block_is_two_items(people):  # noqa: F811
     admin, helper = (people["me"][who]["userId"] for who in (ADMIN, HELPER))
     status, body = block(people, HELPER, by=ADMIN)
     assert (status, body) == (200, {"userId": helper, "blocked": True})
     assert paired(people["social"]) == {(admin, helper)}
-    assert friend_items(people["social"]) == set()
 
     # Only the one who blocked has a list of it; the other is told nothing.
     assert blocked_by(ADMIN) == [people["me"][HELPER]["username"]]
@@ -101,30 +93,7 @@ def test_two_people_kept_apart_see_nothing_of_each_other(people):  # noqa: F811
     assert unblock(people, HELPER, by=ADMIN) == (200, {"userId": helper, "blocked": False})
     assert paired(people["social"]) == set()
     assert kinds(feed(ADMIN)) == ["post"]
-    assert call("GET", f"/api/v1/users/{helper}", email=ADMIN)[1]["person"]["friend"] == "no"
-
-
-def test_a_blocked_friends_vote_is_no_longer_a_card(voting):  # noqa: F811
-    suggest("Mango", HELPER)
-    voting["stream"].settle()
-    assert kinds(feed(ADMIN)) == ["vote"]
-    block(voting, HELPER, by=ADMIN)
-    assert feed(ADMIN)["cards"] == []
-    # THIRD, still ADMIN's friend, votes: the card names THIRD alone.
-    vote("mango", THIRD)
-    (card,) = feed(ADMIN)["cards"]
-    assert [p["username"] for p in card["voters"]] == [voting["me"][THIRD]["username"]]
-    assert card["friendsVoted"] == 1
-
-
-def test_an_invite_does_not_cross_a_block_until_it_is_lifted(people):  # noqa: F811
-    block(people, HELPER, by=ADMIN)
-    for of, by in ((ADMIN, HELPER), (HELPER, ADMIN)):
-        status, body = accept(people, of=of, by=by)
-        assert (status, body["code"]) == (404, "gone")
-    assert friend_items(people["social"]) == set()
-    unblock(people, HELPER, by=ADMIN)
-    assert accept(people, of=ADMIN, by=HELPER)[0] == 200
+    assert call("GET", f"/api/v1/users/{helper}", email=ADMIN)[1]["person"]["userId"] == helper
 
 
 def test_what_blocking_refuses(people, monkeypatch):  # noqa: F811
@@ -140,26 +109,19 @@ def test_what_blocking_refuses(people, monkeypatch):  # noqa: F811
     assert block(people, THIRD, by=ADMIN)[0] == 429
 
 
-def test_blocks_and_friendships_keep_their_mirrors_through_anything(people, monkeypatch):  # noqa: F811
-    """The plan's property, with blocks in it: accept, remove, block and
-    unblock in any order, by anyone. Every item has its mirror, and nobody
-    is ever a friend of someone a block keeps them apart from."""
-    monkeypatch.setattr(handler, "INVITES_PER_DAY", 10_000)
+def test_blocks_keep_their_mirrors_through_anything(people, monkeypatch):  # noqa: F811
+    """The plan's property: block and unblock in any order, by anyone, and
+    every item has its mirror."""
     monkeypatch.setattr(handler, "BLOCKS_PER_DAY", 10_000)
-    ids = {who: people["me"][who]["userId"] for who in PEOPLE}
     rng = random.Random(8)
+    expected = set()
+    ids = {who: people["me"][who]["userId"] for who in PEOPLE}
     for _ in range(160):
         a, b = rng.sample(PEOPLE, 2)
-        move = rng.choice(("accept", "accept", "remove", "block", "unblock"))
-        if move == "accept":
-            assert accept(people, of=a, by=b)[0] in (200, 404)
-        elif move == "remove":
-            assert call("DELETE", f"/api/v1/friends/{ids[a]}", email=b)[0] == 200
-        elif move == "block":
+        if rng.random() < 0.6:
             assert block(people, a, by=b)[0] == 200
+            expected.add((ids[b], ids[a]))
         else:
             assert unblock(people, a, by=b)[0] == 200
-        friends = mirrored(people["social"])
-        apart = paired(people["social"])
-        apart |= {(y, x) for x, y in apart}
-        assert not friends & apart
+            expected.discard((ids[b], ids[a]))
+        assert paired(people["social"]) == expected
