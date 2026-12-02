@@ -32,15 +32,20 @@ struct Me: Equatable {
     /// The account's `feeding` flag (`GET /me`'s `flags`): a cat's page
     /// has "I fed this cat" only while it is on, as the web app's card.
     var feeding: Bool = false
-    /// May open a case for a cat that is hurt or sick (`GET /me`'s
-    /// `cases.member`): the small circle, or an admin, with the account's
-    /// `cases` flag on. False, the app shows nothing of cases at all.
-    var casesMember: Bool = false
-    /// Sees and acts on cases (`GET /me`'s `cases.responder`, H3): a
-    /// responder, or an admin, with the account's `cases` flag on. False,
-    /// Profile has no "Cases to look at" and nothing of the responders'
-    /// side is shown.
-    var casesResponder: Bool = false
+    /// The account has cases for every member (`GET /me`'s `cases.open`,
+    /// the `cases` flag; H7, docs/app-plan/09-cases.md): Help needed, its
+    /// red dot, "Report emergency", the line after an encounter, My cases
+    /// and the volunteers' switch. False, the app shows nothing of cases.
+    /// Since H7 `cases.member` and `cases.responder` decide nothing here.
+    var casesOpen: Bool = false
+    /// The member turned on "Tell me about cats that need help"
+    /// (`cases.alerts`, CA13): a volunteer.
+    var caseAlerts: Bool = false
+
+    /// An admin closes a case alone, with any outcome (CA12).
+    var isAdmin: Bool {
+        role == "admin"
+    }
 }
 
 /// `GET /cases/info`: whether a case can be opened now, and the number to
@@ -52,18 +57,18 @@ struct CaseInfo: Equatable {
     let label: String?
 }
 
-/// A case for a cat that is hurt or sick, as its reporter sees it
+/// A case for a cat that is hurt or sick, as every member reads it
 /// (`case_view` in src/app/handler.py; docs/app-plan/04-api.md, "Cases").
 /// Read field by field: one the server left out is empty or nil here, and
 /// the page is drawn with what there is.
 struct CatCase: Equatable, Identifiable {
     /// One step of where the case is, and when it was reached. Who made
-    /// it only in a responder's view (`by`): never to the reporter.
+    /// it only in an admin's view (`by`).
     struct Step: Equatable {
         let status: String
         let at: Date?
-        /// The name of who made the change, in a responder's view; nil to
-        /// the reporter, and for someone whose account went.
+        /// The name of who made the change, in an admin's view; nil to
+        /// everyone else, and for someone whose account went.
         var by: String? = nil
     }
 
@@ -73,7 +78,7 @@ struct CatCase: Equatable, Identifiable {
     /// a phone number: the server keeps none.
     struct Message: Equatable, Identifiable {
         let id: String
-        /// `reporter` or `responder`.
+        /// `reporter` or `member` (`responder` on one written before H6).
         let from: String
         let name: String?
         let text: String
@@ -88,22 +93,32 @@ struct CatCase: Equatable, Identifiable {
     }
 
     /// Whether a person has looked yet (`waiting`, #214): only while the
-    /// case is `sent`. `overdue` once two hours have passed with no
-    /// responder moving it: the app then says so plainly (CA4).
+    /// case is `sent`. `overdue` once two hours have passed with nobody
+    /// else reading it: the app then says so plainly (CA4).
     struct Waiting: Equatable {
         let since: Date?
         let overdue: Bool
     }
 
-    /// Where the cat is (`place`, CA3), in a responder's view only: exact,
-    /// with the phone's accuracy, while the case is open; rounded to about
-    /// 100 m with no accuracy once it is closed. The server never sends it
-    /// to the reporter, and the reporter's pages never read it.
+    /// Where the cat is (`place`, CA3): exact, with the phone's accuracy,
+    /// while the case is open; rounded to about 100 m with no accuracy once
+    /// it is closed. Today the server sends it to admins alone; another
+    /// issue opens it to every member, and the pages are right both ways:
+    /// a map when it is there, nothing when it is not.
     struct Place: Equatable {
         let lat: Double
         let lon: Double
         /// Nil once rounded: the place is approximate.
         let accuracyM: Double?
+    }
+
+    /// Someone who said "I'm going" or "The cat is OK", by their name in
+    /// the app (`going`, `ok`). An account that went is left out.
+    struct Helper: Equatable, Identifiable {
+        let userId: String
+        let name: String
+
+        var id: String { userId }
     }
 
     /// `caseId`.
@@ -126,16 +141,25 @@ struct CatCase: Equatable, Identifiable {
     let call: Call?
     /// Oldest first, as the server sends them.
     var messages: [Message] = []
-    /// Who reported it, in a responder's view; nil to the reporter, and
-    /// once the reporter's account is gone ("Someone who left").
+    /// Who reported it, in an admin's view; nil to everyone else, who
+    /// read "a member".
     var reporter: Person? = nil
     /// How many of the reporter's other cases were closed as false reports
-    /// (a responder's view; 0 otherwise).
+    /// (an admin's view; 0 otherwise).
     var falseReports: Int = 0
     /// Nil for any status but `sent`.
     var waiting: Waiting? = nil
-    /// A responder's view alone; nil when none was sent.
+    /// Nil when none was sent, and in any view the server keeps it from.
     var place: Place? = nil
+    /// Who said "I'm going", and "The cat is OK" (H6, CA12).
+    var going: [Helper] = []
+    var ok: [Helper] = []
+    /// Whether the reader said each.
+    var goingByMe: Bool = false
+    var okByMe: Bool = false
+    /// The reader reported it: no "I can help", no "The cat is OK", and
+    /// "Delete my case" (the server refuses the first two: `own_case`).
+    var mine: Bool = false
 
     // What the server takes and sends (src/common/cases.py), in its order.
     // A Linux test holds these to that file, so the two cannot drift.
@@ -144,8 +168,12 @@ struct CatCase: Equatable, Identifiable {
     static let stays = ["stay", "back", "no"]
     /// The four steps a case goes through: its `status`.
     static let steps = ["sent", "seen", "going", "closed"]
-    /// How a closed case ended (`OUTCOMES`), in the order "Close…" asks.
-    static let outcomes = ["vet", "treated", "not_found", "cared_for", "not_needed", "false_report"]
+    /// How a closed case ended (`OUTCOMES`), in the order "Close…" asks:
+    /// "The cat is OK" first.
+    static let outcomes = ["ok", "vet", "treated", "not_found", "cared_for", "not_needed", "false_report"]
+    /// "The cat is OK" from this many people other than the reporter closes
+    /// the case (`OKS_TO_CLOSE`).
+    static let oksToClose = 2
     /// A message is as long as a case's own words (`MESSAGE_MAX`).
     static let messageLimit = 280
 
@@ -159,15 +187,6 @@ struct CatCase: Equatable, Identifiable {
         status.map { CatCase.steps.dropLast().contains($0) } ?? false
     }
 
-    /// The moves a responder may make from here, as the server allows
-    /// (`moves_forward` in src/common/cases.py): forward only, and from
-    /// any open status straight to `closed`. A status this app does not
-    /// know offers none.
-    var moves: [String] {
-        guard let status, isOpen, let here = CatCase.steps.firstIndex(of: status) else { return [] }
-        return Array(CatCase.steps[(here + 1)...])
-    }
-
     /// What `POST /cases` takes: one to six photos, a note of up to 280.
     static let photoLimit = 6
     static let textLimit = 280
@@ -179,14 +198,6 @@ struct CatCase: Equatable, Identifiable {
         guard let status, CatCase.steps.contains(status) else { return nil }
         return history.last { $0.status == step }
     }
-}
-
-/// A page of the responders' list (`GET /cases`): the open ones all at
-/// once; the closed ones twenty at a time, with the server's `cursor` for
-/// the next page while there is one.
-struct CasePage: Equatable {
-    let cases: [CatCase]
-    let cursor: String?
 }
 
 /// `GET /achievements` (docs/app-plan/04-api.md): the member's points and
@@ -687,8 +698,8 @@ enum Read {
             inviteCode: text(json["inviteCode"]),
             achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false,
             feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false,
-            casesMember: ((json["cases"] as? [String: Any])?["member"] as? Bool) ?? false,
-            casesResponder: ((json["cases"] as? [String: Any])?["responder"] as? Bool) ?? false
+            casesOpen: ((json["cases"] as? [String: Any])?["open"] as? Bool) ?? false,
+            caseAlerts: ((json["cases"] as? [String: Any])?["alerts"] as? Bool) ?? false
         )
     }
 
@@ -747,11 +758,24 @@ enum Read {
             waiting: (json["waiting"] as? [String: Any]).map { waiting in
                 CatCase.Waiting(since: date(waiting["since"]), overdue: (waiting["overdue"] as? Bool) ?? false)
             },
-            place: casePlace(json["place"])
+            place: casePlace(json["place"]),
+            going: helpers(json["going"]),
+            ok: helpers(json["ok"]),
+            goingByMe: (json["goingByMe"] as? Bool) ?? false,
+            okByMe: (json["okByMe"] as? Bool) ?? false,
+            mine: (json["mine"] as? Bool) ?? false
         )
     }
 
-    /// Where the cat is, as a responder reads it. Anything that is not a
+    /// `going` and `ok`: one with no id or no name is left out.
+    static func helpers(_ value: Any?) -> [CatCase.Helper] {
+        (value as? [[String: Any]] ?? []).compactMap { sent in
+            guard let userId = text(sent["userId"]), let name = text(sent["displayName"]) else { return nil }
+            return CatCase.Helper(userId: userId, name: name)
+        }
+    }
+
+    /// Where the cat is, when the server sends it. Anything that is not a
     /// place on Earth is none: the page says no location was sent.
     static func casePlace(_ value: Any?) -> CatCase.Place? {
         guard let sent = value as? [String: Any],
@@ -775,16 +799,10 @@ enum Read {
         )
     }
 
-    /// `GET /cases/mine`: newest first, as the server sends them. One with
+    /// `GET /cases/mine` and `GET /cases`: in the server's order. One with
     /// no id is skipped.
     static func cases(_ json: [String: Any]) -> [CatCase] {
         (json["cases"] as? [[String: Any]] ?? []).compactMap { catCase($0) }
-    }
-
-    /// `GET /cases?state=…`: the responders' list in the server's order,
-    /// and the cursor of the next page of closed ones, while there is one.
-    static func casePage(_ json: [String: Any]) -> CasePage {
-        CasePage(cases: cases(json), cursor: text(json["cursor"]))
     }
 
     /// `GET /achievements` (`_get_achievements` in src/app/handler.py). A
