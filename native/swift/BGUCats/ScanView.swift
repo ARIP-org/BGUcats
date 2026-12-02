@@ -34,6 +34,9 @@ struct ScanView: View {
         case which
         case met
         case post
+        /// A new post from Feed's "+": photos chosen first, then the cat,
+        /// the words and "Post" (the owner, 2026-12-02).
+        case compose
     }
 
     @State private var stage: Stage = .camera
@@ -64,16 +67,35 @@ struct ScanView: View {
     @State private var shareRegion = true
     @State private var excluded: Set<String> = []
     @State private var posting = false
+    // A hold on the shutter: frames become photos, a ring fills in 20 s.
+    @State private var recording = false
+    @State private var pressing = false
+    @State private var ring: CGFloat = 0
+    @State private var holdTask: Task<Void, Never>?
+    @State private var limitTask: Task<Void, Never>?
+    @State private var drawnTask: Task<Void, Never>?
+    @State private var recorded = 0
+    // A new post (`compose`): the cat said before "Post", nothing sent
+    // until then.
+    @State private var composing = false
+    @State private var composeCat: Cat?
+    @State private var composeProposal: ScanFlow.Proposal?
+    @State private var choosingCat = false
+    @State private var libraryOpen = false
+    @State private var discardingPost = false
 
     /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
     /// the case's mode from the start, as "A cat needs help" opens it; for
     /// a member who may open a case alone.
-    init(world: World, session: Session, asCase: Bool = false) {
+    init(world: World, session: Session, asCase: Bool = false, compose: Bool = false) {
         self.world = world
         self.session = session
         _outbox = ObservedObject(wrappedValue: world.outbox)
         _recognizer = ObservedObject(wrappedValue: world.recognizer)
         _alone = State(initialValue: asCase && session.me?.casesMember == true)
+        let composes = compose && !asCase
+        _composing = State(initialValue: composes)
+        _stage = State(initialValue: composes ? .compose : .camera)
     }
 
     var body: some View {
@@ -114,6 +136,24 @@ struct ScanView: View {
                     cancel: { stage = .met },
                     send: { Task { await post() } }
                 )
+            case .compose:
+                ComposeScreen(
+                    world: world,
+                    shots: $shots,
+                    text: $text,
+                    shareRegion: $shareRegion,
+                    catLine: composeCatLine,
+                    hasCat: composeCat != nil || composeProposal != nil,
+                    working: working || posting,
+                    cancel: { leaveCompose() },
+                    library: { libraryOpen = true },
+                    camera: {
+                        world.trail.mark("compose: camera")
+                        stage = .camera
+                    },
+                    chooseCat: { openCatChoice() },
+                    send: { Task { await composePost() } }
+                )
             }
         }
         .sheet(isPresented: whichShown) {
@@ -132,6 +172,42 @@ struct ScanView: View {
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
             .interactiveDismissDisabled()
+        }
+        .sheet(isPresented: $choosingCat) {
+            WhichCatSheet(
+                world: world,
+                cats: cats,
+                failed: catsFailed,
+                guess: guess,
+                guessing: guessing,
+                admin: admin,
+                selected: $selected,
+                meet: { cat in
+                    composeCat = cat
+                    composeProposal = nil
+                    choosingCat = false
+                    world.trail.mark("compose: cat chosen")
+                },
+                newCat: { proposal in
+                    composeProposal = proposal
+                    composeCat = nil
+                    choosingCat = false
+                    world.trail.mark("compose: new cat")
+                },
+                retry: { Task { await loadCats() } },
+                verb: "Choose"
+            )
+            .presentationDetents([.medium, .large])
+        }
+        .photosPicker(isPresented: $libraryOpen, selection: $picked, maxSelectionCount: 20, matching: .images)
+        .alert("Discard this post?", isPresented: $discardingPost) {
+            Button("Discard", role: .destructive) {
+                world.trail.mark("compose: discarded")
+                close()
+            }
+            Button("Keep editing", role: .cancel) {}
+        } message: {
+            Text("Its photos and words are not sent.")
         }
         .sheet(item: $caseDraft, onDismiss: caseClosed) { draft in
             CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
@@ -162,6 +238,11 @@ struct ScanView: View {
             resume()
             if !world.drawn && stage == .camera {
                 camera.start()
+            }
+            // A new post starts with the phone's photos.
+            if composing && stage == .compose && shots.isEmpty {
+                world.trail.mark("compose: opened")
+                libraryOpen = true
             }
         }
         .onChange(of: stage) { _, now in
@@ -215,7 +296,7 @@ struct ScanView: View {
                     .ignoresSafeArea()
             }
             GeometryReader { geometry in
-                CatBrackets(frame: catFrame, size: geometry.size)
+                CatBrackets(frame: catFrame, size: geometry.size, alarm: alone)
             }
             .ignoresSafeArea()
             if camera.state == .denied && !world.drawn {
@@ -235,16 +316,25 @@ struct ScanView: View {
         }
         .overlay(alignment: .top) {
             HStack(spacing: 12) {
-                circle("xmark", label: "Close", id: "scan.close") {
-                    if shots.isEmpty {
-                        world.trail.mark("scan: closed")
-                        close()
-                    } else {
-                        leaving = true
+                if composing {
+                    // Photos for a new post: back to it, every photo kept.
+                    circle("chevron.left", label: "Back to the post", id: "scan.close") {
+                        stopRecording()
+                        stage = .compose
+                    }
+                } else {
+                    circle("xmark", label: "Close", id: "scan.close") {
+                        stopRecording()
+                        if shots.isEmpty {
+                            world.trail.mark("scan: closed")
+                            close()
+                        } else {
+                            leaving = true
+                        }
                     }
                 }
                 Spacer()
-                if caseMember && !alone && shots.isEmpty {
+                if caseMember && !alone && !composing && shots.isEmpty {
                     Button {
                         world.trail.mark("case: started on its own")
                         alone = true
@@ -398,7 +488,7 @@ struct ScanView: View {
         Button {
             ready()
         } label: {
-            Label(alone ? CasesWords.next : "Ready", systemImage: alone ? "arrow.forward" : "checkmark")
+            Label(alone ? CasesWords.next : composing ? "Add" : "Ready", systemImage: alone ? "arrow.forward" : "checkmark")
                 .font(.headline)
                 .padding(.horizontal, 6)
         }
@@ -445,26 +535,118 @@ struct ScanView: View {
             .glassEffect(.clear.interactive(), in: .rect(cornerRadius: 14))
     }
 
+    /// A tap takes a photo; a hold records (`CameraModel.longest`, 20 s at
+    /// most), a red ring filling around the button, and keeps a frame
+    /// about every second as a photo. For a case it is red, with the
+    /// case's mark (the owner, 2026-12-02).
     private var shutter: some View {
-        Button {
+        ZStack {
+            Circle()
+                .strokeBorder(.white.opacity(recording ? 0.4 : 1), lineWidth: 4)
+                .frame(width: 84, height: 84)
+            Circle()
+                .trim(from: 0, to: ring)
+                .stroke(Color.red, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .frame(width: 80, height: 80)
+            Circle()
+                .fill(alone ? Color.red : Color.white)
+                .frame(width: recording ? 54 : 70, height: recording ? 54 : 70)
+            Image(systemName: alone ? "cross.case.fill" : "pawprint.fill")
+                .font(recording ? .title3 : .title)
+                .foregroundStyle(alone ? Color.white : Color.orange)
+        }
+        .animation(.snappy, value: recording)
+        .contentShape(Circle())
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { _ in pressBegan() }
+                .onEnded { _ in pressEnded() }
+        )
+        .sensoryFeedback(.impact(weight: .medium), trigger: shots.count)
+        .sensoryFeedback(.start, trigger: recording)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel(recording ? "Recording" : "Take a photo")
+        .accessibilityHint("Hold to record up to 20 seconds")
+        .accessibilityAction { take() }
+        .accessibilityIdentifier("scan.take")
+    }
+
+    /// The finger is down: a hold of a third of a second starts recording.
+    private func pressBegan() {
+        guard !pressing else { return }
+        pressing = true
+        guard !working || recording else { return }
+        holdTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, pressing, !recording else { return }
+            startRecording()
+        }
+    }
+
+    /// The finger is up: the recording ends, or a tap takes a photo.
+    private func pressEnded() {
+        pressing = false
+        holdTask?.cancel()
+        holdTask = nil
+        if recording {
+            stopRecording()
+        } else if !working {
             take()
-        } label: {
-            ZStack {
-                Circle()
-                    .strokeBorder(.white, lineWidth: 4)
-                    .frame(width: 84, height: 84)
-                Circle()
-                    .fill(.white)
-                    .frame(width: 70, height: 70)
-                Image(systemName: "pawprint.fill")
-                    .font(.title)
-                    .foregroundStyle(.orange)
+        }
+    }
+
+    private func startRecording() {
+        guard !recording, shots.count < ScanFlow.photoLimit else { return }
+        let place = world.places.fix
+        recording = true
+        recorded = 0
+        world.trail.mark("scan: recording")
+        if world.drawn || camera.state != .running {
+            guard world.drawn else {
+                recording = false
+                return
+            }
+            // The stand-in camera: a drawn frame every second.
+            drawnTask = Task {
+                while !Task.isCancelled {
+                    drawn += 1
+                    recorded += 1
+                    keep(DrawnPhotos.draw("camera \(drawn)"), place: place, at: world.now())
+                    try? await Task.sleep(for: .seconds(CameraModel.every))
+                }
+            }
+        } else {
+            camera.startRecording { frame in
+                guard recording, shots.count < ScanFlow.photoLimit else { return }
+                recorded += 1
+                keep(frame, place: world.places.fix ?? place, at: world.now())
             }
         }
-        .disabled(working)
-        .sensoryFeedback(.impact(weight: .medium), trigger: shots.count)
-        .accessibilityLabel("Take a photo")
-        .accessibilityIdentifier("scan.take")
+        ring = 0
+        withAnimation(.linear(duration: CameraModel.longest)) {
+            ring = 1
+        }
+        limitTask = Task {
+            try? await Task.sleep(for: .seconds(CameraModel.longest))
+            guard !Task.isCancelled else { return }
+            stopRecording()
+        }
+    }
+
+    private func stopRecording() {
+        guard recording else { return }
+        recording = false
+        camera.stopRecording()
+        drawnTask?.cancel()
+        drawnTask = nil
+        limitTask?.cancel()
+        limitTask = nil
+        withAnimation(.easeOut(duration: 0.2)) {
+            ring = 0
+        }
+        world.trail.mark("scan: recorded \(recorded) frames")
     }
 
     private func circle(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
@@ -518,27 +700,35 @@ struct ScanView: View {
         }
     }
 
+    /// The phone's photos, read side by side and each made no larger than
+    /// the app sends while it is read (`Pictures.fromGallery`): one by one
+    /// at full size, twenty took long enough to look stuck (the owner,
+    /// 2026-12-02). They join in the order they were chosen.
     private func read(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty else { return }
         picked = []
         working = true
         defer { working = false }
-        var refused = 0
-        for item in items {
-            guard let data = try? await item.loadTransferable(type: Data.self) else {
-                refused += 1
-                continue
+        let made: [Chosen?] = await withTaskGroup(of: (Int, Chosen?).self) { group in
+            for (index, item) in items.enumerated() {
+                group.addTask {
+                    guard let data = try? await item.loadTransferable(type: Data.self) else {
+                        return (index, nil)
+                    }
+                    return (index, Pictures.fromGallery(data))
+                }
             }
-            let made = await Task.detached(priority: .userInitiated) {
-                Pictures.fromGallery(data)
-            }.value
-            if let made {
-                shots.append(made)
-            } else {
-                refused += 1
+            var found = [Chosen?](repeating: nil, count: items.count)
+            for await (index, chosen) in group {
+                found[index] = chosen
             }
+            return found
         }
-        world.trail.mark("scan: chose \(items.count - refused) from the gallery")
+        let room = max(0, ScanFlow.photoLimit - shots.count)
+        let read = made.compactMap { $0 }
+        shots.append(contentsOf: read.prefix(room))
+        let refused = made.count - read.count
+        world.trail.mark("scan: chose \(read.count) from the gallery")
         if refused > 0 {
             note = refused == 1
                 ? "One photo could not be read. It may be a video, or not on this phone yet."
@@ -602,6 +792,12 @@ struct ScanView: View {
     /// case's photos go to the case form instead.
     private func ready() {
         guard !shots.isEmpty else { return }
+        if composing {
+            // Photos for a new post: back to it.
+            world.trail.mark("compose: \(shots.count) photos")
+            stage = .compose
+            return
+        }
         if alone {
             Task { await sendForCase() }
             return
@@ -639,7 +835,7 @@ struct ScanView: View {
         }
         let found = await recognizer.guess(photoIds: photoIds, cats: Set(cats.map(\.id)))
         guessing = false
-        guard stage == .which, let found else { return }
+        guard stage == .which || stage == .compose, let found else { return }
         guess = found
         if selected == nil {
             selected = found.shownIds.first
@@ -807,6 +1003,63 @@ struct ScanView: View {
         close()
     }
 
+    // ------------------------------------------------------------ a new post
+
+    /// The cat line of a new post: the cat chosen, the new cat, or a prompt.
+    private var composeCatLine: String {
+        if let proposal = composeProposal {
+            return proposal.name.map { "New cat: \($0)" } ?? "New cat"
+        }
+        return composeCat?.shownName ?? "Which cat is it?"
+    }
+
+    /// "Which cat is it?" for a new post: the model's guess over its
+    /// photos, the cat already chosen chosen again.
+    private func openCatChoice() {
+        guard !shots.isEmpty else { return }
+        world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
+        selected = composeCat?.id
+        guess = nil
+        choosingCat = true
+        Task { await makeGuess(photoIds: shots.map(\.id)) }
+    }
+
+    /// "Post": the photos go as one encounter, with the cat (or the new
+    /// cat) said, then the post behind them, as from the cat met.
+    private func composePost() async {
+        guard !shots.isEmpty else {
+            libraryOpen = true
+            return
+        }
+        guard composeCat != nil || composeProposal != nil else {
+            openCatChoice()
+            return
+        }
+        let cat = composeCat
+        let proposal = composeProposal
+        let ok = await commit { flow in
+            flow.catId = cat?.id
+            flow.catName = cat?.name
+            flow.unsure = false
+            flow.proposal = proposal
+            flow.proposalId = nil
+            flow.step = .post
+        }
+        guard ok else { return }
+        await post()
+    }
+
+    /// Leaving a new post: nothing to lose leaves at once; photos or words
+    /// ask first.
+    private func leaveCompose() {
+        if shots.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            world.trail.mark("compose: left")
+            close()
+        } else {
+            discardingPost = true
+        }
+    }
+
     // ------------------------------------------------------------ cases
 
     private func openCase() {
@@ -848,6 +1101,10 @@ struct ScanView: View {
     /// What the last launch left: a flow half done opens where it was.
     private func resume() {
         guard let flow = outbox.flow else {
+            // A new post keeps nothing between launches.
+            if composing {
+                return
+            }
             // Photos left at "Which cat is it?" by an app iOS closed: back
             // to it, as they were.
             Task {
@@ -934,8 +1191,19 @@ enum Pictures {
     /// (its EXIF) behind: a gallery photo carries no place at all. When it
     /// was taken is read first and sent apart.
     static func fromGallery(_ data: Data) -> Chosen? {
-        guard let image = UIImage(data: data) else { return nil }
-        return chosen(image: image, gallery: true, capturedAt: takenAt(data), place: nil)
+        // Decoded straight to the size sent, the right way up: a photo of
+        // twelve million pixels decoded whole and then made smaller took
+        // seconds a photo (the owner, 2026-12-02).
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: Pictures.longest,
+        ] as [CFString: Any] as CFDictionary
+        guard
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options)
+        else { return nil }
+        return chosen(image: UIImage(cgImage: small), gallery: true, capturedAt: takenAt(data), place: nil)
     }
 
     static func chosen(image: UIImage, gallery: Bool, capturedAt: Date?, place: Fix?) -> Chosen? {
@@ -950,8 +1218,18 @@ enum Pictures {
         )
     }
 
+    /// The longest side a photo is sent at, in pixels: the server's largest
+    /// picture is 1024 and the model reads 224, and a phone's full twelve
+    /// million pixels made each photo seconds of work and megabytes to
+    /// send.
+    static let longest: CGFloat = 2048
+
     static func jpeg(_ image: UIImage) -> Data? {
         var picture = upright(image)
+        let side = max(picture.size.width, picture.size.height)
+        if side > longest {
+            picture = scaled(picture, by: longest / side)
+        }
         for _ in 0..<3 {
             for quality in [0.9, 0.75, 0.6] {
                 if let data = picture.jpegData(compressionQuality: quality), data.count <= limit {
