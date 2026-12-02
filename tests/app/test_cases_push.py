@@ -23,8 +23,8 @@ from tests.events.stream import Stream, _image
 
 from .test_cases_open import CASE
 from .test_cases_respond import close, desk, going, ok, open_case, read, say  # noqa: F401
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import OTHER_SESSION, campus  # noqa: F401
 from .test_push import register
 from .test_reports import FOURTH, world  # noqa: F401  (the fixture)
@@ -169,8 +169,8 @@ def test_a_case_is_told_past_the_days_cap(phones):
     reporter, admin = phones["id"][HELPER], phones["id"][ADMIN]
     for who in (reporter, admin):
         for n in range(events.PUSH_DAILY_CAP):
-            assert events.notify(who, "friendPosted", f"post:P{n}", name="Maya") is True
-        assert events.notify(who, "friendPosted", "post:P-over", name="Maya") is False
+            assert events.notify(who, "nameLeads", f"lead:C{n}:mango") is True
+        assert events.notify(who, "nameLeads", "lead:C-over:mango") is False
     phones["sent"].clear()
 
     open_case()
