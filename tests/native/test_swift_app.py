@@ -4759,6 +4759,10 @@ def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post()
     post = scan.split("private func composePost() async {")[1].split("\n    }\n")[0]
     assert post.index("guard composeCat != nil || composeProposal != nil else {") < post.index("await commit {")
     assert post.index("await commit {") < post.index("await post()")
+    # The terms before anything is queued (the reviewer, #248): a "no"
+    # leaves the photos on the page, and Post works again.
+    assert post.index("try await session.termsFirst()") < post.index("await commit {")
+    assert post.index("composeSent = outbox.flow?.encounterId") < post.index("await post()")
     # The draft is Scan's: a new post keeps nothing between launches.
     resume = scan.split("private func resume() {")[1].split("// Photos left at")[0]
     assert "if composing {" in resume
@@ -4767,7 +4771,12 @@ def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post()
     kept = scan.split("private func resume() {")[1].split("\n    }\n")[0]
     assert kept.index("if flow.ended {") < kept.index("composing = false") < kept.index("if flow.isAlone {")
     commit = scan.split("private func commit(")[1].split("\n    }\n")[0]
-    assert commit.index("if composing && outbox.flow != nil {") < commit.index("try await world.outbox.send(")
+    # Another scan's flow refuses it; this post's own, once sent, goes on.
+    assert commit.index("if composing, let open = outbox.flow, open.encounterId != composeSent {") < commit.index(
+        "try await world.outbox.send("
+    )
+    alert = scan.split('.alert("Discard this post?"')[1].split(".sheet(")[0]
+    assert "if composeSent == nil {" in alert and "Its photos are on their way, with no post." in alert
     compose = screens.split("struct ComposeScreen: View {")[1]
     assert '.disabled(working || shots.isEmpty || !hasCat)' in compose
     for id in ("compose.library", "compose.camera", "compose.cat", "compose.post", "compose.cancel"):
