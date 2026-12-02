@@ -17,8 +17,8 @@ import tests.admin.test_handler  # noqa: F401  (the env the desk's API reads, se
 from admin import handler as desk
 
 from .test_cases import flag
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import CAT, OTHER_SESSION, PHOTOS, SESSION, campus  # noqa: F401
 from .test_reports import desk_call, world  # noqa: F401  (the fixture)
 
