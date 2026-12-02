@@ -73,7 +73,7 @@ struct ScanView: View {
         self.session = session
         _outbox = ObservedObject(wrappedValue: world.outbox)
         _recognizer = ObservedObject(wrappedValue: world.recognizer)
-        _alone = State(initialValue: asCase && session.me?.casesMember == true)
+        _alone = State(initialValue: asCase && session.me?.casesOpen == true)
     }
 
     var body: some View {
@@ -189,7 +189,7 @@ struct ScanView: View {
     }
 
     private var caseMember: Bool {
-        session.me?.casesMember == true
+        session.me?.casesOpen == true
     }
 
     private var whichShown: Binding<Bool> {
