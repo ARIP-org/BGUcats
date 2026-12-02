@@ -154,7 +154,28 @@ def test_an_upload_builds_and_archives_without_walking_again():
     assert "github.event_name == 'pull_request'" in flow["jobs"]["walk"]["if"]
     upload = flow["jobs"]["testflight"]
     assert upload["needs"] == "swift"
-    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}"
+    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' }}"
+
+
+def test_every_merge_of_the_swift_app_goes_to_testflight_and_no_walk_runs():
+    # The owner, 2026-12-02: a walk cost every change about an hour; he
+    # tests each build on his phone instead. A merge to main that changes
+    # the Swift app is uploaded to TestFlight, and the walk runs only when
+    # the repository variable IOS_WALK is "on".
+    flow = workflow()
+    push = flow[True]["push"]
+    assert push["branches"] == ["main"]
+    assert "native/swift/**" in push["paths"] and "scripts/ios_archive.py" in push["paths"]
+    assert "github.event_name == 'push'" in flow["jobs"]["testflight"]["if"]
+    assert "github.ref == 'refs/heads/main'" in flow["jobs"]["testflight"]["if"]
+    assert flow["jobs"]["testflight"]["environment"] == "testflight"
+    assert "vars.IOS_WALK == 'on'" in flow["jobs"]["walk"]["if"]
+    # A push to main is never cut off half-way: only a pull request's
+    # check gives way to a newer push.
+    assert flow["concurrency"]["cancel-in-progress"] == "${{ github.event_name == 'pull_request' }}"
+    # The pull request still builds and archives the app as the upload
+    # will, so main never holds an app that does not build.
+    assert flow["jobs"]["swift"]["if"].startswith("${{ !cancelled() && (github.event_name != 'pull_request' || ")
 
 
 def test_a_skipped_job_up_the_chain_never_skips_an_upload():
@@ -276,7 +297,7 @@ def test_the_upload_to_testflight_is_the_swift_app():
     jobs = workflow()["jobs"]
     upload = jobs["testflight"]
     assert upload["needs"] == "swift" and upload["environment"] == "testflight"
-    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}"
+    assert upload["if"] == "${{ !cancelled() && needs.swift.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' }}"
     text = yaml.safe_dump(upload)
     # Nothing of the packed app: no web/ copied in, no Capacitor.
     for packed in ("native_bundle", "cap sync", "npm ", "setup-node", "$PROJECT"):
