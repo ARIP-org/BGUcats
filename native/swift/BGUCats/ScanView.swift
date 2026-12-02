@@ -83,6 +83,9 @@ struct ScanView: View {
     @State private var choosingCat = false
     @State private var libraryOpen = false
     @State private var discardingPost = false
+    /// The encounter this new post sent, once its photos are in the queue:
+    /// a second "Post" goes on with it, never refused as another scan.
+    @State private var composeSent: String?
 
     /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
     /// the case's mode from the start, as "A cat needs help" opens it; for
@@ -207,7 +210,11 @@ struct ScanView: View {
             }
             Button("Keep editing", role: .cancel) {}
         } message: {
-            Text("Its photos and words are not sent.")
+            if composeSent == nil {
+                Text("Its photos and words are not sent.")
+            } else {
+                Text("Its photos are on their way, with no post. Its words are not sent.")
+            }
         }
         .sheet(item: $caseDraft, onDismiss: caseClosed) { draft in
             CaseSheet(world: world, session: session, draft: draft, outbox: outbox)
@@ -848,7 +855,7 @@ struct ScanView: View {
     private func commit(_ change: (inout ScanFlow) -> Void) async -> Bool {
         // A new post never joins a scan already open: its photos would not
         // be sent (resume() opens such a scan instead of a new post).
-        if composing && outbox.flow != nil {
+        if composing, let open = outbox.flow, open.encounterId != composeSent {
             note = "Another scan is still open. Finish it first."
             return false
         }
@@ -1041,6 +1048,16 @@ struct ScanView: View {
             openCatChoice()
             return
         }
+        // The terms before anything is queued: a "no" or a failed save
+        // leaves the photos on this page, and Post can be tapped again
+        // (the reviewer, #248).
+        do {
+            guard try await session.termsFirst() else { return }
+        } catch {
+            if (error as? ApiError)?.status == 401 { return }
+            note = (error as? ApiError)?.message ?? "Try again."
+            return
+        }
         let cat = composeCat
         let proposal = composeProposal
         let ok = await commit { flow in
@@ -1052,6 +1069,7 @@ struct ScanView: View {
             flow.step = .post
         }
         guard ok else { return }
+        composeSent = outbox.flow?.encounterId
         await post()
     }
 
