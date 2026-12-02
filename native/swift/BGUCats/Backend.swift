@@ -24,7 +24,7 @@ protocol Backend {
     /// and where to upload its bytes.
     func startPhoto(_ photo: PhotoStart) async throws -> Started
     /// The bytes, to the presigned POST. `progress` hears 0 to 1.
-    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Int
+    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Stored
     /// `POST /api/photos/{id}/complete`: the server confirms the file.
     func complete(photoId: String) async throws -> Int
 
@@ -219,6 +219,15 @@ struct Report: Equatable {
 struct Started {
     let status: Int
     let target: Presigned?
+}
+
+/// What storage was sent: its answer, how many bytes of photo went, and
+/// whether the photo was made smaller for it (one queued before the app
+/// sent photos at most `Pictures.longest` on a side).
+struct Stored {
+    let status: Int
+    let bytes: Int
+    let smaller: Bool
 }
 
 /// What `startPhoto` sends. A gallery photo sends no place at all.
@@ -761,28 +770,32 @@ final class LiveBackend: Backend {
         return Started(status: status, target: Presigned(url: address, fields: fields))
     }
 
-    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Int {
+    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Stored {
         let boundary = "bgucats-\(UUID().uuidString)"
-        // Up to 20 MB, read and wrapped away from the screen's thread.
-        let form = try await Task.detached(priority: .utility) {
-            try LiveBackend.form(target.fields, data: Data(contentsOf: file), boundary: boundary)
+        // Read, made smaller if it was queued at full size, and wrapped,
+        // away from the screen's thread. The queue's own copy is never
+        // written again.
+        let (form, bytes, smaller) = try await Task.detached(priority: .utility) { () -> (Data, Int, Bool) in
+            let kept = try Data(contentsOf: file)
+            let sent = Pictures.sendable(kept)
+            return (LiveBackend.form(target.fields, data: sent, boundary: boundary), sent.count, sent.count < kept.count)
         }.value
         var request = URLRequest(url: target.url)
         request.httpMethod = "POST"
-        // 20 MB on a slow link is minutes; a stalled one still gives up.
-        request.timeoutInterval = 180
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "content-type")
-        let response: URLResponse
+        // Through iOS's background transfers: it goes on when the app
+        // leaves the screen (`BackgroundUploads`).
+        let photoId = file.deletingPathExtension().lastPathComponent
+        let status: Int
         do {
-            (_, response) = try await URLSession.shared.upload(for: request, from: form, delegate: UploadProgress(progress))
+            status = try await BackgroundUploads.shared.send(photoId, request: request, form: form, progress: progress)
         } catch {
             throw ApiError(status: 0, code: Auth.kind(error), message: "The upload did not reach storage.")
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             throw ApiError(status: status, code: "storage", message: "Storage refused the upload (\(status)).")
         }
-        return status
+        return Stored(status: status, bytes: bytes, smaller: smaller)
     }
 
     func complete(photoId: String) async throws -> Int {
@@ -989,26 +1002,6 @@ final class LiveBackend: Backend {
             )
         }
         return (status, json)
-    }
-}
-
-/// Hears how much of an upload's body has gone.
-private final class UploadProgress: NSObject, URLSessionTaskDelegate {
-    private let report: @Sendable (Double) -> Void
-
-    init(_ report: @escaping @Sendable (Double) -> Void) {
-        self.report = report
-    }
-
-    func urlSession(
-        _ session: URLSession,
-        task: URLSessionTask,
-        didSendBodyData bytesSent: Int64,
-        totalBytesSent: Int64,
-        totalBytesExpectedToSend: Int64
-    ) {
-        guard totalBytesExpectedToSend > 0 else { return }
-        report(Double(totalBytesSent) / Double(totalBytesExpectedToSend))
     }
 }
 
@@ -2253,7 +2246,7 @@ final class StandInBackend: Backend {
         return Started(status: 200, target: Presigned(url: URL(string: "standin://storage/\(photo.photoId)")!, fields: [:]))
     }
 
-    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Int {
+    func upload(_ file: URL, to target: Presigned, progress: @escaping @Sendable (Double) -> Void) async throws -> Stored {
         try await reach()
         let photo = number(target.url.lastPathComponent)
         if failsOnce && photo == 2 {
@@ -2276,7 +2269,7 @@ final class StandInBackend: Backend {
             try? await Task.sleep(for: .milliseconds(80))
         }
         keep("upload \(photo)")
-        return 204
+        return Stored(status: 204, bytes: (try? Data(contentsOf: file).count) ?? 0, smaller: false)
     }
 
     func complete(photoId: String) async throws -> Int {
