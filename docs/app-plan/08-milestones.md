@@ -59,7 +59,7 @@ A session ticks its row in the pull request that finishes it.
 | L1 | Gate: internal beta | |
 | L2 | Gate: external TestFlight | |
 | L3 | Gate: production on | |
-| H0–H7 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations); H1–H4 built for a small circle and responders. **Reshaped by the owner on 2026-12-01:** open to every member, volunteers told once, closed by two people or an admin (CA1, CA3, CA7, CA11–CA13). **H6 (backend) and H7 (iPhone) may start.** H0 is the owner's step O21, needed before the drill (H5) |
+| H0–H7 | Cases: a cat that needs help (`09-cases.md`) | proposed 2026-11-29; CA1–CA11 answered 2026-11-30 (the recommendations); H1–H4 built for a small circle and responders. **Reshaped by the owner on 2026-12-01:** open to every member, volunteers told once, closed by two people or an admin (CA1, CA3, CA7, CA11–CA13). **H6 (backend) built** (#235, #239, #244: every member sees an open case's exact place); **H7 (iPhone) may start.** H0 is the owner's step O21, needed before the drill (H5) |
 | T0–T5 | Lost animals (`10-lost.md`) | proposed 2026-11-29. **None starts before the owner answers LA1–LA9** |
 
 ## The order
@@ -1699,10 +1699,13 @@ with its milestones: **cases** for a cat that is hurt or sick
   its status current). The desk's Reports screen draws a case with
   "Leave it" and "False report"; `remove` is carried out by the events
   Lambda, which closes the case as a false report as an admin's close
-  does, the reporter's count and stop included; `hide` is 400. Next in
-  H6: the exact place to every member (the owner's lane, `CLAUDE.md`'s
-  rule). H7 is the iPhone app's: the switch in Profile, Report on a
-  case's page.
+  does, the reporter's count and stop included; `hide` is 400. Since
+  #244 (the owner's lane, `CLAUDE.md`'s rule) every member, the
+  reporter too, reads an open case's exact place, on its page and in
+  the lists; a closed one's rounded, a deleted one's none; `GET
+  /cases/info` says `placeShownTo: "everyone"`. That ends H6's backend.
+  H7 is the iPhone app's: the switch in Profile, Report on a case's
+  page, the place on every member's page and the form's sentence.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.
