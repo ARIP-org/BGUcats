@@ -509,7 +509,7 @@ struct MetScreen: View {
         }
         .sheet(isPresented: $showsMap) {
             NavigationStack {
-                MapView(world: world, session: session, regionId: detail?.cat.regionId)
+                MapView(world: world, session: session, catId: detail?.cat.id)
             }
         }
         .task {

@@ -1,20 +1,25 @@
 import SwiftUI
 
-/// Cats: every campus cat (`GET /cats`), two columns of covers, today's cat
-/// of the day above them, a search field and the web app's ways to sort
-/// (`web/social/gallery.js`). Fifty cats is one answer, so they are sorted
-/// and searched on the phone, as the API's own note says. A cover opens
-/// the cat's page on the tab's own stack, and coming back finds the
-/// gallery as it was left: the search, the sort, the place in the list.
-/// The map button in the toolbar opens the map on the whole campus.
+/// The cats' gallery (`docs/ui-v4-spec.md`, §6; Figma `50:318`, `57:1230`):
+/// every campus cat (`GET /cats`) in two columns of photos of different
+/// heights, the name alone under each, the shortest column filled first
+/// (`Masonry`). Pushed from Feed's leading circle, so the tab bar stays.
+/// The row at the top is the system's bar: its back circle, the "Search"
+/// pill, and a circle that is the sort, the system's menu with the
+/// chosen sort checked. Fifty cats is one answer, so they are sorted and
+/// searched on the phone, as the API's own note says. A photo opens the
+/// cat's page on the same stack, and coming back finds the gallery as it
+/// was left. No cat of the day and no map here (§1): the map opens from a
+/// cat's page.
 struct CatsView: View {
     let world: World
     let session: Session
     @StateObject private var model: CatsModel
     @State private var search = ""
-    /// Nil until chosen: the first of `sorts`, as the web app opens.
+    /// Nil until chosen: the first of `offered`, "Most met".
     @State private var sort: CatSort?
-    @State private var showsMap = false
+    @FocusState private var searching: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pushed on Feed's stack (the design's gallery circle), it is a page
     /// of that stack, with no stack of its own.
     let embedded: Bool
@@ -32,36 +37,35 @@ struct CatsView: View {
         } else {
             NavigationStack {
                 gallery
+                    .navigationDestination(for: CatRoute.self) { route in
+                        CatView(world: world, session: session, catId: route.id)
+                    }
             }
         }
     }
 
     private var gallery: some View {
-        Group {
-            content
-                .navigationTitle("Cats")
-                .navigationDestination(for: CatRoute.self) { route in
-                    CatView(world: world, session: session, catId: route.id)
+        content
+            // The bar's name, for the back button of the page above and
+            // for VoiceOver; the pill stands where it would be drawn.
+            .navigationTitle("Cats")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    searchPill
                 }
-                .navigationDestination(isPresented: $showsMap) {
-                    MapView(world: world, session: session, regionId: nil)
+                ToolbarItem(placement: .topBarTrailing) {
+                    sortMenu
                 }
-                .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search cats")
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(MapWords.campusMap, systemImage: "map") {
-                            showsMap = true
-                        }
-                        .accessibilityIdentifier("cats.map")
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        sortMenu
-                    }
-                }
-        }
-        .task {
-            await model.open()
-        }
+            }
+            .task {
+                await model.open()
+            }
+    }
+
+    /// The design's spring, or a short cross-fade with Reduce Motion.
+    private var motion: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
     }
 
     private var words: String {
@@ -96,26 +100,20 @@ struct CatsView: View {
         case .loaded:
             let shown = CatSort.sorted(model.cats, by: chosenSort, search: words)
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // The cat of the day while nothing is searched: a
-                    // search is for one cat, and this is not it.
-                    if words.isEmpty, let today = model.catOfTheDay {
-                        CatOfTheDay(cat: today, photos: world.photos)
-                    }
-                    if !shown.isEmpty {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 14), GridItem(.flexible(), spacing: 14)], spacing: 18) {
-                            ForEach(shown) { cat in
-                                NavigationLink(value: CatRoute(id: cat.id)) {
-                                    CatTile(cat: cat, photos: world.photos)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityIdentifier("gallery.\(cat.id)")
-                            }
+                Masonry(columns: 2, spacing: 12) {
+                    ForEach(shown) { cat in
+                        NavigationLink(value: CatRoute(id: cat.id)) {
+                            CatTile(cat: cat, photos: world.photos)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("gallery.\(cat.id)")
                     }
                 }
-                .padding()
+                .animation(motion, value: shown.map(\.id))
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
             }
+            .scrollDismissesKeyboard(.interactively)
             .overlay {
                 if shown.isEmpty {
                     if words.isEmpty {
@@ -135,8 +133,42 @@ struct CatsView: View {
         }
     }
 
-    /// The system's menu, the sorts the web app offers, the chosen one
-    /// checked.
+    /// "Search": the cats whose name holds the words, on the phone. The
+    /// bar's middle is not a button, so it is given the design's glass.
+    private var searchPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search", text: $search)
+                .focused($searching)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityLabel("Search cats")
+                .accessibilityIdentifier("cats.search")
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+                .accessibilityIdentifier("cats.search.clear")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, search.isEmpty ? 14 : 6)
+        .frame(width: 236, height: 44)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    /// The system's menu on a circle: the design's four sorts, the chosen
+    /// one checked. On iOS 26 the menu is glass by itself.
     private var sortMenu: some View {
         Menu {
             Picker("Sort cats by", selection: Binding(get: { chosenSort }, set: { sort = $0 })) {
@@ -144,6 +176,7 @@ struct CatsView: View {
                     Text(option.words).tag(option)
                 }
             }
+            .pickerStyle(.inline)
         } label: {
             Label("Sort cats", systemImage: "arrow.up.arrow.down")
         }
@@ -151,37 +184,37 @@ struct CatsView: View {
     }
 }
 
-/// Where the tab's stack goes: a cat's page.
+/// Where a stack goes: a cat's page.
 struct CatRoute: Hashable {
     let id: String
 }
 
-/// The web app's ways to sort the gallery, in its order and with its words
-/// (`SORTS` in web/social/gallery.js, `gallery.sort.*` in en.json).
+/// The design's ways to sort the gallery (§6, `57:1230`), in its order and
+/// with its words.
 enum CatSort: String, CaseIterable, Identifiable {
-    case gpa, seen, posts, newest, name
+    case met, seen, gpa, name
 
     var id: String { rawValue }
 
     var words: String {
         switch self {
-        case .gpa: "Highest GPA"
+        case .met: "Most met"
         case .seen: "Recently seen"
-        case .posts: "Most posts"
-        case .newest: "Newest on campus"
-        case .name: "Name A–Z"
+        case .gpa: "Highest GPA"
+        case .name: "Name"
         }
     }
 
-    /// "Highest GPA" is offered, first, only when there are grades: the
-    /// server sends none with the `gpa` flag off. The web app asks the
-    /// flag; this app reads what the flag leaves in the answer.
+    /// "Highest GPA" only when there are grades: the server sends none
+    /// with the `gpa` flag off, and a sort by nothing would look broken.
     static func offered(for cats: [Cat]) -> [CatSort] {
         cats.contains { $0.gpa != nil } ? allCases : allCases.filter { $0 != .gpa }
     }
 
     /// The cats whose name holds the words, in this order. A tie goes to
-    /// the cat seen last, as in the web app.
+    /// the cat seen last, as in the web app. "Most met" counts the
+    /// meetings people shared, its posts: the API sends no other count of
+    /// a cat's meetings.
     static func sorted(_ cats: [Cat], by sort: CatSort, search: String) -> [Cat] {
         let found = search.isEmpty ? cats : cats.filter { ($0.name ?? "").localizedCaseInsensitiveContains(search) }
         func seen(_ a: Cat, _ b: Cat) -> Bool {
@@ -189,16 +222,14 @@ enum CatSort: String, CaseIterable, Identifiable {
         }
         return found.sorted { a, b in
             switch sort {
-            case .gpa:
-                let (x, y) = (a.gpa ?? 0, b.gpa ?? 0)
+            case .met:
+                let (x, y) = (a.posts ?? 0, b.posts ?? 0)
                 return x != y ? x > y : seen(a, b)
             case .seen:
                 return seen(a, b)
-            case .posts:
-                let (x, y) = (a.posts ?? 0, b.posts ?? 0)
+            case .gpa:
+                let (x, y) = (a.gpa ?? 0, b.gpa ?? 0)
                 return x != y ? x > y : seen(a, b)
-            case .newest:
-                return (a.firstSeenAt ?? .distantPast) > (b.firstSeenAt ?? .distantPast)
             case .name:
                 // A cat with no name comes after every named one.
                 switch (a.name, b.name) {
@@ -211,6 +242,52 @@ enum CatSort: String, CaseIterable, Identifiable {
     }
 }
 
+/// Columns of equal width, each view put in the shortest so far, top to
+/// bottom: the gallery's masonry. A view is as tall as it says it is at
+/// the column's width.
+struct Masonry: Layout {
+    var columns = 2
+    var spacing: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 360
+        let frames = place(subviews, width: width)
+        let bottom = frames.map(\.maxY).max() ?? 0
+        return CGSize(width: width, height: bottom)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = place(subviews, width: bounds.width)
+        for (index, subview) in subviews.enumerated() {
+            let frame = frames[index]
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    /// Where each view goes, in order: the shortest column, the leading
+    /// one on a tie.
+    private func place(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        let count = max(columns, 1)
+        let column = max((width - spacing * CGFloat(count - 1)) / CGFloat(count), 0)
+        var heights = [CGFloat](repeating: 0, count: count)
+        var frames: [CGRect] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(ProposedViewSize(width: column, height: nil))
+            var shortest = 0
+            for index in heights.indices where heights[index] < heights[shortest] {
+                shortest = index
+            }
+            frames.append(CGRect(x: CGFloat(shortest) * (column + spacing), y: heights[shortest], width: column, height: size.height))
+            heights[shortest] += size.height + spacing
+        }
+        return frames
+    }
+}
+
 @MainActor
 final class CatsModel: ObservableObject {
     enum Phase {
@@ -220,7 +297,6 @@ final class CatsModel: ObservableObject {
     }
 
     @Published private(set) var cats: [Cat] = []
-    @Published private(set) var catOfTheDay: Cat?
     @Published private(set) var phase: Phase = .loading
 
     private let world: World
@@ -231,8 +307,8 @@ final class CatsModel: ObservableObject {
         self.world = world
     }
 
-    /// The first read. Coming back to the tab reads nothing again: pulling
-    /// down does.
+    /// The first read. Coming back to the page reads nothing again:
+    /// pulling down does.
     func open() async {
         guard !opened else { return }
         opened = true
@@ -249,7 +325,6 @@ final class CatsModel: ObservableObject {
         do {
             let list = try await world.backend.catList()
             cats = list.cats
-            catOfTheDay = list.cats.first { $0.id == list.catOfTheDay }
             phase = .loaded
             world.trail.mark("cats: \(list.cats.count) listed")
         } catch {
@@ -263,43 +338,9 @@ final class CatsModel: ObservableObject {
     }
 }
 
-/// Today's cat: its larger picture, its name and where it is usually. The
-/// heading stands outside the link, which reads as one button.
-private struct CatOfTheDay: View {
-    let cat: Cat
-    let photos: Photos
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Cat of the day")
-                .font(.headline)
-            NavigationLink(value: CatRoute(id: cat.id)) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Color.clear
-                        .aspectRatio(16 / 10, contentMode: .fit)
-                        .overlay {
-                            PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 18))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(cat.shownName)
-                            .font(.title3.weight(.semibold))
-                        if let area = cat.area {
-                            Text(area)
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("cats.today")
-        }
-    }
-}
-
-/// One cat in the grid: its cover, its name and its area.
+/// One cat in the masonry: its photo, corner radius 20, and its name
+/// alone. The photo's shape is the cat's own (`CatTile.aspect`), so the
+/// columns differ in height and keep it when the sort moves the tile.
 private struct CatTile: View {
     let cat: Cat
     let photos: Photos
@@ -307,21 +348,25 @@ private struct CatTile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Color.clear
-                .aspectRatio(1, contentMode: .fit)
+                .aspectRatio(CatTile.aspect(cat.id), contentMode: .fit)
                 .overlay {
-                    PhotoView(url: cat.cover, photos: photos)
+                    PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(RoundedRectangle(cornerRadius: 20))
             Text(cat.shownName)
                 .font(.subheadline.weight(.semibold))
                 .lineLimit(1)
-            if let area = cat.area {
-                Text(area)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+                .padding(.horizontal, 4)
         }
         .contentShape(Rectangle())
+    }
+
+    /// Width over height, one of four, the same for a cat on every
+    /// launch: the API sends no photo's size, and a grid of squares is
+    /// not the design's masonry.
+    static func aspect(_ id: String) -> CGFloat {
+        let shapes: [CGFloat] = [4.0 / 5.0, 1.0, 3.0 / 4.0, 5.0 / 6.0]
+        let seed = id.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return shapes[seed % shapes.count]
     }
 }

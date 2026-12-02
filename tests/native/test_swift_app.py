@@ -1331,13 +1331,32 @@ def test_the_cats_tab_is_built_on_the_systems_own_controls():
     assert "CatsView(world: world, session: session, embedded: true)" in feed
     assert '.accessibilityIdentifier("feed.gallery")' in feed
     gallery = code["CatsView.swift"]
-    for control in ("NavigationStack {", ".navigationDestination(for: CatRoute.self)", ".searchable(", "LazyVGrid(", ".refreshable {", "Menu {", "Picker("):
+    for control in ("NavigationStack {", ".navigationDestination(for: CatRoute.self)", ".refreshable {", "Menu {", "Picker(", ".pickerStyle(.inline)"):
         assert control in gallery, control
+    # §6: the bar's middle is the "Search" pill of regular glass, its
+    # trailing circle the sort; two columns of masonry, a `Layout` that
+    # puts each tile in the shortest column; a sort re-flows it with the
+    # design's spring, a cross-fade with Reduce Motion.
+    assert 'TextField("Search", text: $search)' in gallery
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in gallery
+    assert "ToolbarItem(placement: .principal) {\n                    searchPill" in gallery
+    assert "struct Masonry: Layout {" in gallery and "Masonry(columns: 2, spacing: 12) {" in gallery
+    assert "for index in heights.indices where heights[index] < heights[shortest] {" in gallery
+    assert ".animation(motion, value: shown.map(\\.id))" in gallery
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in gallery
+    # Tiles: the photo at radius 20 and the name alone (§1: no place, no
+    # counters, no cat of the day).
+    tile = gallery.split("private struct CatTile: View {")[1]
+    assert ".clipShape(RoundedRectangle(cornerRadius: 20))" in tile
+    assert "Text(cat.shownName)" in tile and "area" not in tile
+    for gone in ("LazyVGrid(", "Cat of the day", "catOfTheDay", "MapView(", ".searchable("):
+        assert gone not in gallery, gone
     page = code["CatView.swift"]
-    assert ".tabViewStyle(.page)" in page
-    # The posts are the feed's own card, with its like, menu and sheets.
+    # The posts are the feed's own card, with its like, menu and sheets,
+    # under "See all", on the same list the page read.
     assert "PostCard(post: post, world: world, model: posts)" in page
-    assert ".postActions(posts, world: world)" in page
+    assert ".postActions(posts, world: world)" in page.split("struct CatPostsView: View {")[1]
+    assert "CatPostsView(world: world, session: session, posts: posts, name: title)" in page
     assert "FeedModel(world: world, session: session, source: .cat(catId))" in page
     assert ".postActions(model, world: world)" in code["FeedView.swift"]
 
@@ -1394,57 +1413,58 @@ def test_which_cat_still_reads_the_cat_it_read():
     assert "world.backend.cats()" in listing
 
 
-def test_the_sorts_are_the_web_apps_in_its_order_with_its_words():
-    gallery_js = (REPO / "web" / "social" / "gallery.js").read_text()
-    sorts = re.findall(r"^  (\w+): ", gallery_js.split("export const SORTS = {")[1].split("};")[0], re.MULTILINE)
-    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+def test_the_sorts_are_the_designs_in_its_order_with_its_words():
+    # docs/ui-v4-spec.md, §6 (`57:1230`): Most met (the first), Recently
+    # seen, Highest GPA, Name. The web app's five sorts gave way (#231).
+    spec = (REPO / "docs" / "ui-v4-spec.md").read_text()
+    assert "Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**." in spec
     view = sources()["CatsView.swift"]
-    assert f"case {', '.join(sorts)}" in view
-    for sort in sorts:
-        assert f'case .{sort}: "{words["gallery.sort." + sort]}"' in view, sort
-    # GPA only when there are grades, first, as in the web app.
+    assert "case met, seen, gpa, name" in view
+    for case, words in (("met", "Most met"), ("seen", "Recently seen"), ("gpa", "Highest GPA"), ("name", "Name")):
+        assert f'case .{case}: "{words}"' in view, case
+    # GPA only when there are grades: the server sends none with the flag off.
     assert "cats.contains { $0.gpa != nil } ? allCases : allCases.filter { $0 != .gpa }" in view
+    # "Most met" counts the posts, the meetings people shared: the API
+    # sends no other count of a cat's meetings. A tie goes to the cat
+    # seen last.
+    met = view.split("case .met:")[2].split("case .seen:")[0]
+    assert "(a.posts ?? 0, b.posts ?? 0)" in met and "seen(a, b)" in met
 
 
 def test_the_cats_screens_use_the_web_apps_words():
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     code = sources()
     gallery, page, models = code["CatsView.swift"], code["CatView.swift"], code["Models.swift"]
-    for key in ("feed.cotd", "feed.search", "gallery.empty", "gallery.failed", "gallery.sort", "gallery.sortBy"):
+    # The pill says "Search" (§4); VoiceOver hears the web app's words.
+    for key in ("feed.search", "gallery.empty", "gallery.failed", "gallery.sort", "gallery.sortBy"):
         assert f'"{words[key]}"' in gallery, key
     assert '"No cat called “\\(words)”."' in gallery and words["gallery.noMatch"] == "No cat called “{search}”."
     assert f'static let noName = "{words["cat.noName"]}"' in models
     for key in ("cat.namedByVote", "cat.namedByAdmins", "cat.notNamed"):
         assert f'"{words[key]}"' in models, key
-    for key in ("cat.lastSeen", "cat.recentPosts", "cat.gpa"):
-        assert f'"{words[key]}"' in page, key
-    assert words["cat.usuallyNear"] == "Usually near {place}" and '"Usually near \\(area)"' in page
-    assert f'"{words["cat.met"]["one"]}"' in page
-    assert words["cat.met"]["other"] == "You met this cat {count} times." and '"You met this cat \\(met.encounters) times."' in page
-    for key in ("posts", "likes"):
-        assert f'"{words["cat." + key]["one"]}" : "{words["cat." + key]["other"]}"' in page, key
+    assert f'"{words["cat.lastSeen"]}"' in page
+    assert f'"{words["cat.posts"]["one"]}" : "{words["cat.posts"]["other"]}"' in page
+    # §1: no place name on a cat's page, and no count of meetings.
+    assert "Usually near" not in page and "You met this cat" not in page
 
 
 def test_a_field_the_server_left_out_is_left_out_of_the_page():
-    about = sources()["CatView.swift"].split("private struct CatAbout")[1]
-    for shown in (
-        # What named it: the poll's answer once read, else the cat's
-        # (issue 146).
-        "if let named = CatAbout.named(cat, poll: poll)",
-        "guard let poll, let source = poll.nameSource else { return cat.named }",
-        "if let area = cat.area",
-        "if let coat = cat.coatName",
-        "if let bio = detail.bio",
-        "if let met = detail.met",
-        "if let posts = cat.posts",
-        "if let likes = cat.likes",
-        "if let seen = cat.lastSeenAt",
-        "if let first = cat.firstSeenAt",
-        "if let gpa = cat.gpa",
-    ):
+    page = sources()["CatView.swift"]
+    hero = page.split("private struct CatHero")[1].split("private struct CatPill")[0]
+    about = page.split("private struct CatAbout")[1].split("private struct MetByRow")[0]
+    # The pills: the likes and the GPA, each only when sent.
+    for shown in ("if let likes = cat.likes", "if let gpa = cat.gpa"):
+        assert shown in hero, shown
+    # The name: the poll's answer once read, else the cat's (issue 146).
+    assert "guard let poll, poll.nameSource != nil else { return cat.shownName }" in hero
+    # About: the bio, Posts and Last seen, each only when sent; no card
+    # at all when none was.
+    for shown in ("if let bio = detail.bio", "if let posts = cat.posts", "if let seen = cat.lastSeenAt"):
         assert shown in about, shown
+    assert "if detail.bio != nil || cat.posts != nil || cat.lastSeenAt != nil {" in about
     # Nothing stands in for a missing number.
-    assert '"—"' not in about and "?? 0" not in about
+    for part in (hero, about):
+        assert '"—"' not in part and "?? 0" not in part
 
 
 def test_the_stand_in_campus_has_what_the_pictures_need():
@@ -1544,8 +1564,8 @@ def test_the_poll_uses_the_web_apps_words():
     assert 'count == 1 ? "1 vote" : "\\(count) votes"' in poll
     assert words["error.generic"] == "Something went wrong: {message}"
     assert '"Something went wrong: \\(message)"' in poll
-    assert words["cat.namedByVoteOf"] == "Named by vote · {votes} of {total}"
-    assert '"Named by vote · \\(leader.votes) of \\(total)"' in sources()["CatView.swift"]
+    # The page's name follows the poll's answer, the vote just cast with it.
+    assert "CatHero.name(detail.cat, poll: poll.poll)" in sources()["CatView.swift"]
 
 
 def test_the_poll_says_each_refusal_in_the_web_apps_words_never_as_a_code():
@@ -1585,11 +1605,23 @@ def test_the_poll_is_built_on_the_systems_own_controls():
     assert "NamePollSection(model: poll)" in page
     assert "PollModel(world: world, session: session, catId: catId)" in page
     poll = sources()["NamePoll.swift"]
-    for control in ("GroupBox {", "TextField(PollWords.suggest", ".buttonStyle(.bordered)", ".buttonStyle(.plain)", ".alert("):
-        assert control in poll, control
-    assert "glass" not in poll.lower()
-    # A total or a lock the server left out is left out.
-    assert "if let total = poll.total {" in poll and "if let locked = poll.locked {" in poll
+    section = poll.split("struct NamePollSection: View {")[1]
+    # §7: "Suggest a name" is a large glass button, and the name is asked
+    # in the system's alert with a text field; rows of 48 pt.
+    for control in (".buttonStyle(.glass)", ".controlSize(.large)", ".alert(PollWords.suggest, isPresented: $asking) {", "TextField(PollWords.suggest, text: $typed)", ".buttonStyle(.plain)", "minHeight: 48"):
+        assert control in section, control
+    # Hidden once the cat has its final name; a total the server left out
+    # is left out.
+    assert "if let poll = model.poll, poll.locked == nil {" in section
+    assert "if let total = poll.total {" in section
+    # No share before the member has voted, none for a name still being
+    # checked, none with no total.
+    share = section.split("static func share(")[1].split("\n    }\n")[0]
+    assert "guard poll.options.contains(where: \\.mine), !option.pending, let total = poll.total, total > 0 else {" in share
+    # The member's choice is orange with a check; no hex colour.
+    row = poll.split("private struct PollRow: View {")[1]
+    assert "if option.mine {\n                    Image(systemName: \"checkmark.circle.fill\")" in row
+    assert "Color.orange" in row and "#" not in row
     # The field takes what the server takes: 24 characters as it counts.
     assert "ScanFlow.cut(now, to: ScanFlow.nameLimit)" in poll
     assert "NAME_MAX = 24" in (REPO / "src" / "common" / "polls.py").read_text()
@@ -3226,7 +3258,7 @@ def test_the_feeding_words_are_the_web_apps():
     assert "guard let at else { return never }" in last
     assert "abs(at.timeIntervalSince(now)) < 60 ? lastNow : last(PostCard.age(of: at, now: now))" in last
     card = view.split("struct FedCard: View {")[1].split("\nstruct FeedingSheet")[0]
-    assert "if cat.lastFedAt != nil {\n                                Text(FeedingWords.by)" in card
+    assert "if cat.lastFedAt != nil {\n                            Text(FeedingWords.by)" in card
 
 
 def test_the_feeding_card_and_sheet_follow_the_flag_and_the_systems_controls():
@@ -3240,7 +3272,10 @@ def test_the_feeding_card_and_sheet_follow_the_flag_and_the_systems_controls():
     card = view.split("struct FedCard: View {")[1].split("\nstruct FeedingSheet")[0]
     # Nothing at all with the flag off.
     assert "if session.me?.feeding == true {" in card
-    assert '.accessibilityIdentifier("cat.fed.log")' in card and "GroupBox {" in card
+    # The design's content (§2): solid, with a large glass button.
+    assert '.accessibilityIdentifier("cat.fed.log")' in card
+    assert ".background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))" in card
+    assert ".buttonStyle(.glass)" in card and ".controlSize(.large)" in card
     sheet = view.split("struct FeedingSheet: View {")[1]
     # The system's own sheet: a Form, Cancel and the confirmation, and the
     # terms' dialog the sheet asks itself.
@@ -3320,7 +3355,7 @@ def test_the_feeding_walk_keeps_its_pictures_and_tries_the_flag_off():
     assert 'off.launchArguments = ["-uiTesting", "-look", look, "-feedingOff"]' in walk
     # The cat page's picture has the card in it.
     cats = tests.split("private func cats(_ app: XCUIApplication, look: String) {")[1]
-    assert cats.index('reveal(feedButton, in: app)') < cats.index('keep(app, "cat-\\(look)")')
+    assert cats.index('reveal(feedButton, in: app)') < cats.index('keep(app, "cat-about-\\(look)")')
     # A sheet dims the page behind it.
     assert 'name.hasPrefix("feeding-")' in tests
     # The README no longer lists it as missing.
@@ -3498,45 +3533,67 @@ def test_the_maps_words_are_the_web_apps():
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     said = dict(re.findall(r'static let (\w+) = "([^"]*)"', model.split("enum MapWords")[1]))
     assert said["title"] == words["map.title"]
-    assert said["habitat"] == words["map.habitat"]
-    assert said["nobody"] == words["map.nobody"]
     assert said["showOnMap"] == words["cat.showOnMap"]
-    # The planner's draft for the line about the placeholder places.
+    # The planner's draft for the line about the placeholder places; the
+    # design's filter pill and locate-me (§9a), named for VoiceOver.
     assert said["placeholder"] == "These places are stand-ins until the real ones are set."
-    lives = model.split("static func livesHere(_ count: Int) -> String {")[1].split("\n    }\n")[0]
-    one = words["map.livesHere"]["one"].replace("{count}", "\\(count)")
-    other = words["map.livesHere"]["other"].replace("{count}", "\\(count)")
-    assert f'count == 1 ? "{one}" : "{other}"' in lives
+    assert said["everyCat"] == "Show every cat" and said["locate"] == "Show where I am"
+    assert 'static func seen(_ age: String) -> String {\n        "Seen \\(age)"' in model
     # The page's words come from MapWords alone.
-    for name in ("title", "habitat", "nobody", "placeholder", "hint", "close", "failed"):
+    for name in ("title", "placeholder", "failed", "everyCat", "locate", "cat"):
         assert f"MapWords.{name}" in view, name
     assert "Text(\"" not in view
     # The placeholder line only while the file says the places are stand-ins.
     assert "if Campus.placeholder {\n                Text(MapWords.placeholder)" in view
+    # §1: no place names on the map: a region's name is never drawn.
+    assert "region.name" not in view
 
 
-def test_the_map_never_asks_where_the_phone_is():
-    # No user-location dot, no location button, no permission: nothing of
-    # CoreLocation's manager, and nothing added to the privacy manifest or
-    # the project's Info.plist keys (the project file is the owner's).
+def test_the_map_shows_where_the_phone_is_only_after_locate_me():
+    # §9a: the system's blue dot only once the member taps locate-me
+    # (#231). Before that nothing of CoreLocation's is made, nothing is
+    # asked; the question is the when-in-use one Scan already asks, with
+    # its sentence in the project (the owner's file, unchanged). Nothing
+    # of the place is kept or sent: the map's model knows nothing of it.
     model, view = map_sources()
-    for text in (model, view):
-        for asking in (
-            "CLLocationManager",
-            "UserAnnotation",
-            "MapUserLocationButton",
-            "showsUserLocation",
-            "requestWhenInUseAuthorization",
-            "requestAlwaysAuthorization",
-            "world.places",
-            "DevicePlaces",
-            ".fix",
-        ):
-            assert asking not in text, asking
+    for asking in ("CLLocationManager", "UserAnnotation", "requestWhenInUseAuthorization", "world.places", "DevicePlaces", ".fix"):
+        assert asking not in model, asking
+    for never in ("requestAlwaysAuthorization", "startUpdatingLocation", "world.places", "DevicePlaces", "MapUserLocationButton", "showsUserLocation"):
+        assert never not in view, never
+    locate = view.split("private func locate() {")[1].split("\n    }\n")[0]
+    assert "let manager = CLLocationManager()" in locate and "manager.requestWhenInUseAuthorization()" in locate
+    assert "locating = true" in locate
+    assert view.count("CLLocationManager()") == 1
+    assert "if locating {\n                UserAnnotation()\n            }" in view
+    assert "@State private var locating = false" in view and "@State private var locator: CLLocationManager?" in view
+    project = (SWIFT / "BGUCats.xcodeproj" / "project.pbxproj").read_text()
+    assert "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription" in project
+    assert "NSLocationAlways" not in project
     # The model knows nothing of MapKit: the drawing can be replaced alone.
     assert "import MapKit" not in model and "import SwiftUI" not in model
     assert "import MapKit" in view
     assert "MapKit" not in "".join(t for n, t in sources().items() if n not in ("MapView.swift", "CampusMap.swift"))
+
+
+def test_the_map_is_the_designs():
+    # docs/ui-v4-spec.md, §9a (`58:1289`): Apple's map, muted, no points of
+    # interest, none of its controls; each habitat three circles of
+    # falling strength; the cats as photos in circles, the chosen one
+    # 58 pt with a 3 pt orange ring, the others 34 pt at 70 %; the map's
+    # own selection, so the empty map tapped hides the card.
+    _, view = map_sources()
+    assert ".mapStyle(.standard(emphasis: .muted, pointsOfInterest: .excludingAll))" in view
+    assert ".mapControlVisibility(.hidden)" in view
+    assert "Map(position: $camera, selection: chosen) {" in view
+    assert "MapCircle(center: MapView.point(habitat.region.lat, habitat.region.lon), radius: radius)" in view
+    assert ".tag(pin.cat.id)" in view
+    marker = view.split("private struct CatMarker: View {")[1].split("\n}\n")[0]
+    assert ".frame(width: chosen ? 58 : 34, height: chosen ? 58 : 34)" in marker
+    assert ".stroke(chosen ? Color.orange : Color.white, lineWidth: chosen ? 3 : 2)" in marker
+    assert ".opacity(faint ? 0.7 : 1)" in marker
+    # The card: glass, opening the cat's page; the pill's ✕ every cat.
+    assert ".glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))" in view
+    assert '.accessibilityIdentifier("map.card")' in view and '.accessibilityIdentifier("map.filter.clear")' in view
 
 
 def test_the_map_model_groups_the_cats_by_their_place():
@@ -3550,34 +3607,40 @@ def test_the_map_model_groups_the_cats_by_their_place():
     assert "habitats = regions.map { region in" in body
     assert "cats.filter { $0.regionId == region.id }" in body
     assert body.count("habitats =") == 1
-    # At most three pins a habitat, and a cat with no cover is not one.
-    assert "static let pins = 3" in body
-    assert "Array(cats.filter { $0.cover != nil }.prefix(CampusMap.pins))" in body
+    # A cat with no cover has no marker (a marker is its photo); only a
+    # habitat with someone living there glows.
+    assert "cats.filter { $0.cover != nil }" in body
+    assert "habitats.filter { !$0.cats.isEmpty }" in body
+    # Never a point of a cat's own: one alone stands at its place's
+    # middle, more on a ring around it, three glows at the middle.
+    spot = body.split("static func spot(")[1]
+    assert "guard count > 1 else { return (region.lat, region.lon) }" in spot
+    assert "static let glows: [Double] = [45, 30, 16]" in body
     # The web app's order: grade, then name.
     web = (REPO / "web" / "social" / "map.js").read_text()
-    assert "const PINS = 3;" in web
     assert "(b.gpa ?? 0) - (a.gpa ?? 0) || (a.name || \"\").localeCompare(b.name || \"\")" in web
     assert "return x > y" in body and '(a.name ?? "").localizedCompare(b.name ?? "") == .orderedAscending' in body
     # The stand-in campus the walk reads: one cat in the library, one in
-    # the engineering building, one with no place, and nobody in the
-    # Student Union.
+    # the engineering building, one with no place.
     campus = sources()["Backend.swift"].split("final class StandInBackend")[1].split("static let campus = [")[1].split("    ]\n")[0]
     places = re.findall(r'regionId: "(\w+)"', campus)
     assert sorted(places) == ["engineering", "library"]
-    # A region id the map does not know opens the whole campus.
-    assert "chosen = Campus.regions.contains { $0.id == regionId } ? regionId : nil" in model
+    # The map opens on the cat it was opened from.
+    assert "init(world: World, catId: String?) {" in model and "chosen = catId" in model
 
 
-def test_the_map_opens_from_a_cat_and_from_the_cats_tab():
+def test_the_map_opens_from_a_cats_page_only():
     code = sources()
     cat = code["CatView.swift"]
-    assert "map = MapRoute(regionId: detail.cat.regionId)" in cat
+    assert "map = MapRoute(catId: detail.cat.id)" in cat
     assert "Button(MapWords.showOnMap, systemImage: \"map\")" in cat
-    assert 'MapView(world: world, session: session, regionId: route.regionId)' in cat
+    assert "MapView(world: world, session: session, catId: route.catId)" in cat
     assert "if showsMap, case .loaded(let detail) = phase {" in cat
-    cats = code["CatsView.swift"]
-    assert "MapView(world: world, session: session, regionId: nil)" in cats
-    assert '.accessibilityIdentifier("cats.map")' in cats
+    # The gallery has no map (§6): the whole campus is the ✕ on the
+    # filter pill.
+    assert "MapView(" not in code["CatsView.swift"] and "cats.map" not in code["CatsView.swift"]
+    # The cat met in Scan opens it on that cat.
+    assert "MapView(world: world, session: session, catId: detail?.cat.id)" in code["ScanScreens.swift"]
     # A cat's page opened from the map has no way to the map again.
     assert "CatView(world: world, session: session, catId: route.id, showsMap: false)" in code["MapView.swift"]
 
@@ -3585,29 +3648,31 @@ def test_the_map_opens_from_a_cat_and_from_the_cats_tab():
 def test_the_maps_trail_says_neither_which_place_nor_whose():
     model, view = map_sources()
     marks = re.findall(r"trail\.mark\((.*)\)", model + view)
-    assert sorted(set(marks)) == ['"map: a habitat"', '"map: opened a cat"', '"map: opened"']
+    assert sorted(set(marks)) == ['"map: located"', '"map: opened a cat"', '"map: opened"', 'id == nil ? "map: every cat" : "map: a cat"']
 
 
 def test_the_walk_keeps_the_maps_pictures_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     walk = tests.split("private func mapLaunch(look: String) {")[1].split("\n    }\n")[0]
-    for name in ("map", "map-habitat", "map-empty-habitat"):
+    for name in ("map", "map-other", "map-every-cat"):
         assert f'keep(app, "{name}-\\(look)")' in walk, name
-    # On the sheet and the page's words, never on the map's tiles.
+    # On what the app draws over the map, never on the map's tiles.
     for words in (
         '"These places are stand-ins until the real ones are set."',
-        '"1 cat lives here"',
-        '"No named cats here yet. Spotted one? Scan it."',
+        'expect(app, "map.filter", "Mitzi")',
+        'expect(app, "map.filter", "Shachor")',
         '"map: opened"',
-        '"map: a habitat"',
+        '"map: a cat"',
+        '"map: every cat"',
     ):
         assert words in walk, words
-    assert "map.region." not in walk
+    # Opened from a cat's page: the gallery has no map button.
+    assert 'app.buttons["cat.map"].firstMatch' in walk and "cats.map" not in walk.replace('find(app, "cats.map")', "")
     # A launch after the feeding's, in both looks: no fourteenth test.
     for look in ("light", "dark"):
         pair = tests.split(f"func testBlockedAndFeedingIn{look.title()}() {{")[1].split("\n    }\n")[0]
         assert f'mapLaunch(look: "{look}")' in pair, look
-    # The cat's page, with "Show on map", in the every-screen walk.
+    # The cat's page, with its map circle, in the every-screen walk.
     cat = tests.split('keep(app, "cat-\\(look)")')[0].rsplit("// Mitzi's page", 1)[1]
     assert 'app.buttons["cat.map"].firstMatch' in cat and 'XCTAssertEqual(toMap.label, "Show on map")' in cat
     # The README no longer lists it as missing.
