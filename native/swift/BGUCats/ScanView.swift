@@ -368,21 +368,24 @@ struct ScanView: View {
             .padding(.horizontal, 20)
             .padding(.top, 8)
         }
-        .overlay(alignment: .top) {
-            if alone {
-                Text(CasesWords.startHint)
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .glassEffect(.clear, in: .capsule)
-                    .padding(.top, 64)
-                    .accessibilityIdentifier("scan.case-hint")
-            }
-        }
         .overlay(alignment: .bottom) {
             VStack(spacing: 18) {
                 if !shots.isEmpty {
                     strip
+                }
+                // A case's photos say so just above the shutter, where the
+                // eye is: at the top, under the close button, it read out
+                // of proportion with the camera (the owner, 2026-12-02).
+                if alone {
+                    Text(CasesWords.startHint)
+                        .font(.subheadline.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glassEffect(.clear, in: .capsule)
+                        .padding(.horizontal, 32)
+                        .accessibilityIdentifier("scan.case-hint")
                 }
                 HStack {
                     library
