@@ -361,3 +361,42 @@ no reminder) and changed the shape (above, and CA1, CA3, CA7, CA11–CA13
 in `DECISIONS.md`). What H1–H4 built stays where this file still uses
 it; H6 and H7 retire the circle and the responders' marks and open
 cases to every member.
+
+H6, first piece (2026-12-02, #235): **every member, no circle,** in the
+member API. With the `cases` flag on, every signed-in member may open a
+case, list the open ones (and the closed, a page at a time) and read
+any (`cases.may_use`); `casesMember` and `casesResponder` are retired,
+the desk's People screen lost its two switches, its `PUT
+/api/people/{id}/cases` ignores `member` and `responder`, and the
+responders' pointer is no longer written or read. A member's view of
+someone else's case is the whole case but for who reported it
+(`reporter` null: "a member"), who made each change, and the place,
+which stays the admins' until the next piece (it edits `CLAUDE.md`'s
+rule, in the owner's lane); an admin's view is a responder's of before.
+The first member other than the reporter to read a `sent` case's page
+makes it `seen` by itself, in a conditional write. "I'm going" (`PUT`
+and `DELETE /cases/{id}/going`, `goingBy`) moves a `sent` or `seen` case
+to `going` the first time and never back. "The cat is OK" (`PUT` and
+`DELETE /cases/{id}/ok`, `okBy`), never the reporter's (`own_case`):
+the second different person's closes the case as `ok`, its place
+rounded, in the write that adds them, conditional on the status and on
+how many had said it, so a race ends in one close and a 409 `closed`.
+An admin closes alone with any outcome, `ok` included (`PUT
+/cases/{id}/status`, admins only now; `seen` and `going` are no longer
+set there). Every member writes on an open case; the reporter's
+messages carry no name (`from: "reporter"`), anyone else's their name
+(`from: "member"`). The reporter deletes their case (`DELETE
+/cases/{id}`; anyone else, an admin included, 403 `not_yours`): one
+write makes it a tombstone (`status` `deleted`, `GSI2` `CASES#deleted`,
+off every list, 404 `gone` everywhere) and erases its place, `goingBy`
+and `okBy`; its messages are deleted after it, and a second call
+deletes any left. It is no false report and still one of the day's
+three. `GET /me` says `cases.open` and keeps `member` (not stopped) and
+`responder` (an admin) for the iPhone app until H7. The events Lambda
+tells a new case to the admins (no responders; the volunteers come in
+the next piece), each move to the reporter, the reporter's message to
+whoever has acted on the case (moved it, going, OK, or written) or the
+admins, anyone else's to the reporter, and nothing of a deleted case;
+deleting an account takes the person out of `goingBy` and `okBy` too.
+Next: the exact place to every member (the owner's lane), then the
+volunteers' switch with one push each, and Report on a case.
