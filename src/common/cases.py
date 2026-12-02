@@ -73,6 +73,24 @@ def marks(profile):
     return {STOPPED: stopped(profile)}
 
 
+# The volunteers' switch (CA13; 09-cases.md, "Who acts: everyone, and
+# volunteers are told"): "Tell me about cats that need help", the person's
+# own, off until they turn it on. While it is on the profile also sits on
+# `GSI1` as ALERTS_INDEX / `{userId}`, written and removed in the write
+# that turns it on or off, so the events Lambda finds the volunteers with
+# one query and no scan. Nobody had it before it existed, so nobody is
+# missing from that list. Deleting an account and a ban remove both. A
+# stopped person (`casesStopped`) may still be a volunteer.
+ALERTS = "caseAlerts"
+ALERTS_INDEX = "CASEALERTS"
+
+
+def alerts(profile, flags):
+    """Whether this person is told of every new case: a member who turned
+    the switch on, while the account offers cases."""
+    return enabled(flags) and _usable(profile) and bool((profile or {}).get(ALERTS))
+
+
 # --------------------------------------------------------------------------
 # A case (H1, second piece): what both APIs agree on (09-cases.md, "What a
 # case holds"; docs/data-model.md, "Cases").
