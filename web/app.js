@@ -1890,10 +1890,9 @@ const ROLE_HELP = {
 // Everyone who has opened the member app (B8c), under the allowlist: a ban
 // stops a person writing anything and hides their posts until it is
 // lifted. An admin is not banned (the API refuses), so admins have no
-// button. With the account's `cases` flag on (09-cases.md, H1), each person
-// also has the two cases marks: "May open cases" (the small circle) and
-// "Responder". An admin is both whatever the switches say. A person whose
-// cases two false reports stopped has "Lift" beside them.
+// button. With the account's `cases` flag on (09-cases.md), every member
+// uses cases and there is no mark to set (H6 retired the two switches); a
+// person whose cases two false reports stopped has "Lift" beside them.
 function appPeoplePanel(people, admins, casesOn = false) {
   if (!people.length) return null;
   const roles = Object.fromEntries(admins.map((a) => [a.email, a.role]));
@@ -1929,45 +1928,10 @@ function appPeoplePanel(people, admins, casesOn = false) {
           banned ? el("span", { className: "tag", textContent: "banned" }) : null,
           p.status === "deleting" ? el("span", { className: "tag", textContent: "being deleted" }) : null,
           banned ? unban : isAdminToo || p.email === state.email || p.status !== "active" ? null : ban,
-          !casesOn
-            ? null
-            : isAdminToo
-              ? el("span", { className: "tag", textContent: "admin: opens and acts on cases" })
-              : casesSwitches(p),
           casesOn && p.casesStopped ? casesStop(p) : null,
         ]);
       }),
     ),
-  ]);
-}
-
-// One switch per cases mark. Turning one off is always allowed; turning one
-// on is refused (409) for a banned person or one being deleted, so it is
-// not offered to them.
-function casesSwitches(p) {
-  const one = (key, field, label, said) => {
-    const box = el("input", {
-      type: "checkbox",
-      attrs: { role: "switch", "aria-label": `${label}: @${p.username}` },
-    });
-    box.checked = Boolean(p[field]);
-    box.disabled = !box.checked && p.status !== "active";
-    box.onchange = guard(async () => {
-      const on = box.checked;
-      try {
-        await put(`/people/${p.userId}/cases`, { [key]: on });
-      } catch (error) {
-        box.checked = !on;
-        throw error;
-      }
-      toast(`@${p.username} ${on ? said.on : said.off}`);
-      render();
-    });
-    return el("label", { className: "cases-switch" }, [box, el("span", { textContent: label })]);
-  };
-  return el("span", { className: "cases-switches" }, [
-    one("member", "casesMember", "May open cases", { on: "may open cases", off: "may no longer open cases" }),
-    one("responder", "casesResponder", "Responder", { on: "is a responder", off: "is no longer a responder" }),
   ]);
 }
 
