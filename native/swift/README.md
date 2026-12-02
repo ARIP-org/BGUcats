@@ -444,6 +444,28 @@ defined, one iOS version, nothing that signs.
   again when a post reaches the server. The trail says "scan: ready, 6
   photos", "scan: cat chosen", "upload: pick 200", "upload: post 201",
   never a cat, the words or an id.
+- **What the owner asked of Scan on 2026-12-02, from build 134:**
+  - **A hold on the shutter records**, up to 20 s, a red ring filling
+    around the button: a frame of the live preview about every second
+    becomes a photo of the encounter (`CatWatcher.burst`, made upright on
+    the frames' queue). The server takes photos, not video, so a hold is
+    the video enrolment of CLAUDE.md as photos. A tap still takes one.
+  - **For a case the shutter is red with the case's mark**, and the
+    corner brackets are red.
+  - **The Scan tab shows the cats' gallery under the camera**, so closing
+    the camera lands there, not on an empty page.
+  - **Feed's "+" opens a new post** (`ComposeScreen`): the library opens
+    first; more photos come from the library or the camera ("Add" there
+    goes back to the post); then the words, the cat ("Which cat is it?",
+    the model's guess over these photos, "Choose {name}", Browse all, New
+    cat) and Location. Nothing is sent before "Post", which sends the
+    photos as one encounter with the cat said and the post behind them.
+    Leaving with photos or words asks first. A new post keeps no draft.
+  - **New cat is a whole page**: the name to suggest, its coat, where it
+    hangs out and its traits, all in sight.
+  - **Photos are sent at most 2048 px on their longest side**, and the
+    library's are decoded straight to that size and read side by side:
+    twenty chosen photos read one by one at full size looked stuck.
 - **The model runs on the phone, and only ranks** (`Recognizer`,
   `Model.swift`; CLAUDE.md, "Recognition in the app"). It is the
   labeling desk's model, MegaDescriptor-T-224, published for this app as
