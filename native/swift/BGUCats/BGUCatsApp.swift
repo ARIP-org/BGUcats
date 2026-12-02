@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// The iPhone app, in Swift (docs/ROADMAP.md, 2g): what TestFlight gets.
 /// Built so far: signing in, the feed, Scan a cat, Cats, Profile and "App
@@ -7,6 +8,8 @@ import SwiftUI
 struct BGUCatsApp: App {
     private let world: World
     @StateObject private var session: Session
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var phase
 
     init() {
         let world = World.current()
@@ -18,7 +21,35 @@ struct BGUCatsApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(world: world, session: session)
+                .onChange(of: phase) { before, now in
+                    // When the app left the screen and came back: an
+                    // upload's fate reads against it in App info.
+                    if now == .background {
+                        world.trail.mark("app: left the screen")
+                    } else if now == .active && before == .background {
+                        world.trail.mark("app: back")
+                        // What waits to be tried again goes now, not at
+                        // the end of a wait that began before.
+                        world.outbox.kick()
+                    }
+                }
         }
+    }
+}
+
+/// What iOS tells the app outside its screens: the photos' uploads it
+/// carried on while the app was away (`BackgroundUploads`).
+final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        guard identifier == BackgroundUploads.identifier else {
+            completionHandler()
+            return
+        }
+        BackgroundUploads.shared.wake(completionHandler)
     }
 }
 
