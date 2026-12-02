@@ -1239,9 +1239,10 @@ RATE_LOOKBACK_S = 4 * 86400
 # What a report about a deleted person names instead of their id.
 DELETED = "deleted"
 REPORT_STATUSES = ("open", "actioned", "dismissed")
-# Where a case can be (src/common/cases.py's STATUSES; this Lambda does
-# not import it, and a test holds the two lists together).
-CASE_STATUSES = ("sent", "seen", "going", "closed")
+# Where a case can be (src/common/cases.py's STATUSES, and DELETED for a
+# case its reporter deleted; this Lambda does not import it, and a test
+# holds the lists together).
+CASE_STATUSES = ("sent", "seen", "going", "closed", "deleted")
 # How a case's place is rounded (src/common/cases.py's PLACE_DECIMALS, held
 # together by a test): like every other stored place, about 100 m.
 CASE_PLACE_DECIMALS = 3
@@ -1609,9 +1610,10 @@ def clear_cases(profile):
     as a close rounds it, and its accuracy dropped: it is where the
     reporter stood, and they are gone. Responders keep the rounded place.
 
-    A responder's changes of status on anyone's case name `deleted` too,
-    found through the list of cases by status (`GSI2`). Their messages on
-    a case (`clear_case_messages`) are treated the same way."""
+    Their changes of status on anyone's case name `deleted` too, and they
+    leave who is going and who said the cat is OK (H6), found through the
+    list of cases by status (`GSI2`), a deleted case's included. Their
+    messages on a case (`clear_case_messages`) are treated as their cases."""
     me = profile["userId"]
     for case in _gsi("GSI1", "GSI1PK", f"CASESBY#{me}"):
         history = [
@@ -1634,7 +1636,21 @@ def clear_cases(profile):
     for status in CASE_STATUSES:
         for case in _gsi("GSI2", "GSI2PK", f"CASES#{status}"):
             _clear_case_history(case, me)
+            _clear_case_people(case, me)
     clear_case_messages(profile)
+
+
+def _clear_case_people(case, me):
+    """The person leaves a case's "I'm going" and "The cat is OK" (H6).
+    Taking an id out of a set is the same write however often it runs."""
+    for attribute in ("goingBy", "okBy"):
+        if me in (case.get(attribute) or ()):
+            social_table.update_item(
+                Key={"PK": case["PK"], "SK": "META"},
+                UpdateExpression="DELETE #a :me",
+                ExpressionAttributeNames={"#a": attribute},
+                ExpressionAttributeValues={":me": {me}},
+            )
 
 
 def _rounded_place(place):
@@ -2131,21 +2147,20 @@ HANDLERS["friend"] = befriended
 
 
 # --------------------------------------------------------------------------
-# Cases (09-cases.md, "Telling the responders"; H4, the part with no clock).
-# A new case is told to every responder and every admin but its reporter;
-# each move to its reporter; a message to the other side. Fixed words and
-# the case's id, nothing anyone wrote, no name, no place. Outside the daily
-# cap; once each, however often the stream delivers the change.
+# Cases (09-cases.md, "Telling the volunteers"; H4, the part with no clock,
+# kept working by H6 until the volunteers' switch comes). A new case is
+# told to every admin but its reporter; each move to its reporter; a
+# message to the other side. Fixed words and the case's id, nothing anyone
+# wrote, no name, no place. Outside the daily cap; once each, however
+# often the stream delivers the change.
 #
 # This Lambda writes `CASE#` items too (deleting an account cuts the
 # person out of their cases and messages: `clear_cases`). Those changes
 # come back here and tell nobody: only a new case, a new status and a new
-# message are told, and clearing a person makes none of them.
+# message are told, and clearing a person makes none of them. A case its
+# reporter deleted is a status no move tells.
 # --------------------------------------------------------------------------
 
-# The GSI1 key the desk puts a responder's profile under (src/common/
-# cases.py's RESPONDERS_INDEX, held equal by a test).
-RESPONDERS_INDEX = "CASESRESPONDERS"
 # What each move is told to the reporter as. `sent` is the case's start.
 CASE_MOVES = {"seen": "caseSeen", "going": "caseGoing", "closed": "caseClosed"}
 # The allowlist's roles that are an admin's: no role is one (R1).
@@ -2156,17 +2171,14 @@ def _cases_on():
     return PUSH and bool(FLAGS.get("cases"))
 
 
-def _responders():
-    """Every responder's id: the desk's pointer on GSI1, then every admin,
-    who is a responder while the flag is on (common.cases.may_act). An
-    admin is found on the allowlist's index of the dataset (GSI2
-    `ENTITY#ADMIN`) and by their sign-in to this table (`IDENTITY#`); one
-    who never opened the app has no account here and is not told."""
-    ids = {
-        p["userId"]
-        for p in _gsi("GSI1", "GSI1PK", RESPONDERS_INDEX)
-        if p.get("casesResponder") and p.get("userId")
-    }
+def _admins():
+    """Every admin's id in this table. There are no responders since H6
+    (09-cases.md, "The flag, and no circle"); until volunteers turn case
+    alerts on, the admins are who is told of a new case. An admin is found
+    on the allowlist's index of the dataset (GSI2 `ENTITY#ADMIN`) and by
+    their sign-in to this table (`IDENTITY#`): no scan. One who never
+    opened the app has no account here and is not told."""
+    ids = set()
     for admin in _data_index("GSI2", "ENTITY#ADMIN"):
         if admin.get("role") in ADMIN_ROLES and admin.get("email"):
             identity = _get(f"IDENTITY#{admin['email']}", "META") or {}
@@ -2181,7 +2193,7 @@ def _tell_case(people, what, key, case_id):
 
 
 def tell_case(record):
-    """A case opened: every responder and admin but its reporter is told.
+    """A case opened: every admin but its reporter is told.
     A case moved on (`seen`, `going`, `closed`): its reporter is, unless
     the reporter moved it."""
     if not _cases_on():
@@ -2191,7 +2203,7 @@ def tell_case(record):
         return
     case_id, reporter = case["caseId"], case.get("reporterId")
     if record.get("eventName") == "INSERT":
-        _tell_case(_responders() - {reporter}, "caseNew", f"case:{case_id}:new", case_id)
+        _tell_case(_admins() - {reporter}, "caseNew", f"case:{case_id}:new", case_id)
         return
     status = case.get("status")
     if not old or old.get("status") == status or status not in CASE_MOVES:
@@ -2203,9 +2215,11 @@ def tell_case(record):
 
 
 def tell_case_message(record):
-    """A message on a case: the reporter is told when a responder wrote;
-    when the reporter wrote, the responders who have moved the case or
-    written on it, or every responder when none has yet."""
+    """A message on a case: the reporter is told when anyone else wrote
+    (`from` other than `reporter`: `member` since H6, `responder` before).
+    When the reporter wrote: everyone who has acted on the case (moved it,
+    said "I'm going" or "The cat is OK", or written on it), or every admin
+    when nobody has yet."""
     if not _cases_on() or record.get("eventName") != "INSERT":
         return
     message = _image(record)
@@ -2213,20 +2227,21 @@ def tell_case_message(record):
         return
     case_id, author = message["caseId"], message.get("authorId")
     case = _get(f"CASE#{case_id}", "META")
-    if not case:
+    if not case or case.get("status") == "deleted":
         return
     reporter = case.get("reporterId")
-    if message.get("from") == "responder":
+    if message.get("from") != "reporter":
         people = {reporter} if reporter else set()
     else:
-        responders = _responders() - {reporter}
         acted = {h.get("by") for h in (case.get("history") or [])[1:]}
+        acted |= set(case.get("goingBy") or ()) | set(case.get("okBy") or ())
         acted |= {
             m.get("authorId")
             for m in _query_all(f"CASE#{case_id}", "MSG#")
-            if m.get("from") == "responder"
+            if m.get("from") != "reporter"
         }
-        people = (acted & responders) or responders
+        acted -= {reporter, DELETED, None}
+        people = acted or (_admins() - {reporter})
     people -= {author, DELETED, None}
     _tell_case(people, "caseMessage", f"case:{case_id}:msg:{message['messageId']}", case_id)
 
