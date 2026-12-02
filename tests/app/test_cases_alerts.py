@@ -32,8 +32,8 @@ from .test_cases_push import (  # noqa: F401  (the fixtures)
     settle,
 )
 from .test_cases_respond import close, desk, going, open_case, say  # noqa: F401
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import campus  # noqa: F401
 from .test_profile import bucket  # noqa: F401  (the fixture)
 from .test_reports import FOURTH, desk_call, world  # noqa: F401  (the fixture)
