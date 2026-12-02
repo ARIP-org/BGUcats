@@ -166,7 +166,10 @@ struct FeedView: View {
                     } label: {
                         glyph("magnifyingglass")
                     }
-                    .glassEffect(.regular.interactive(), in: .circle)
+                    // A capsule, not a circle: a union is drawn in its
+                    // pieces' shape over both, and a circle there is one
+                    // empty circle between the two glyphs.
+                    .glassEffect(.regular.interactive(), in: .capsule)
                     .glassEffectID("search", in: glass)
                     .glassEffectUnion(id: "tools", namespace: glass)
                     .accessibilityLabel(HelpWords.search)
@@ -221,7 +224,9 @@ struct FeedView: View {
     /// "+": on Feed a new post, which starts with the camera until the
     /// composer is reached from here; on Help needed a menu, "Report
     /// emergency" (Scan in its case mode, for whoever may open a case)
-    /// and "Report missing" (not designed yet).
+    /// and "Report missing" (not designed yet). Its glass is a capsule,
+    /// which at 44 pt is a circle, so that folded it joins the magnifier
+    /// in one pill.
     @ViewBuilder private var newButton: some View {
         if tab == .help {
             Menu {
@@ -239,7 +244,7 @@ struct FeedView: View {
             } label: {
                 glyph("plus")
             }
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityLabel(HelpWords.newReport)
             .accessibilityIdentifier("feed.new")
         } else {
@@ -248,7 +253,7 @@ struct FeedView: View {
             } label: {
                 glyph("plus")
             }
-            .glassEffect(.regular.interactive(), in: .circle)
+            .glassEffect(.regular.interactive(), in: .capsule)
             .accessibilityLabel(HelpWords.newPost)
             .accessibilityIdentifier("feed.new")
         }
