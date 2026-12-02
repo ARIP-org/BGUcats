@@ -7,13 +7,14 @@ the phone as it lands. **It is being redrawn to the owner's v4 design**
 (`docs/ui-v4-spec.md`, 2026-12-01): three tabs, Feed, Scan and Social,
 the system's own bar tinted orange; Scan opens over everything as a task
 with an end; the cats' gallery is pushed from Feed, and Social holds the
-member's pill, achievements, friends and posts, with Profile, Friends
-and Add friends pushed from it. Built so far: the frame, signing in, Home (Feed, v4:
+member's bar, achievements, the global top of every member by points and
+the member's posts, with Profile and a person's page pushed from it
+(friends went, the owner's word of 2026-12-02). Built so far: the frame, signing in, Home (Feed, v4:
 a pinned row of glass with the gallery, "Search" and "+", folding as the
 feed scrolls, and two tabs, Feed and Help needed) with the feed
 (posts, their photos, the cat each names, a like, the terms asked before the first like,
-a post's menu: Delete on one's own, Report on anyone else's, the
-author opening their page, and friends' votes on a cat's name) and
+a post's menu: Delete on one's own, Report on anyone else's, and the
+author opening their page) and
 Help needed (every open case, as emergency cards, with "I can help"), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
@@ -22,13 +23,12 @@ with "Done" or "Post", and the post), Cats (v4: the
 gallery in two columns of masonry with its sort menu, and a cat's page:
 the cover, likes and GPA pills, About, "I fed this cat", the name poll
 and Met by; the map, Apple's, opened on a cat, its habitats glowing and
-the cats as photos), Social (the profile pill, the
-achievements card and its pop-up, this month's podium, my posts),
+the cats as photos), Social (the member's bar, the
+achievements card and its pop-up, the global top, my posts),
 Profile (the photo, the name, the username, the counters, the cats met,
 my proposals (the new cats added and what became of them), the
 settings, blocked people with Unblock, signing out and deleting the
-account), Friends (one ranked list), Add friends (the invite) and a
-person's page, and "App info";
+account), a person's page with Block and Report, and "App info";
 and, for every member while the account has cases, a case for a cat
 that is hurt or sick, opened from an encounter or on its own, with "My
 cases" in Profile, the volunteers' switch, and the Emergency case page
@@ -46,17 +46,15 @@ updates and the messages; an admin's "Close…").
 | `Terms.swift` | the terms' words and their dialog |
 | `RootView.swift` | the first screen by state, and the tabs |
 | `TabBarMotion.swift` | the tab bar's motion: shrunk as a page scrolls down, grown again as soon as it scrolls up |
-| `SocialView.swift` | Social, the third tab: the profile pill and the add-friends circle, the achievements card and its pop-up, the podium of this month, My posts as a grid |
-| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters (Cats, Posts, Friends), Cats met, My proposals and the cases, the settings (Language, Appearance, Privacy with Blocked people, App info), Sign out, Delete account; and the member's own posts |
+| `SocialView.swift` | Social, the third tab: the member's bar (the tab bar's glass capsule, across the screen), the achievements card and its pop-up, the global top (`TopModel`), My posts as a grid |
+| `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters (Cats, Posts), Cats met, My proposals and the cases, the settings (Language, Appearance, Privacy with Blocked people, App info), Sign out, Delete account; and the member's own posts |
 | `MyProposalsView.swift` | My proposals: the new cats the member added and what became of each, and its words |
-| `FriendsView.swift`, `PersonView.swift` | Friends: one ranked list, a friend's menu held down (remove, block, report), and Social's podium; and a person's page |
+| `PersonView.swift`, `People.swift` | a person's page, with Block and Report; and what a block or an unblock tells the rest of the app (`People`), the confirmation and the report sheet (`PersonDialogs`), and their words |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
-| `InviteView.swift` | Add friends: the invite card and its Share, the member's link, Copy link, and a friend's link pasted |
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
 | `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
-| `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
@@ -149,15 +147,15 @@ defined, one iOS version, nothing that signs.
   way, in both looks, and the walk has room for sixteen tests (six on
   a Mac), so a split needs no change to the workflow. Profile
   took the one walk there was past its limit with every step passing
-  (#150, 2026-11-27), and the invite with the terms not accepted took
-  Friends past it on a slow Mac (2026-11-29), so it is a pair of its own
-  (`testInviteBeforeTermsIn…`), and so is Blocked people
+  (#150, 2026-11-27), and Friends with its invite were a pair of their
+  own on a slow Mac (2026-11-29); since friends went (2026-12-02) that
+  pair is Social's global top (`testSocialTopIn…`), and so is Blocked people
   (`testBlockedAndFeedingIn…`, #172; a cat's feeding joined it in #177,
   a launch after Blocked people's, rather than a fourteenth test, and
   the map in #188, a launch after the feeding's).
   On a slow Mac the every-screen walk ran 9 min 50 s and the account's
   9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
-  launches after the invite's (`achievementsLaunch`,
+  launches of their own (`testAchievementsIn…`: `achievementsLaunch`,
   `achievementsFailed`), and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
   their own (`testCasesIn…`, #201), five launches each since #230, and
@@ -182,9 +180,9 @@ defined, one iOS version, nothing that signs.
   `-uiTesting` gets a made-up world (`World.standIn()`): a clock that
   stands still, a trail kept in memory, a made-up member with three
   made-up posts (the second the member's own, being checked; My posts
-  adds an older public one), four made-up friends with no real names
-  (the first two the authors of the other posts; the fourth left, and
-  their page answers `gone`) and a campus of three cats (`StandInBackend`: Shachor is
+  adds an older public one), four made-up members with no real names and
+  their points on the global top (the first two the authors of the other
+  posts; the fourth left, and their page answers `gone`) and a campus of three cats (`StandInBackend`: Shachor is
   the cat of the day, the member met Mitzi twice, and the third has no
   name, place, coat, description, grade or meeting), and pictures that are drawn
   (`DrawnPhotos`), so two pictures of one screen are the same picture.
@@ -206,7 +204,9 @@ defined, one iOS version, nothing that signs.
   `-casesNotReady` sets no number to call, `-noCases` leaves out
   the member's earlier cases, `-admin` makes the member an admin
   (`role`, who closes a case alone and reads who reported it and where
-  the cat is), and `-noOpenCases` leaves no case open. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  the cat is), `-noOpenCases` leaves no case open, and `-topBelow` cuts
+  the global top as read to its first two, the member's own row under
+  it. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -232,9 +232,9 @@ defined, one iOS version, nothing that signs.
   the app reads and sends. Today: the trail in UserDefaults; and, since
   it signs in, the account (email, name, user id), what a person does (a
   like), and the servers' counters and logs; since Scan a cat, photos
-  and the precise place a photo was taken; since Friends, who a
-  person's friends are and whom they blocked (Apple's Contacts, which
-  takes in a social graph: the phone's address book is never read). The
+  and the precise place a photo was taken; whom a person blocked
+  (Apple's Contacts, which takes in a social graph: the phone's address
+  book is never read; declared with Friends, which went on 2026-12-02). The
   phone's notification address joins it with the screen that first
   sends it: a
   test fails a pull request that adds one without the other
@@ -301,8 +301,7 @@ defined, one iOS version, nothing that signs.
   regular glass only: a 44 pt circle (`square.grid.2x2.fill`) that
   pushes the gallery (`feed.gallery`), the "Search" pill, and a 44 pt
   "+" (`feed.new`). The search filters the cards on the phone, a post by
-  its cat or its words, a vote card by its cat or the name voted for, a
-  case by its title, cat or words; while it is used no further page is
+  its cat or its words, a case by its title, cat or words; while it is used no further page is
   read. "+" opens Scan (the composer is reached from Scan until the
   camera flow's pull request), and on Help needed it is a menu: "Report
   emergency" (Scan in its case mode, `ScanView(asCase:)`, while the
@@ -327,8 +326,8 @@ defined, one iOS version, nothing that signs.
   with the cat in orange and a button to its page on Feed's stack
   (`post.cat.{postId}`; not on a cat's own page, and not for a new cat
   an admin has not confirmed), the time alone ("2 hr. ago", "Just now";
-  never a place, though the server still sends `region` to the author
-  and their friends, and `Post.area` still reads it), the ellipsis menu;
+  never a place, though the server may still send `region`, and
+  `Post.area` still reads it), the ellipsis menu;
   the photos 4:5 with corners of 28 and the cat's name on a glass chip;
   the like; the words. Today's identifiers stay (`like.`, `author.`,
   `author.name.`, `menu.`, `post.when.`, `post.state.`). **Help needed**
@@ -355,35 +354,13 @@ defined, one iOS version, nothing that signs.
   making "1 on the way", a case opened, both menu items. Feed's read of
   the cases at the start is passed over where a flow's first call is
   checked (`ScreensUITests.feedReads`).
-- **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
-  app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
-  `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
-  cat: `_vote_card` in src/app/handler.py); `Read.page` keeps them in
-  the server's order as `FeedCard`s, and `FeedModel` holds the cards,
-  a refresh putting the page in place whole and the next page adding
-  the cards it did not have. **A vote card with a field left out** (no
-  card id, no cat, no name, no voter, no poll, no live name) **is
-  skipped**, and so is a card of a kind this app does not know. The
-  card: the cat's cover with the newest voter's face over it, a link
-  to the cat's page on Home's stack; who voted for what in the web
-  app's three sentences (one, two, or two "and N more"), the cat by its
-  name unless the name it goes by is the one voted for ("this cat"),
-  the names in bold, and when; the first three live names, and always
-  the one the card is about, each with its share ("{percent}%", rounded
-  as `Math.round`), a `ProgressView`, and the faces of the friends who
-  chose it, the member's choice checked; the foot, "{votes} · {N}
-  friends voted" or "You and {N} friends voted", and "All names" to
-  the cat's page. **A tap on a name goes through the cat page's own
-  `PollModel`**: the terms first, `PUT …/vote` (or `DELETE` on the
-  member's choice), the same refusals in the same words. The card is
-  drawn from the answer, the friends kept from the card as the web app
-  keeps them; a vote that fails says why and changes nothing. The
-  stand-in's feed has a card on Shachor's name between the first post
-  and the second (three friends on "Laila", one on "Kafe", the admins'
-  name leading), and the walk votes on it, takes the vote back and
-  opens the cat from it. The trail says "feed: voted", "feed: vote
-  taken back", "feed: a vote failed" beside the poll's own lines and
-  "api: vote 200 in … ms", never a cat, a name or a person.
+- **A card of a kind this app does not know is skipped** (`Read.page`).
+  The feed's cards of friends' votes on a cat's name (`type: "vote"`)
+  went with friends (the owner, 2026-12-02): one the server still sends
+  is left out, never drawn half. `FeedModel` holds the posts as
+  `FeedCard`s in the server's order, a refresh putting the page in place
+  whole and the next page adding the cards it did not have. A cat's name
+  poll is voted on its page alone.
 - **A post's author opens their page** (`openAuthor` in
   `web/social/feed.js`): on Home and on a cat's page, the author's photo
   ("Open {name}'s page") and name are each a button that pushes
@@ -681,15 +658,22 @@ defined, one iOS version, nothing that signs.
 
 - **Social** (`SocialView.swift`; `docs/ui-v4-spec.md`, §4, §10, §11),
   the third tab's first page, read again each time it shows and pulled
-  to refresh. **The top row** (`.safeAreaInset(edge: .top)`, the bar
-  hidden, no search): the profile pill, 52 pt of regular glass with the
-  photo (40), the name, "N cats met" (`GET /me`'s `catsMet`) and a
-  chevron, which pushes Profile; scrolling down folds it to the photo
-  alone in a circle of the same glass, and scrolling up opens it again
-  (`BarFold`, Feed's rule, with the design's spring; the owner,
-  2026-12-02), VoiceOver hearing the same words; and the circle
-  `person.crop.circle.badge.plus`, which pushes Add friends. **The
-  achievements card**, while `flags.achievements` is on: regular glass
+  to refresh. **The member's bar** (`.safeAreaInset(edge: .top)`, the
+  navigation bar hidden, no search; the owner, 2026-12-02: the pill was
+  too high, out of proportion, and looked past the screen's edges): the
+  tab bar's own regular glass capsule, across the screen less the tab
+  bar's side margins (`SocialBar.margin`, 20 pt), a little taller than
+  the tab bar (64 pt), and 12 pt under the status bar and the Dynamic
+  Island; the photo (44), the name, "N cats met" (`GET /me`'s
+  `catsMet`) and a chevron at the far end; the whole of it pushes
+  Profile. Scrolling down folds it to one line (48 pt, the photo 32, the
+  cats met gone), and scrolling up opens it again (`BarFold`, Feed's
+  rule, with the design's spring): a shrink in height, never in width,
+  and the room it takes on the page stays, so nothing under it jumps.
+  Its measures are one place (`SocialBar`), drawn to match the tab bar
+  on the reference iPhone 17 Pro; the type in it follows Dynamic Type,
+  and the bar grows with it. Nothing of friends: no add-friends circle.
+  **The achievements card**, while `flags.achievements` is on: regular glass
   with nothing behind it (the orange glow went, the owner, 2026-12-02;
   never a blur), the trophy and
   "1,240 points", "Level 4" and its bar, the badges earned; VoiceOver
@@ -700,15 +684,30 @@ defined, one iOS version, nothing that signs.
   does not show through its words, growing out of the card's place (a spring; a 0.2 s cross-fade
   with Reduce Motion), as tall as what it holds and scrolled only when
   that does not fit. Closed by a tap outside, a swipe down on its top or
-  its `xmark`. **Friends**: "Friends ›" pushes the ranked list, "This
-  month" (`GET /friends?period=month`), and the podium of the first
-  three (`FriendsPodium`): face, name and cats with a small orange paw,
-  on blocks whose height is the place, the first orange, the member
-  "You" in orange; a place opens that person's page. The web app's
-  `friends.inviteNote` while the member has no friend. **My posts**: the
-  count and a three-column grid of each post's first photo (`GET
-  /me/posts`); a tap opens My posts. The walk keeps `social-light` and
-  `social-dark`.
+  its `xmark`. **The global top** ("Top"; `GET /top`, `TopModel`): every
+  member with points, most first, in one card of content (solid, never
+  glass), a hairline between rows: the rank (the first orange; people
+  with the same points share it, 1, 2, 2, 4), the face (40), the name,
+  and the points with a small orange trophy, the card's own sign for
+  points. The member's own row is tinted orange 12 % with their name
+  orange; when they are not among the fifty the server sends, their row
+  comes under the list after a gap, with their place ("–" while they
+  have no points). VoiceOver reads "1. Second Tester, 410 points", the
+  member as "You". A row pushes that person's page (the member's own
+  row, their own page). Someone blocked from their page leaves it at
+  once, and an unblock reads it again (`People`). Loading is the
+  system's spinner; a read that fails says "Something went wrong: …",
+  and pulling down reads again. **My posts**: the count and a
+  three-column grid of each post's first photo (`GET /me/posts`); a tap
+  opens My posts. The stand-in's top is Second Tester (410), First
+  Tester (265), the member and Third Tester sharing third (120), and
+  Fourth Tester (40), recorded as "top"; the trail says "top: 5
+  people", "social: opened a person", "social: opened own page" and
+  "api: top 200 in … ms", never a name or an id. The walk keeps
+  `social-light` and `social-dark`, and the top's own launch
+  (`testSocialTopIn…`) keeps the top, the bar folded, a person's page,
+  its menu, the block's confirmation, the page of one who left, and the
+  member under the top (`-topBelow`).
 - **Profile** (`ProfileView.swift`, `MyPostsView.swift`; the web app's
   `Profile`, `TextRow` and `MyPosts` in `web/social/home.js`, and their
   words; `docs/ui-v4-spec.md`, §16a), pushed from Social's pill, the tab
@@ -719,9 +718,9 @@ defined, one iOS version, nothing that signs.
   cleaned as the web app does (runs of spaces as one), nothing sent
   when nothing changed; one field finished while the other is on its
   way is sent when that one is answered, never dropped. Then the
-  counters in three equal columns: **Cats** (`catsMet`), **Posts**
-  (opens My posts) and **Friends** (opens the ranked list), the last two
-  read each time the page shows ("–" until they come). **Cats met ›**:
+  counters in two equal columns: **Cats** (`catsMet`) and **Posts**
+  (opens My posts), the second read each time the page shows ("–" until
+  it comes). **Cats met ›**:
   round photos with names, the cats of the member's own posts once each,
   the last "+N" for the rest of `catsMet`; the header opens a page not
   designed yet. My proposals, then My cases while the account has cases,
@@ -729,9 +728,8 @@ defined, one iOS version, nothing that signs.
   tile: Language "English" and Appearance (the phone's, "System"), each a
   page not designed yet; Privacy, whose page has Blocked people; App
   info. Then Sign out, and Delete account, last and destructive. The
-  phone number and "Find friends from contacts" of the design need a
-  contacts permission sentence in `Info.plist` (an owner path) and an
-  API: not here yet. **The name
+  design's phone number and "Find friends from contacts" went with
+  friends (2026-12-02). **The name
   and the username ask for the terms first**, as every write
   (`terms_required` all the same asks once more). The answer is `GET
   /me`'s and is the session's at once (`Session.update`). A new name is
@@ -820,52 +818,31 @@ defined, one iOS version, nothing that signs.
   name, an id or a place. A profile photo is a photo the person gives,
   shown with their account: the manifest's photos, declared with Scan a
   cat, and `docs/privacy-data.md` already say so, so it gains no line.
-- **Friends** (`FriendsView.swift`, `PersonView.swift`; the web app's
-  `Friends`, `PersonPage`, `blockPerson` and `reportItem` in
-  `web/social/friends.js`, and their `friends.*`, `person.*`, `block.*`
-  and `report.*` words; `docs/ui-v4-spec.md`, §16b). Pushed from
-  Social's "Friends ›" or Profile's Friends counter, a system `List`: a
-  segmented `Picker` for "This month" and "All time" (`GET
-  /friends?period=month|all`, read again at each change), then **one
-  ranked list**, everyone in the server's order, the member among them:
-  the rank (the first orange), the face (40), the name and `@username`,
-  and the cats found with a small orange paw, nothing else; the
-  member's own row tinted orange 12 % and their name orange. VoiceOver
-  reads "1. First Tester, @first.tester, 6 cats", the member as "You".
-  The search (`.searchable`, the bar's drawer) is hidden until the list
-  is pulled down, and filters on the phone by name or username, with
-  "No friends match “…”." when nobody does; a rank stays the place in
-  the whole list. The bar's circle opens Add friends. Loading, "Your
-  friends could not be loaded." with Try again, and `friends.empty`
-  when there is nobody but the member. **Each friend's menu** is the
-  system's context menu, when the row is held down (the member's own
-  row has none): "Remove from friends" (the system's alert with
-  `friends.removeTitle` and `removeBody`, then `DELETE /friends/{id}`),
-  "Block" (the alert with `block.title` and `block.body`, then `PUT
-  /blocks/{id}`), and "Report", last and red, which opens the app's
-  report sheet with `targetType: "user"` ("Report {name}"). Neither
-  removing nor blocking asks for the terms: the API needs none. The
-  person leaves the list at once and is put back where they were, with
-  the web app's "Something went wrong: …", if the call fails. A block
-  also takes their posts off every list of posts on screen (`People`, a
-  notification `PostActions` hears; the web app's `keptApart`). **A
-  person's page** (`GET /users/{id}`, then `GET /users/{id}/posts` on
-  Home's `PostCard` through `FeedModel`, `Source.person`), opened from a
-  row, Social's podium or a post's author: Profile's layout without the
+- **A person's page and blocking** (`PersonView.swift`, `People.swift`;
+  the web app's `PersonPage`, `blockPerson` and `reportItem`, and their
+  `person.*`, `block.*` and `report.*` words; `docs/ui-v4-spec.md`,
+  §16a). `GET /users/{id}`, then `GET /users/{id}/posts` on Home's
+  `PostCard` through `FeedModel` (`Source.person`), opened from a row of
+  Social's top or a post's author: Profile's layout without the
   settings, the face (104), the name as a large title and the username,
-  "This is you" on the member's own, and a card of three columns, Cats
-  ("9 cats found" to VoiceOver), Friends since ("Friends since {month
-  year}") while they are friends, and In common ("N friends in common")
-  when there are any; the same menu as the bar's `ellipsis` (Remove only
-  while they are friends; blocked, the page goes back). An answer `gone` says "This
-  person is not here any more.". The stand-in records "unfriend u-c",
-  "block u-b" and "report user u-a harassment" (made-up ids; a post's
-  report says no id), and the walk, a launch and a test pair of their
-  own (`testFriendsIn…`), reads them in App info, Cancel first. The
-  trail says "friends: 5 people (month)", "friends: removed", "friends:
-  remove cancelled", "block: sent", "report: sent (user)", "person:
-  opened", "person: gone", never a name, a username or an id. Friends
-  are the privacy manifest's Contacts.
+  "This is you" on the member's own, and a card of the cats they found
+  ("9 cats found" to VoiceOver). Nothing of friends: no "Friends since",
+  nothing in common, no Remove. The bar's `ellipsis` is the system's
+  menu: "Block" (the system's alert with `block.title` and the app's own
+  sentence, "You will not see each other's posts or pages. They are not
+  told.", since the web app's still speaks of friends; then `PUT
+  /blocks/{id}`), and "Report", last and red, which opens the app's
+  report sheet with `targetType: "user"` ("Report {name}"). Blocking
+  asks no terms: the API needs none. Blocked, the page goes back, and
+  `People` (a notification) takes their posts off every list of posts on
+  screen (`PostActions`, the web app's `keptApart`) and them off Social's
+  top. An answer `gone` says "This person is not here any more.". The
+  stand-in records "block u-a" and "report user u-a harassment" (made-up
+  ids; a post's report says no id), and the top's walk reads them in App
+  info, Cancel first. The trail says "block: cancelled", "block: sent",
+  "report: sent (user)", "person: opened", "person: gone", never a name,
+  a username or an id. Whom a person blocked is the privacy manifest's
+  Contacts.
 - **Blocked people** (`BlockedView.swift`; the web app's `Blocked` in
   `web/social/friends.js`, and its `block.listTitle`, `listLead`,
   `unblock`, `lifted`, `none` and `failed`, held word for word by a
@@ -877,11 +854,10 @@ defined, one iOS version, nothing that signs.
   them. Unblock sends `DELETE /blocks/{userId}` (no terms: the API needs
   none); once the server has it the row goes and the page says "{name}
   is unblocked", and `People` tells the rest of the app (`.unblocked`):
-  every list of posts on screen and the friends page read again, and a
+  every list of posts on screen and Social's top read again, and a
   list out of sight reads again when it next shows (`People.unblocks`,
   `FeedModel.catchUpUnblocks`), as the web app drops them from
-  `keptApart`. They are not friends again, and nothing says they are.
-  An unblock that fails says why ("Something went wrong: …") and the row
+  `keptApart`. An unblock that fails says why ("Something went wrong: …") and the row
   stays. "You have not blocked anyone." when nobody is; "The list could
   not be loaded." with Try again; loading. A person with no id, or with
   neither a name nor a username, is skipped (`Read.blocks`). The
@@ -893,44 +869,7 @@ defined, one iOS version, nothing that signs.
   opened", "blocked: 1 listed", "blocked: not loaded (503)", "block:
   lifted", "block: lift failed (503)", "api: blocks 200 in … ms" and
   "api: unblock 200 in … ms", never a name or an id. Whom a person
-  blocked was declared with Friends: the privacy manifest gains nothing.
-- **The invite** (`InviteView.swift`; the web app's `InviteSheet`,
-  `inviteLink` and `codeIn` in `web/social/friends.js`, and its
-  `friends.invite*`, `copy`, `share*`, `haveLink`, `pasteHere`, `add`,
-  `added` and `link*` words; `docs/ui-v4-spec.md`, §16c). **Add
-  friends**, a page pushed from Social's circle or the friends page's:
-  the invite card, the link's symbol, "Invite with a link", "They join
-  as your friend" and **Share**, prominent and orange, the system's
-  `ShareLink` with the member's link and `friends.shareText`; the link,
-  built on the phone as the web app builds it (`Site.origin` +
-  `/app.html?invite=` + `GET /me`'s `inviteCode`), small under the card;
-  "Copy link", which
-  writes the pasteboard and says "Copied" for two seconds. Neither asks
-  the terms or reaches the network. **The pasteboard is written there
-  only and never read**: the member pastes into the field with the
-  system's own Paste, so iOS shows no "pasted from" notice the app
-  caused. The field takes a whole link or the code alone (`Invite.code`,
-  `codeIn`'s patterns, held equal by a Linux test); anything else is
-  "That link does not work." and sends nothing. Otherwise the terms
-  first, then `POST /invites/{code}/accept`: on `{person}` the page goes
-  back, and the friends page says "You and {name} are friends now" and
-  reads again (Social reads its podium again); a friend already is the
-  same answer and the same sentence. `gone`, `own_invite` and
-  `rate_limited` are the web app's three sentences. A page, not a
-  sheet: the root's terms' dialog comes up over it, one dialog alone.
-  A launch whose terms are not accepted pastes a friend's link, accepts
-  the terms and makes the friend once. A search by username and friends
-  from the phone's contacts need the API and a contacts permission
-  sentence (an owner path): not in this page yet. The stand-in knows three codes, shaped
-  as the server's: the member's own (`own_invite`), one whose owner,
-  Fifth Tester (`u-e`), becomes a friend, and one that is gone; it
-  records "invite accept <code>", and the friends walk reads that a
-  whole link and the code alone sent the same code, once each, and that
-  text that was neither sent nothing. The trail says "invite: shared",
-  "invite: copied", "invite: not a link", "invite: accepted", "invite:
-  refused (own_invite)" and "api: invite accept 200 in … ms", never a
-  code, a link or a name. A link that opens the app by itself waits for
-  the domain (N4).
+  blocked is the privacy manifest's Contacts: it gains nothing.
 - **Achievements** (`AchievementsView.swift`; the web app's
   `AchievementsCard` and `AchievementsSheet` in
   `web/social/achievements.js`, and its `ach.*`, `level.*`, `badge.*`
@@ -964,7 +903,7 @@ defined, one iOS version, nothing that signs.
   (120 points), two badges earned and four locked, no feeding, and
   sends a badge (`critic`) and a rule (`grade`) the app does not know;
   it records "achievements" (or "achievements 503"). The pop-up's steps
-  are a launch of their own after the invite's (`achievementsLaunch`),
+  are a launch of their own (`achievementsLaunch`, `testAchievementsIn…`),
   closed by its `xmark`, then opened again and closed by a swipe down;
   the failure is another launch (`achievementsFailed`). The trail says "achievements: opened",
   "achievements: shown", "achievements: not loaded (503)" and "api:
@@ -1298,6 +1237,6 @@ dialog has their short text). In Scan a cat: a guess for an encounter
 kept from before a launch (its vectors are in memory only), video, and
 uploading while the app is closed. In Profile: the pages of Language and
 Appearance and the notification settings (the app follows the phone's),
-the full list of cats met, and the phone number. In Add friends: a
-search by username and friends from the phone's contacts. Then a string catalog for the four languages. Each is
+and the full list of cats met. On Social: a top of this month beside the
+top of all time. Then a string catalog for the four languages. Each is
 its own issue, in the plan's order.
