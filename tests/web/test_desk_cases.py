@@ -38,7 +38,7 @@ def test_with_the_flag_on_the_list_has_no_switches_and_every_member_uses_cases(
     shot(page, "people-cases")
     # No mark, and the collaborator uses cases all the same.
     me = app.api("GET", "/api/v1/me", email=COLLABORATOR)[1]
-    assert me["cases"] == {"member": True, "responder": False, "open": True}
+    assert me["cases"] == {"member": True, "responder": False, "open": True, "alerts": False}
 
 
 def test_an_admin_lifts_the_stop_two_false_reports_put_on_a_person(app, open_app, shot, cases_on):
