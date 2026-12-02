@@ -1,7 +1,9 @@
-"""Cases (H4, the part with no clock, kept working by H6): what a case
-tells whose phone, and "nobody has looked yet" in what the reporter reads
-(09-cases.md, "Telling the volunteers"). There are no responders since
-H6: a new case is told to the admins until the volunteers' switch comes.
+"""Cases (H4, the part with no clock, and H6): what a case tells whose
+phone, and "nobody has looked yet" in what the reporter reads (09-cases.md,
+"Telling the volunteers"). There are no responders since H6: a new case is
+told to the admins and the volunteers (tests/app/test_cases_alerts.py);
+here nobody has turned the volunteers' switch on. `seen` by itself tells
+nobody: the reporter is told when someone is going, and when it closes.
 
 Runs the member API, the desk's API and the events Lambda together, with
 tests/events/stream.py where the table's stream would be and a list where
@@ -30,7 +32,6 @@ from .test_reports import FOURTH, world  # noqa: F401  (the fixture)
 EVERYONE = (ADMIN, HELPER, THIRD, FOURTH)
 ADMIN_PHOTO = "01JD0000000000000000000PH9"
 NEW = "A cat needs help: a new case"
-SEEN = "Your case was seen"
 GOING = "Someone is going to the cat"
 CLOSED = "Your case was closed"
 MESSAGE = "A new message on a case"
@@ -95,9 +96,9 @@ def test_a_seeded_case_tells_exactly_these_people_these_words(phones):
     assert say("Still here", who=HELPER)[0] == 200
     assert settle(phones) == [(ADMIN, MESSAGE)]
 
-    # The first other member to read it makes it seen.
+    # The first other member to read it makes it seen, which tells nobody.
     assert read(who=FOURTH)[1]["case"]["status"] == "seen"
-    assert settle(phones) == [(HELPER, SEEN)]
+    assert settle(phones) == []
 
     # Now FOURTH has acted: the reporter's next message is FOURTH's alone.
     assert say("It went under the car", who=HELPER)[0] == 200
@@ -174,8 +175,8 @@ def test_a_case_is_told_past_the_days_cap(phones):
 
     open_case()
     assert settle(phones) == [(ADMIN, NEW)]
-    read(who=FOURTH)
-    assert settle(phones) == [(HELPER, SEEN)]
+    assert going(FOURTH)[0] == 200
+    assert settle(phones) == [(HELPER, GOING)]
     # Not counted in the day either: the cap is still five.
     day = datetime.now(UTC).strftime("%Y-%m-%d")
     pushed = phones["social"].get_item(Key={"PK": f"USER#{reporter}", "SK": f"PUSHED#{day}"})
@@ -187,7 +188,7 @@ def test_notifications_off_means_none_of_a_cases_either(phones):
         assert call("PATCH", "/api/v1/me", {"notifications": False}, email=who)[0] == 200
     open_case()
     assert settle(phones) == []
-    read(who=FOURTH)
+    going(FOURTH)
     assert settle(phones) == []
 
 
@@ -267,9 +268,12 @@ def test_an_admin_who_opens_a_case_is_not_told_of_it(phones):
     )
     open_case(who=ADMIN, sessionId=OTHER_SESSION, photoIds=[ADMIN_PHOTO])
     assert settle(phones) == []
-    # And a member who reads the case of an admin tells the admin.
+    # A member who reads the case of an admin tells nobody; one who is
+    # going tells the admin.
     assert read(who=FOURTH)[1]["case"]["status"] == "seen"
-    assert settle(phones) == [(ADMIN, SEEN)]
+    assert settle(phones) == []
+    assert going(FOURTH)[0] == 200
+    assert settle(phones) == [(ADMIN, GOING)]
 
 
 def test_a_case_cannot_be_told_when_the_sender_cannot_be_loaded(phones, monkeypatch):
