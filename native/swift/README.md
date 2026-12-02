@@ -993,7 +993,8 @@ defined, one iOS version, nothing that signs.
 - **Cases, the reporter's side** (`Cases.swift`; #201, H2 of
   `docs/app-plan/09-cases.md`, against the routes of
   `docs/app-plan/04-api.md`, "Cases"). **Only while `GET /me` says
-  `cases.open`** (`Me.casesOpen`, since H7; `cases.member` before): for anyone else there is no line
+  `cases.member`** (`Me.mayOpenCase`: the flag is on and the member's
+  cases are not stopped for false reports, CA8): for anyone else there is no line
   and no row, and the walk's `-casesOff` launch holds that. The web app
   has no such screens: every word is the planner's draft, in
   `CasesWords`, so one edit changes it and the coming design restyles
@@ -1116,9 +1117,12 @@ defined, one iOS version, nothing that signs.
   "Cases to look at", the closed list, the moves): there is no circle
   and no list of responders. **What is shown follows `GET /me`'s
   `cases.open`** (`Me.casesOpen`, the account's `cases` flag), for every
-  member: Help needed and its dot, "Report emergency", the line after an
-  encounter, "A cat needs help", My cases and the switch.
-  `cases.member` and `cases.responder` are read nowhere; an admin is
+  member: Help needed and its dot, My cases and the switch. The ways to
+  open a case ("Report emergency", the line after an encounter, "A cat
+  needs help") follow `cases.member` (`Me.mayOpenCase`), which the server
+  makes false for a member stopped for false reports (CA8): they still
+  read and help, and are never sent to take photos for a case it would
+  refuse. `cases.responder` is read nowhere; an admin is
   `role == admin` (`Me.isAdmin`). Help needed is above, under Feed.
   **The Emergency case page** (`CaseView.swift`; §9, `50:440`), one page
   for everyone, pushed with the tab bar: the title "Emergency case" and
