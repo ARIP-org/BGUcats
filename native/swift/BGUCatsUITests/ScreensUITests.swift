@@ -2711,20 +2711,34 @@ final class ScreensUITests: XCTestCase {
         scanTab.tap()
         let again = fifth.staticTexts["Which cat is it?"]
         XCTAssertTrue(again.waitForExistence(timeout: patience), "Scan did not come back to the photos left at Which cat is it?. \(onScreen(fifth))")
+        // Retake: the camera has them again, and one is taken out. The app
+        // closed now must not bring back the set kept at Ready.
         let retakeAgain = fifth.buttons["scan.retake"].firstMatch
         tapUntil(retakeAgain, in: fifth, shows: find(fifth, "scan.take"))
         expect(fifth, "scan.count", "2 photos")
-        // Discarded: nothing to bring back, and nothing was sent.
-        fifth.buttons["scan.close"].firstMatch.tap()
-        let leave = fifth.alerts["Send these photos without saying which cat?"]
-        XCTAssertTrue(leave.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(fifth))")
-        answer(leave, "Discard them")
-        XCTAssertTrue(fifth.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Discard them did not end Scan. \(onScreen(fifth))")
-        let recalled = appInfo(fifth)
-        XCTAssertTrue(recalled.contains("scan: 2 photos back from before"), "The trail does not say the photos came back.")
-        XCTAssertTrue(recalled.contains("scan: discarded 2 photos"), "The trail does not say the photos were discarded.")
-        XCTAssertFalse(served(recalled).contains { $0.hasPrefix("encounter") }, "Photos never sent made an encounter: \(served(recalled))")
+        find(fifth, "scan.remove.2").tap()
+        expect(fifth, "scan.count", "1 photo")
         fifth.terminate()
+
+        // Nothing comes back: a photo is taken on an empty camera, and
+        // "Discard them" leaves nothing sent.
+        let sixth = XCUIApplication()
+        sixth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        sixth.launch()
+        openScan(sixth)
+        XCTAssertFalse(find(sixth, "scan.send").exists, "Scan opened with photos kept from before Retake. \(onScreen(sixth))")
+        find(sixth, "scan.take").tap()
+        expect(sixth, "scan.count", "1 photo")
+        sixth.buttons["scan.close"].firstMatch.tap()
+        let leave = sixth.alerts["Send these photos without saying which cat?"]
+        XCTAssertTrue(leave.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(sixth))")
+        answer(leave, "Discard them")
+        XCTAssertTrue(sixth.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Discard them did not end Scan. \(onScreen(sixth))")
+        let recalled = appInfo(sixth)
+        XCTAssertFalse(recalled.contains("back from before"), "Photos kept from before Retake came back.")
+        XCTAssertTrue(recalled.contains("scan: discarded 1 photos"), "The trail does not say the photo was discarded.")
+        XCTAssertFalse(served(recalled).contains { $0.hasPrefix("encounter") }, "Photos never sent made an encounter: \(served(recalled))")
+        sixth.terminate()
     }
 
     /// Each element lies inside the screen: a photo scaled to fill once made
