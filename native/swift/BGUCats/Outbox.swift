@@ -869,3 +869,88 @@ enum Shrink {
         }
     }
 }
+
+// ------------------------------------------------------------ the draft
+
+/// Photos taken in Scan and not sent yet: "Ready" was tapped and the cat is
+/// not said. They are kept on the phone beside the queue, so an app that
+/// iOS closes while "Which cat is it?" is up (the model loading is when
+/// memory is shortest) finds them at the next launch (the reviewer, #233).
+/// Not the queue: nothing here is sent until the member says which cat, or
+/// closes Scan and sends them; then the draft goes.
+extension Outbox {
+    struct DraftShot: Codable {
+        let id: String
+        let gallery: Bool
+        let capturedAt: Date?
+        let place: Fix?
+    }
+
+    /// Writes and deletes in the order they were asked: a draft dropped
+    /// once its photos are in the queue is never written again after it.
+    private static let draftQueue = DispatchQueue(label: "bgucats.outbox.draft")
+
+    private var draftFolder: URL {
+        folder.appendingPathComponent("draft", isDirectory: true)
+    }
+
+    /// The photos as the draft, in their order, in place of any before.
+    func keepDraft(_ shots: [Chosen]) {
+        let draft = draftFolder
+        let listing = shots.map { DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place) }
+        let files = shots.map { (name: Outbox.fileName($0.id), jpeg: $0.jpeg) }
+        Outbox.draftQueue.async {
+            try? FileManager.default.removeItem(at: draft)
+            do {
+                try FileManager.default.createDirectory(at: draft, withIntermediateDirectories: true)
+                for file in files {
+                    try file.jpeg.write(to: draft.appendingPathComponent(file.name), options: .atomic)
+                }
+                // The listing last: a draft with no listing is not read.
+                try JSONEncoder().encode(listing).write(to: draft.appendingPathComponent("draft.json"), options: .atomic)
+            } catch {
+                try? FileManager.default.removeItem(at: draft)
+            }
+        }
+        trail.mark("scan: \(shots.count) photos kept until the cat is said")
+    }
+
+    /// The draft the last launch left, its photos in order; empty when
+    /// there is none, or it is not whole.
+    func draft() async -> [Chosen] {
+        let draft = draftFolder
+        return await withCheckedContinuation { (done: CheckedContinuation<[Chosen], Never>) in
+            Outbox.draftQueue.async {
+                guard
+                    let data = try? Data(contentsOf: draft.appendingPathComponent("draft.json")),
+                    let listing = try? JSONDecoder().decode([DraftShot].self, from: data)
+                else {
+                    done.resume(returning: [])
+                    return
+                }
+                var shots: [Chosen] = []
+                for shot in listing {
+                    guard
+                        let jpeg = try? Data(contentsOf: draft.appendingPathComponent(Outbox.fileName(shot.id))),
+                        let image = UIImage(data: jpeg)
+                    else {
+                        // A photo missing: the draft is not whole.
+                        done.resume(returning: [])
+                        return
+                    }
+                    shots.append(Chosen(id: shot.id, jpeg: jpeg, thumb: Shrink.thumb(image), gallery: shot.gallery, capturedAt: shot.capturedAt, place: shot.place))
+                }
+                done.resume(returning: shots)
+            }
+        }
+    }
+
+    /// The draft leaves the phone: its photos are in the queue, or the
+    /// member left them.
+    func dropDraft() {
+        let draft = draftFolder
+        Outbox.draftQueue.async {
+            try? FileManager.default.removeItem(at: draft)
+        }
+    }
+}
