@@ -846,6 +846,12 @@ struct ScanView: View {
     /// The photos sent, once, as one encounter; then what was said, kept with
     /// the flow.
     private func commit(_ change: (inout ScanFlow) -> Void) async -> Bool {
+        // A new post never joins a scan already open: its photos would not
+        // be sent (resume() opens such a scan instead of a new post).
+        if composing && outbox.flow != nil {
+            note = "Another scan is still open. Finish it first."
+            return false
+        }
         if outbox.flow == nil {
             let photos = shots
             guard !photos.isEmpty else { return false }
@@ -1120,6 +1126,14 @@ struct ScanView: View {
         if flow.ended {
             outbox.clear()
             return
+        }
+        // A scan left half done comes first: "+" opens it, not a new post
+        // mixed into it, whose photos its Post would never send (the
+        // reviewer, #248).
+        if composing {
+            composing = false
+            stage = .camera
+            world.trail.mark("compose: an open scan comes back first")
         }
         hero = flow.photos.last.flatMap { outbox.flowThumbs[$0.id] }
         if flow.isAlone {
