@@ -120,10 +120,11 @@ def test_any_member_lists_and_reads_a_case_and_an_admin_reads_all(desk):
     for key in ("caseId", "kinds", "text", "urgency", "canStay", "outcome"):
         assert case[key] == reporters[key], key
     assert [p["photoId"] for p in case["photos"]] == PHOTOS
-    # Not who reported it, nor who changed it, nor where.
+    # Not who reported it, nor who changed it; where, when it has one
+    # (this one was sent with none; tests/app/test_cases_place.py).
     assert case["reporter"] is None
     assert all(set(h) == {"status", "at"} for h in case["history"])
-    assert "place" not in case and "falseReports" not in case
+    assert case["place"] is None and "falseReports" not in case
     assert HELPER not in json.dumps(case)
 
     # An admin: who reported it, who made each change, their false reports.
