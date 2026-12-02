@@ -2310,8 +2310,9 @@ final class ScreensUITests: XCTestCase {
         let row = find(app, "row.responder-cases")
         reveal(row, in: app)
         XCTAssertEqual(row.label, "Cases to look at")
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Cases to look at"].waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
+        let page = app.navigationBars["Cases to look at"]
+        tapUntil(row, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
     }
 
     /// Profile, then My cases, the last row of Friends' section: below the
@@ -2322,8 +2323,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.my-cases")
         reveal(row, in: app)
-        row.tap()
-        XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "My cases did not open. \(onScreen(app))")
+        // Tapped again if the page did not open: an open tab tapped scrolls
+        // its page to the top, and a row found while it still moves is
+        // tapped where it was (2026-12-02).
+        let page = app.navigationBars["My cases"]
+        tapUntil(row, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "My cases did not open. \(onScreen(app))")
     }
 
     /// Scan a cat with one photo from the stand-in camera, said to be
@@ -2848,8 +2853,8 @@ final class ScreensUITests: XCTestCase {
         switchTab(app, "Social")
         let row = find(app, "row.app-info")
         XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
-        row.tap()
         let text = find(app, "app-info.text")
+        tapUntil(row, in: app, shows: text)
         XCTAssertTrue(text.waitForExistence(timeout: patience), "App info did not open.")
         return text.label + "\n" + (text.value as? String ?? "")
     }
