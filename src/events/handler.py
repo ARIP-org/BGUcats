@@ -790,6 +790,7 @@ def count_feeding(record):
         UpdateExpression="SET fedPoints = :p, catsFed = :c, feedings = :n, fedCountedAt = :now",
         ExpressionAttributeValues={":p": points, ":c": cats, ":n": count, ":now": _now_iso()},
     )
+    place_on_top(user_pk)
     if count:
         _award(user_pk, "snack-giver")
     else:
@@ -829,6 +830,87 @@ def _set_counts(pk, sk, counts):
     )
 
 
+# ------------------------------------------------------------- the global top
+
+# Every member's place among all of them (`GET /top`, the owner's word of
+# 2026-12-02). A person with points is on GSI2 as `TOP#ALL` / their
+# points, ten digits, then `#{userId}`, through their own `STATS#ALL`
+# item: the member API reads the first of them, highest first, with one
+# Query. The keys follow the points here, after every write that changes
+# them, and a ban: a banned person, or one with no points, is not on it.
+TOP_PK = "TOP#ALL"
+
+
+def top_points(stats):
+    """The points the top ranks by: what encounters earned and what
+    feedings earned, as `GET /achievements` adds them (the `feeding` flag
+    is on in every account; with it off no feeding is logged, so
+    `fedPoints` stays nothing)."""
+    return int(stats.get("points", 0)) + int(stats.get("fedPoints", 0))
+
+
+def top_key(user_id, points):
+    """The index's sort key: a string, so the points are padded to sort."""
+    return f"{points:010d}#{user_id}"
+
+
+def top_entry(stats, profile):
+    """Where a `STATS#ALL` item belongs on the top: its sort key, or None
+    when it is not on it (no points; an account banned, being deleted or
+    gone)."""
+    points = top_points(stats)
+    if points <= 0 or not profile or profile.get("status") != "active":
+        return None
+    return top_key(stats["PK"].removeprefix("USER#"), points)
+
+
+def top_is(stats, want):
+    """Whether the item is already where `want` puts it (None: off the top)."""
+    if want is None:
+        return stats.get("GSI2PK") != TOP_PK
+    return stats.get("GSI2PK") == TOP_PK and stats.get("GSI2SK") == want
+
+
+def write_top(table, stats, want):
+    """Puts the item on the top at `want`, or takes it off (None), unless it
+    is there already. Conditional on the points being what was read: a
+    write that changed them since puts the item right itself. Never makes
+    an item that is not there (an account deleted meanwhile). True if it
+    wrote."""
+    if top_is(stats, want):
+        return False
+    values, condition = {}, ["attribute_exists(PK)"]
+    for field in ("points", "fedPoints"):
+        if field in stats:
+            values[f":{field}"] = stats[field]
+            condition.append(f"{field} = :{field}")
+        else:
+            condition.append(f"attribute_not_exists({field})")
+    if want is None:
+        update = "REMOVE GSI2PK, GSI2SK"
+    else:
+        update = "SET GSI2PK = :top, GSI2SK = :key"
+        values.update({":top": TOP_PK, ":key": want})
+    try:
+        table.update_item(
+            Key={"PK": stats["PK"], "SK": "STATS#ALL"},
+            UpdateExpression=update,
+            ConditionExpression=" AND ".join(condition),
+            **({"ExpressionAttributeValues": values} if values else {}),
+        )
+    except table.meta.client.exceptions.ConditionalCheckFailedException:
+        return False  # the points moved, or the item went: its own change follows
+    return True
+
+
+def place_on_top(user_pk):
+    """The person's place on the top as their points and their account are
+    now, read again (a stream may deliver a change twice)."""
+    stats = _get(user_pk, "STATS#ALL")
+    if stats:
+        write_top(social_table, stats, top_entry(stats, _get(user_pk, "PROFILE")))
+
+
 def count_encounter(record):
     """An encounter was recorded, labeled, relabeled, rejected or posted.
 
@@ -857,6 +939,7 @@ def count_encounter(record):
         )
     points, posts, badges = achievements(encs, met)
     _set_counts(pk, "STATS#ALL", {**total, "points": points, "posts": posts})
+    place_on_top(pk)
     keep_badges(pk, badges)
     count_popularity(pk, encs)
 
@@ -996,17 +1079,20 @@ def follow_ban(record):
     """An admin banned a person, or lifted a ban (B8c): their posts leave
     every list, and come back, with what they counted for on their cats.
     Only the posts the ban itself hid come back: one an admin hid for its
-    own sake stays hidden."""
+    own sake stays hidden. They leave the global top, and come back to it,
+    the same way."""
     old, new = _image(record, "OldImage") or {}, _image(record) or {}
     was, now = old.get("status"), new.get("status")
     if now == "banned" and was != "banned":
         for post in _posts_of(new["userId"]):
             if post.get("status") == "visible":
                 set_post(post["PK"], "hide", "banned")
+        place_on_top(new["PK"])
     elif was == "banned" and now == "active":
         for post in _posts_of(new["userId"]):
             if post.get("status") == "hidden" and post.get("hiddenReason") == "banned":
                 set_post(post["PK"], "restore", "banned")
+        place_on_top(new["PK"])
 
 
 # ------------------------------------------------------------ the name poll
