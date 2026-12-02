@@ -50,6 +50,10 @@ protocol Backend {
     /// `GET /api/v1/cats/{catId}/posts`: the cat's visible posts, newest
     /// first, as the feed's cards.
     func catPosts(id: String, cursor: String?) async throws -> FeedPage
+    /// `GET /api/v1/me/cats`: every cat the member met, by its id, with how
+    /// often and since when: the collection. Names and covers are
+    /// `catList`'s; a cat that is gone the server leaves out.
+    func meCats() async throws -> [String: Met]
 
     // The name poll on a cat's page (docs/app-plan/04-api.md). Each answers
     // with the poll as it is now, the same as `names` would.
@@ -830,6 +834,10 @@ final class LiveBackend: Backend {
 
     func catPosts(id: String, cursor: String?) async throws -> FeedPage {
         Read.page(try await call("GET", "/cats/\(Auth.encode(id))/posts", cursor: cursor, as: "cat posts"))
+    }
+
+    func meCats() async throws -> [String: Met] {
+        Read.meCats(try await call("GET", "/me/cats", as: "my cats"))
     }
 
     func names(catId: String) async throws -> Poll {
@@ -2391,6 +2399,15 @@ final class StandInBackend: Backend {
         let (made, apart) = lock.withLock { (posted, blocked) }
         let shown = (made + madeUp).filter { $0.catName == name && !deleted.contains($0.id) && !apart.contains($0.author.userId) }
         return FeedPage(posts: shown, cursor: nil)
+    }
+
+    /// As `GET /me/cats`: the member met Mitzi twice, as her page says;
+    /// Shachor and the cat with no name are still to be met, so the
+    /// collection shows a slot of each kind.
+    func meCats() async throws -> [String: Met] {
+        try await reach()
+        let day = { (back: Double) in self.start.addingTimeInterval(-back * 86400) }
+        return ["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]
     }
 
     func me() async throws -> Me {

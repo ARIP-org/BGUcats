@@ -895,6 +895,22 @@ enum Read {
         return CatDetail(cat: read, bio: text(body["bio"]), met: met, photos: photos)
     }
 
+    /// `GET /me/cats`: every cat the member met, by its id, read as `met`
+    /// on a cat's page is. One with no id is skipped.
+    static func meCats(_ json: [String: Any]) -> [String: Met] {
+        var found: [String: Met] = [:]
+        for cat in json["cats"] as? [[String: Any]] ?? [] {
+            guard let catId = text(cat["catId"]) else { continue }
+            found[catId] = Met(
+                encounters: int(cat["encounters"]),
+                days: int(cat["days"]),
+                firstDay: day(cat["firstDay"]),
+                lastDay: day(cat["lastDay"])
+            )
+        }
+        return found
+    }
+
     /// The name poll (`_names_view` in src/app/handler.py). An option with
     /// no key or no name is skipped; an answer with no options at all is
     /// not a poll.

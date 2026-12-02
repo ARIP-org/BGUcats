@@ -20,7 +20,8 @@ cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
 with "Done" or "Post", and the post), Cats (v4: the
-gallery in two columns of masonry with its sort menu, and a cat's page:
+gallery in two columns of masonry with its sort menu, "Collected", the
+member's collection, every cat a slot filled once met, and a cat's page:
 the cover, likes and GPA pills, About, "I fed this cat", the name poll
 and Met by; the map, Apple's, opened on a cat, its habitats glowing and
 the cats as photos), Social (the member's bar, the
@@ -52,12 +53,13 @@ updates and the messages; an admin's "Close…").
 | `PersonView.swift`, `People.swift` | a person's page, with Block and Report; and what a block or an unblock tells the rest of the app (`People`), the confirmation and the report sheet (`PersonDialogs`), and their words |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
-| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets |
+| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets, and the frames live recognition looks at |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
+| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats", the slots, and their words |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
@@ -74,6 +76,7 @@ updates and the messages; an admin's "Close…").
 | `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
 | `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready", the shared vectors, an admin's phone making the missing ones, and the guess |
+| `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a name (a steady top guess), and the chip over the cat |
 
 | | |
 |---|---|
@@ -183,8 +186,9 @@ defined, one iOS version, nothing that signs.
   adds an older public one), four made-up members with no real names and
   their points on the global top (the first two the authors of the other
   posts; the fourth left, and their page answers `gone`) and a campus of three cats (`StandInBackend`: Shachor is
-  the cat of the day, the member met Mitzi twice, and the third has no
-  name, place, coat, description, grade or meeting), and pictures that are drawn
+  the cat of the day, the member met Mitzi twice (her page and `GET
+  /me/cats` say so alike, so the collection is "1 of 3 cats"), and the
+  third has no name, place, coat, description, grade or meeting), and pictures that are drawn
   (`DrawnPhotos`), so two pictures of one screen are the same picture.
   `-signedOut` starts it with nobody signed in, `-termsRequired` with
   the terms not accepted, `-termsChanged` with terms that changed after
@@ -507,6 +511,68 @@ defined, one iOS version, nothing that signs.
   licence, CC BY-NC 4.0, asks for that, and allows no commercial use)
   and says where it is; the trail says how long each step took, never
   which cat.
+- **Live recognition: the camera says which cat it may be** (`Live.swift`,
+  `Camera.swift`, `ScanView.swift`; the owner, 2026-12-02: "like Pokémon
+  Go"; `docs/ui-v4-spec.md`, §12a). On Scan's plain camera, with a cat in
+  view and no photo taken yet, a glass chip sits just above the cat's box
+  and moves with it. It says **"?"** while the app is unsure and
+  **"{name}?"** once it has a steady guess, with the cat's cover and
+  "met N×" (an admin also sees the similarity, as on the desk). The
+  question mark never goes: on this campus the model's first guess is
+  right about one time in three and the right cat is in its first three
+  about three times in four (`research/FINDINGS.md`, round 3), so the
+  name is a guess the member confirms, never a verdict. The model ranks;
+  it never decides.
+  - **How it looks.** Vision already finds the cat about six times a
+    second (`CatWatcher`). While live recognition is on, a frame the cat
+    is found in is cut to the cat's box with a margin (a square of the
+    box's longer side plus 15% on each side, where the frame has room)
+    and made into a vector by the same model and the same pixels as a
+    photo (`Recognizer.glance`, `Pixels`, `Engine`), off the main thread,
+    at most twice a second (`CatWatcher.liveEvery`) and one at a time:
+    the next frame is not made until the last was looked at.
+  - **A burst, not a frame.** The last four seconds of vectors, eight at
+    most (`LiveWindow`), are ranked together by the code that ranks an
+    encounter's photos (`Ranking.rank`). A cat gone from view for a moment
+    (0.8 s, when the brackets let go), a box that shares nothing with the
+    last one (another cat) or the other camera empties the window.
+  - **One rule, and it is not a score.** A name shows once the window
+    holds three vectors and the top guess has been the same cat for three
+    updates in a row. There is no confidence threshold, because none has
+    been earned: the manifest ships `thresholds: null`, since the scores
+    of right guesses, wrong guesses and cats never seen overlap. So a cat
+    the model does not know often gets a wrong name with its "?". A real
+    "not one we know" waits for thresholds earned from the live record.
+  - **Pointing sends nothing; a tap keeps the frames.** Nothing is
+    written either: the vectors and the last four whole frames (half a
+    second apart at least) are held in memory and dropped when the
+    window empties. A tap on the chip opens "Which cat is it?" on the
+    guess as it stood, made before the member says anything: its three
+    closest, "Browse all", "New cat", and "Not sure" where "Retake" is,
+    which goes back to the camera with nothing kept. Only the answer
+    makes the held frames photos (upright JPEGs, 2048 px at most, as a
+    hold's frames are), and they go the one way photos go: one encounter
+    through the upload queue, the cat met with "Encounter #N", the post
+    if wanted. The pick carries the live guess, its shown cats, its
+    ranking and the model's version, so the answer scores the model
+    honestly; the guess's `photoCount` is the number of vectors it was
+    ranked from.
+  - **Where it is not.** No chip for a case (red) or a new post, none
+    once a photo is in the strip or while a hold records. With no model
+    (off, starting, or waiting for Low Data Mode) nothing is looked at:
+    the chip over a cat says "?", and a tap takes one photo and goes on as
+    "Ready" does, to the sheet as it was, "Download now" included.
+  - **Battery and heat.** The model runs only with a cat in view, at most
+    twice a second, and stops when Scan closes, the camera stops, a photo
+    is taken or the app leaves the screen. The trail says "live:
+    started", "live: stopped, 14 vectors", "live: chip tapped, 4 frames, a
+    guess from 6 vectors", "live: kept 4 frames", "live: not sure, nothing
+    kept": kinds and numbers, never a cat.
+  - **Not seen on a phone yet.** It was written where Swift cannot be
+    run. The first build is where the owner sees whether the chip keeps
+    up with the cat, how often the name is right, and how warm the phone
+    gets. Under UI tests the drawn camera shows the chip with the
+    stand-in model (a drawn cat looked at until the guess is steady).
 - **In Low Data Mode the model asks first**, as the web app does in
   data-saver mode (CLAUDE.md, "In Capture"). The small reads a start
   needs go on any network: the site's `model/manifest.json`, a few
@@ -624,6 +690,45 @@ defined, one iOS version, nothing that signs.
   cats 200 in … ms", "api: cat 200 in … ms", "cats: 3 listed", "cats:
   opened a cat", "cat: all posts", "cat: opened an author", never a
   cat's id, a name or a search word.
+- **The collection** (`CollectionView.swift`; the owner, 2026-12-02:
+  "like Pokémon Go, you collect the cats you met"). The system's
+  segmented `Picker` at the top of the gallery, in both its places (the
+  Scan tab under the camera, and pushed from Feed), switches between
+  **All cats** (the masonry, as above) and **Collected**: "N of M cats"
+  (the cats met of every cat `GET /cats` lists, whatever is searched),
+  then every cat as a square card in a grid of three columns (two at
+  the largest text sizes), in the order the campus got them (the oldest
+  first, `firstSeenAt`, then the id), so a slot keeps its place and
+  fills where it stands; the sort's circle is hidden there. **A cat
+  met** is its cover in colour at radius 20, its name and "met N×", and
+  opens its page on the gallery's stack; VoiceOver hears "Mitzi, met 2
+  times". **A cat not met yet** is its cover greyed and faint, "?" where
+  the name would be (never the name), and VoiceOver hears "A cat not met
+  yet"; a tap opens a small popover, "Meet this cat to collect it.", and
+  nothing else. The search filters the slots by name as it does the
+  masonry. Identifiers: `cats.showing`, `collection.count`,
+  `collection.{catId}`, `collection.retry`. **What it reads:** `GET
+  /me/cats`, the member's `MET#` items (B3b, `docs/data-model.md`),
+  which the events Lambda keeps from their encounters: **the label when
+  an admin gave one, else the member's own pick (or their post's claim
+  when there was no pick)**, and nothing for a rejected encounter. So a
+  pick fills a slot at once, a label that disagrees moves it to the
+  labeled cat, and a rejection empties it. The app joins those with the
+  gallery's `GET /cats` for names and covers (the same `NetPhotos`
+  covers, so they are often in memory already): the list is every slot
+  anyway, met or not, and the server signs nothing for it. A cat met
+  that the list does not hold yet (one approved since it was read)
+  reads the list again. **It is read each time it shows**: switching to
+  it, back from a cat's page, from Scan's camera or from another tab;
+  pulled to refresh; and four seconds after the upload queue goes quiet
+  (`Outbox.busy` going false: an encounter's photos are in and its pick
+  goes with them; the server counts it a second or two later), so a cat
+  just met fills its slot on screen. Nothing is counted on the phone. A
+  read that fails keeps what is on screen; with nothing yet, "Your
+  collection could not be loaded." with Try again. The first-met date
+  is not on the card: in three columns it does not fit beside "met N×"
+  at larger text sizes, and §1 asks for less text. The trail says "api:
+  my cats 200 in … ms" and "collection: 2 met", never which cat.
 - **The name poll on a cat's page** (`NamePoll.swift`, the web app's
   `web/social/poll.js` and its `poll.*` words; drawn to the v4 design,
   §7, #231), under the feeding card: `GET /cats/{catId}/names`, "Name

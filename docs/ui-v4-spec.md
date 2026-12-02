@@ -53,6 +53,7 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting.
 - Friends went altogether on 2026-12-02 (the owner: "friends are useless in this app"): no friends list, no invite, no friends' votes in the feed, no friend counters. Social is the global top of every member instead (§10).
 - "Cat of the day" was on that list; the owner asked for it back on 2026-12-02, at the top of the gallery (§6).
+- "met N×" stays off the gallery's tiles and a cat's page. The collection (§6, the owner's "like Pokémon Go", 2026-12-02) shows it on a met cat's card, as he asked.
 
 ## 2. Global rules
 
@@ -151,6 +152,11 @@ On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a 
   - `Menu { Picker("Sort by", selection: $sort) { … }.pickerStyle(.inline) } label: { Image(systemName: "arrow.up.arrow.down") }`.
   - Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**. A checkmark marks the current one.
   - Changing the sort re-flows the masonry with a spring.
+- **Collected** (the owner, 2026-12-02: "like Pokémon Go, you collect the cats you met"): a native segmented `Picker` at the top of the gallery, **All cats** · **Collected**.
+  - Collected: "N of M cats", then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
+  - A cat met: its photo in colour, its name and "met N×"; tap → its profile (§7). VoiceOver: "Hummus, met 3 times".
+  - A cat not met yet: its photo greyed and faint, **"?"** in place of the name, never the name. Tap → a small popover, "Meet this cat to collect it.". VoiceOver: "A cat not met yet".
+  - Read each time it shows, pulled to refresh, and again a moment after the upload queue goes quiet, so a cat just met fills its slot. Data: `GET /api/v1/me/cats` joined with `GET /cats`.
 
 ## 7. Cat profile — `50:345`
 
@@ -284,6 +290,16 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
   - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered.
   - Shutter is always enabled.
 - From a Missing case: a small glass capsule with the missing cat's name under the top row.
+
+## 12a. Scan — live recognition (the owner, 2026-12-02; no frame in the design)
+
+- While a cat is in the brackets and no photo is taken yet, a small clear-glass capsule sits just above the cat's box and moves with it.
+  - **"?"** while the app is unsure: fewer than three looks, a top guess still changing, no model, or no labeled cats.
+  - **"Simba?"** once the top guess has held for three updates: cover thumbnail, the name, "met 3×". Always with the question mark. Admins also see the similarity.
+- No confidence threshold. A steady top guess is the only rule; the model ranks, the member decides.
+- Tap the chip: the sheet of §13 on the live guess. "Not sure" takes the place of "Retake" and goes back to the camera.
+- Pointing sends nothing. The answer keeps about four frames of the live view as the encounter's photos, then §14.
+- No chip in case mode (red), in new-post mode, or once the photo strip has a photo.
 
 ## 13. Scan — which cat? — `50:523`
 
