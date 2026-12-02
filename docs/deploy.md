@@ -366,15 +366,24 @@ the upload, and a build.
 |---|---|---|---|
 | `changes` | on those pull requests | nothing | says whether the pull request changes more than words: one that changes only `*.md` files builds and walks nothing (since 2026-11-30, when a README's change took a whole walk) |
 | `swift` | on a pull request that changes `native/`, the scripts or the workflow with more than words; and before every upload | nothing | builds the Swift app, then archives it as the upload will (a Release build for a real iPhone, unsigned) and looks inside: bundle id, build number, iOS version, icon, privacy manifest |
-| `walk` (1 to 3) | on the same pull requests, never before an upload | nothing | three Macs at once, each walking a third of the Swift app's UI tests through its screens in a simulator, in light and dark, keeping a picture of each: *Artifacts* → `ios-swift-walk-1` to `-3`. About half an hour, where one Mac took 67 minutes (until 2026-11-30). An upload walks nothing: every change walked every screen on its own pull request (since 2026-11-29, when an upload failed after an hour because a slow Mac took one test past its limit) |
+| `walk` (1 to 3) | **off** unless the repository variable `IOS_WALK` is `on` (the owner, 2026-12-02: a walk cost each change about an hour; he tests every build on his phone instead); then on the same pull requests, never before an upload | nothing | three Macs at once, each walking a third of the Swift app's UI tests through its screens in a simulator, in light and dark, keeping a picture of each: *Artifacts* → `ios-swift-walk-1` to `-3`. About half an hour, where one Mac took 67 minutes (until 2026-11-30). An upload walks nothing: every change walked every screen on its own pull request (since 2026-11-29, when an upload failed after an hour because a slow Mac took one test past its limit) |
 | `simulator` | on the same pull requests | nothing | the packed app, until it is removed: builds it unsigned, starts it in an iPhone simulator, fails if it crashes, if the page does not load or if it throws an error. *Artifacts* → `ios-simulator` |
-| `testflight` | only when started by hand, from `main`, after `swift` | the `testflight` environment | archives the Swift app with the same script, signs and uploads. The build number is the run's number |
+| `testflight` | on every merge to `main` that changes `native/swift/` (since 2026-12-02), and when started by hand from `main`; after `swift` | the `testflight` environment | archives the Swift app with the same script, signs and uploads. The build number is the run's number |
 
-**To put a build on the phone:** GitHub → *Actions* → *iOS* → *Run
-workflow* → branch `main`. About fifteen minutes later the run is green; Apple
-then processes the build for some minutes more, and TestFlight on the phone
-offers it. The owner starts it; Claude never does. "App info" in the
-app's Profile shows the version and the build number, which is the run's.
+**Every merge of the Swift app goes to TestFlight** (the owner,
+2026-12-02: each pull request is delivered, he tests it on his phone and
+says what is wrong). About fifteen minutes after the merge the run is
+green; Apple then processes the build for some minutes more, and
+TestFlight on the phone offers it. A build can also be started by hand:
+GitHub → *Actions* → *iOS* → *Run workflow* → branch `main`, by the owner
+or by Claude when he asks. "App info" in the app's Profile shows the
+version and the build number, which is the run's.
+
+**The screen walk is off** while `IOS_WALK` is not `on`: a pull request
+to the Swift app gets the `swift` job (it builds, and archives as the
+upload will) and no pictures. To turn the walk back on: GitHub →
+*Settings* → *Secrets and variables* → *Actions* → *Variables* →
+`IOS_WALK` = `on`.
 
 **The packed app's builds talked to staging** (`SITE` in
 `.github/workflows/ios.yml`), carrying that deployment's public
