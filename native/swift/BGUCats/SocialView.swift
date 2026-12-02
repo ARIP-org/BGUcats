@@ -1,32 +1,31 @@
 import SwiftUI
 
 /// Social, the third tab (docs/ui-v4-spec.md, §4, §10, §11): the member's
-/// profile pill and the add-friends circle on top, in regular glass and no
-/// search; the achievements card, whose pop-up grows out of it; the
-/// friends of this month on a podium, "Friends ›" opening the ranked list;
-/// and the member's posts as a grid. The pill opens Profile, the circle
-/// Add friends, a place on the podium that person's page and a post My
-/// posts. Scrolling down folds the pill to the member's photo, and up opens
-/// it again, as the tab bar does. Read again each time the page shows. The
+/// bar on top, the tab bar's glass capsule across the screen, no search;
+/// the achievements card, whose pop-up grows out of it; the global top,
+/// every member by points (`GET /top`); and the member's posts as a grid.
+/// The bar opens Profile, a row of the top that person's page and a post
+/// My posts. Scrolling down folds the bar to one line, and up opens it
+/// again, as the tab bar does. Read again each time the page shows. The
 /// system's own `NavigationStack`, `ScrollView` and links; glass is
 /// `.glassEffect`.
 struct SocialView: View {
     let world: World
     @ObservedObject var session: Session
-    /// The account as the tabs had it: the pill follows the session's.
+    /// The account as the tabs had it: the bar follows the session's.
     let me: Me
-    @StateObject private var friends: FriendsModel
+    @StateObject private var top: TopModel
     @StateObject private var posts: FeedModel
     /// The card's numbers, read when Social shows; nil until they come, or
     /// when they could not be read (the card opens the pop-up all the same).
     @State private var achieved: Achievements?
     /// The pop-up is up.
     @State private var achievementsOpen = false
-    /// The person whose page is open, from the podium.
+    /// The person whose page is open, from the top.
     @State private var opened: Person?
-    /// The pill folded to the photo by scrolling down (`BarFold`, as
-    /// Feed's row).
-    @State private var pillFolded = false
+    /// The bar folded to one line by scrolling down (`BarFold`, as Feed's
+    /// row).
+    @State private var barFolded = false
     @State private var fold = BarFold()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -34,7 +33,7 @@ struct SocialView: View {
         self.world = world
         self.session = session
         self.me = me
-        _friends = StateObject(wrappedValue: FriendsModel(world: world))
+        _top = StateObject(wrappedValue: TopModel(world: world))
         _posts = StateObject(wrappedValue: FeedModel(world: world, session: session, source: .mine))
     }
 
@@ -50,7 +49,7 @@ struct SocialView: View {
                     if account.achievements {
                         achievementsCard
                     }
-                    friendsCard
+                    topSection
                     postsSection
                 }
                 .padding(.horizontal, 16)
@@ -66,8 +65,8 @@ struct SocialView: View {
                 scrolled(to: offset)
             }
             .scrollMovesTabBar()
-            .safeAreaInset(edge: .top) {
-                topRow
+            .safeAreaInset(edge: .top, spacing: 0) {
+                memberBar
             }
             .overlay {
                 achievementsPopup
@@ -77,18 +76,28 @@ struct SocialView: View {
             .navigationDestination(item: $opened) { person in
                 PersonView(world: world, session: session, person: person)
             }
+            // Someone blocked from their page leaves the top at once; the
+            // top is read again after an unblock, and the server says.
+            .onReceive(NotificationCenter.default.publisher(for: People.changed)) { note in
+                if let change = People.read(note) {
+                    if change.kind == .blocked {
+                        top.drop(change.userId)
+                    } else {
+                        Task { await top.load() }
+                    }
+                }
+            }
             // Each time the page shows, back from a page pushed over it
-            // too: a friend removed or a post deleted there is gone here.
+            // too: someone blocked or a post deleted there is gone here.
             .task {
                 await reload()
             }
         }
     }
 
-    /// Who is signed in, the friends of this month, the posts, and the
-    /// card's numbers while the flag is on.
+    /// The top, the posts, and the card's numbers while the flag is on.
     private func reload() async {
-        await friends.load(.month)
+        await top.load()
         await posts.refresh()
         if account.achievements, let answer = try? await world.backend.achievements() {
             achieved = answer
@@ -100,81 +109,72 @@ struct SocialView: View {
         reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
     }
 
-    /// Follows the page's scrolling: the pill folds and opens with the
+    /// Follows the page's scrolling: the bar folds and opens with the
     /// design's spring, and nothing is drawn while it stays as it is.
     private func scrolled(to offset: CGFloat) {
-        let next = fold.follow(offset, folded: pillFolded)
-        guard next != pillFolded else { return }
+        let next = fold.follow(offset, folded: barFolded)
+        guard next != barFolded else { return }
         withAnimation(motion) {
-            pillFolded = next
+            barFolded = next
         }
     }
 
-    // MARK: - The top row
+    // MARK: - The member's bar
 
-    /// The profile pill (52 pt: the photo, the name and the cats met, a
-    /// chevron) and the add-friends circle: both regular glass (§4).
-    /// Folded, the pill is the photo alone in a circle of the same glass.
-    private var topRow: some View {
-        HStack(spacing: 12) {
-            NavigationLink {
-                ProfileView(world: world, session: session, me: account)
-            } label: {
-                HStack(spacing: 10) {
-                    AvatarView(
-                        person: Person(userId: account.userId, username: account.username, displayName: account.displayName, avatar: account.avatar),
-                        photos: world.photos,
-                        size: 40
-                    )
-                    if !pillFolded {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(account.displayName)
-                                    .font(.headline)
-                                    .foregroundStyle(Color.primary)
-                                    .lineLimit(1)
-                                Text(SocialWords.catsMet(account.catsMet))
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            Image(systemName: "chevron.right")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .transition(.opacity)
+    /// The member's bar (§4, the owner's word of 2026-12-02): the tab
+    /// bar's own regular glass capsule, across the screen less the tab
+    /// bar's side margins and a little taller than it, set under the
+    /// status bar and the Dynamic Island with room to spare, so it is
+    /// never crammed at the top nor past an edge: the photo, the name and
+    /// the cats met, and a chevron at the far end. The whole of it opens
+    /// Profile. Folded, it is one line, the photo smaller and the cats met
+    /// gone: it shrinks in height and never in width, and the room it
+    /// takes on the page stays, so nothing under it moves.
+    private var memberBar: some View {
+        let height = barFolded ? SocialBar.foldedHeight : SocialBar.height
+        let photo = barFolded ? SocialBar.foldedPhoto : SocialBar.photo
+        return NavigationLink {
+            ProfileView(world: world, session: session, me: account)
+        } label: {
+            HStack(spacing: 12) {
+                AvatarView(
+                    person: Person(userId: account.userId, username: account.username, displayName: account.displayName, avatar: account.avatar),
+                    photos: world.photos,
+                    size: photo
+                )
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(account.displayName)
+                        .font(.headline)
+                        .foregroundStyle(Color.primary)
+                        .lineLimit(1)
+                    if !barFolded {
+                        Text(SocialWords.catsMet(account.catsMet))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .transition(.opacity)
                     }
                 }
-                .padding(.leading, 6)
-                .padding(.trailing, pillFolded ? 6 : 16)
-                .frame(minHeight: 52)
-                .contentShape(Capsule())
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .capsule)
-            .accessibilityLabel("\(account.displayName), \(SocialWords.catsMet(account.catsMet))")
-            .accessibilityIdentifier("social.profile")
-
-            Spacer(minLength: 0)
-
-            NavigationLink {
-                InviteView(world: world, session: session) { _ in
-                    Task { await friends.load(.month) }
-                }
-            } label: {
-                Image(systemName: "person.crop.circle.badge.plus")
-                    .font(.title3)
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .accessibilityLabel(InviteWords.pageTitle)
-            .accessibilityIdentifier("social.add-friends")
+            // The photo sits as far from the capsule's edge as from its
+            // top and bottom: round in round.
+            .padding(.leading, (height - photo) / 2)
+            .padding(.trailing, 20)
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+            .contentShape(Capsule())
         }
-        .padding(.horizontal, 16)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel("\(account.displayName), \(SocialWords.catsMet(account.catsMet))")
+        .accessibilityIdentifier("social.profile")
+        .padding(.horizontal, SocialBar.margin)
+        .padding(.top, SocialBar.below)
         .padding(.bottom, 8)
+        .frame(minHeight: SocialBar.height + SocialBar.below + 8, alignment: .top)
     }
 
     // MARK: - Achievements
@@ -266,44 +266,105 @@ struct SocialView: View {
         }
     }
 
-    // MARK: - Friends
+    // MARK: - The global top
 
-    /// "Friends ›" (the ranked list), "This month", and the podium of the
-    /// first three, the member "You" among them.
-    private var friendsCard: some View {
+    /// "Top", then everyone with points, most first, in one card; the
+    /// member's own row under them, after a gap, when they are not among
+    /// them. While it is read, the system's spinner; a read that failed
+    /// says so, and pulling down reads again.
+    private var topSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            NavigationLink {
-                FriendsView(world: world, session: session)
-            } label: {
-                SocialHeader(title: FriendsWords.title)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(FriendsWords.title)
-            .accessibilityIdentifier("social.friends")
-            Text(FriendsWords.month)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-            if friends.loaded {
-                FriendsPodium(people: Array(friends.people.prefix(3)), photos: world.photos) { person in
-                    opened = person
-                }
-                if friends.people.allSatisfy(\.me) {
-                    Text(InviteWords.note)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("social.invite-note")
-                }
-            } else if case .failed(let why) = friends.phase {
-                Text(FriendsWords.failure(why))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
+            Text(SocialWords.top)
+                .font(.title3.bold())
+                .foregroundStyle(Color.primary)
+                .accessibilityAddTraits(.isHeader)
+            switch top.phase {
+            case .loading:
                 ProgressView()
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            case .failed(let why):
+                Text(PeopleWords.failure(why))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("social.top.failed")
+            case .loaded:
+                topList
             }
         }
-        .padding(16)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    /// The rows, one card of content, a hairline between them.
+    private var topList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(top.people.enumerated()), id: \.element.id) { index, entry in
+                if index > 0 {
+                    Divider()
+                        .padding(.leading, 106)
+                }
+                topRow(entry)
+            }
+            if let mine = top.below {
+                if !top.people.isEmpty {
+                    Image(systemName: "ellipsis")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 2)
+                        .accessibilityHidden(true)
+                }
+                topRow(mine)
+            }
+        }
+        .padding(.vertical, 6)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("social.top")
+    }
+
+    /// A place on the top: the rank (the first orange; "–" while the
+    /// member has no points), the face, the name, and the points with a
+    /// small orange trophy, the card's own. The member's row is tinted
+    /// orange 12 % and their name is orange. A tap opens the person's page.
+    private func topRow(_ entry: TopEntry) -> some View {
+        let place = entry.rank.map { "\($0). " } ?? ""
+        let who = entry.me ? PeopleWords.you : entry.person.shownName
+        return Button {
+            world.trail.mark(entry.me ? "social: opened own page" : "social: opened a person")
+            opened = entry.person
+        } label: {
+            HStack(spacing: 12) {
+                Text(entry.rank.map { "\($0)" } ?? "–")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(entry.rank == 1 ? Color.orange : Color.secondary)
+                    .frame(minWidth: 28)
+                AvatarView(person: entry.person, photos: world.photos, size: 40)
+                Text(entry.person.shownName)
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(entry.me ? Color.orange : Color.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Text(entry.points.formatted())
+                        .font(.headline)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                    Image(systemName: "trophy.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(entry.me ? Color.orange.opacity(0.12) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(place)\(who), \(AchievementsWords.points(entry.points))")
+        .accessibilityIdentifier("top.\(entry.id)")
     }
 
     // MARK: - My posts
@@ -381,15 +442,84 @@ private struct SocialHeader: View {
     }
 }
 
+/// The member's bar's measures (§4): drawn to match the system's tab bar
+/// on the reference iPhone 17 Pro. Points, not text: the type inside the
+/// bar follows Dynamic Type, and the bar grows with it (`minHeight`).
+enum SocialBar {
+    /// From each side of the screen: the tab bar's own margin, so the bar
+    /// sits inside the screen's rounded corners as the tab bar does.
+    static let margin: CGFloat = 20
+    /// Under the status bar and the Dynamic Island, before the bar.
+    static let below: CGFloat = 12
+    /// Open: a little taller than the tab bar, the photo 44 pt.
+    static let height: CGFloat = 64
+    static let photo: CGFloat = 44
+    /// Folded: one line, the photo 32 pt.
+    static let foldedHeight: CGFloat = 48
+    static let foldedPhoto: CGFloat = 32
+}
+
+/// What Social's top reads (`GET /top`), again each time the page shows.
+/// Someone blocked leaves it at once; a read that fails keeps what is on
+/// screen, and says why only when there is nothing.
+@MainActor
+final class TopModel: ObservableObject {
+    enum Phase {
+        case loading
+        case loaded
+        case failed(String)
+    }
+
+    @Published private(set) var phase: Phase = .loading
+    @Published private(set) var top = Top(people: [], me: nil)
+
+    private let world: World
+
+    init(world: World) {
+        self.world = world
+    }
+
+    /// Everyone on the top, most points first.
+    var people: [TopEntry] {
+        top.people
+    }
+
+    /// The member's own row when it is not among them: shown under them.
+    var below: TopEntry? {
+        top.meBelow
+    }
+
+    func load() async {
+        do {
+            let answer = try await world.backend.top()
+            top = answer
+            phase = .loaded
+            world.trail.mark("top: \(answer.people.count) people")
+        } catch {
+            world.trail.mark("top: not loaded (\((error as? ApiError)?.status ?? 0))")
+            if FeedModel.signInEnded(error) { return }
+            if case .loaded = phase { return }
+            phase = .failed((error as? ApiError)?.message ?? "Try again.")
+        }
+    }
+
+    /// Someone blocked: off the top at once. The server leaves them out of
+    /// every read after, and counts the places again.
+    func drop(_ userId: String) {
+        top = Top(people: top.people.filter { $0.person.userId != userId }, me: top.me)
+    }
+}
+
 /// Social's own words, which the web app does not have: the design's
 /// (docs/ui-v4-spec.md, §4, §10).
 enum SocialWords {
     static let title = "Social"
+    static let top = "Top"
     static let catsMetOne = "{count} cat met"
     static let catsMetOther = "{count} cats met"
 
-    /// "18 cats met", under the name in the pill.
+    /// "18 cats met", under the name in the bar.
     static func catsMet(_ count: Int) -> String {
-        FriendsWords.plural(catsMetOne, catsMetOther, count)
+        PeopleWords.plural(catsMetOne, catsMetOther, count)
     }
 }
