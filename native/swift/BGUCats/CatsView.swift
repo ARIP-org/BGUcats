@@ -7,10 +7,11 @@ import SwiftUI
 /// The row at the top is the system's bar: its back circle, the "Search"
 /// pill, and a circle that is the sort, the system's menu with the
 /// chosen sort checked. Fifty cats is one answer, so they are sorted and
-/// searched on the phone, as the API's own note says. A photo opens the
-/// cat's page on the same stack, and coming back finds the gallery as it
-/// was left. No cat of the day and no map here (§1): the map opens from a
-/// cat's page.
+/// searched on the phone, as the API's own note says. Above the masonry,
+/// today's cat of the day (the owner, 2026-12-02: it is back), while
+/// nothing is searched. A photo opens the cat's page on the same stack,
+/// and coming back finds the gallery as it was left. No map here: it opens
+/// from a cat's page.
 struct CatsView: View {
     let world: World
     let session: Session
@@ -100,20 +101,28 @@ struct CatsView: View {
         case .loaded:
             let shown = CatSort.sorted(model.cats, by: chosenSort, search: words)
             ScrollView {
-                Masonry(columns: 2, spacing: 12) {
-                    ForEach(shown) { cat in
-                        NavigationLink(value: CatRoute(id: cat.id)) {
-                            CatTile(cat: cat, photos: world.photos)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("gallery.\(cat.id)")
+                VStack(alignment: .leading, spacing: 20) {
+                    // The cat of the day while nothing is searched: a
+                    // search is for one cat, and this is not it.
+                    if words.isEmpty, let today = model.catOfTheDay {
+                        CatOfTheDay(cat: today, photos: world.photos)
                     }
+                    Masonry(columns: 2, spacing: 12) {
+                        ForEach(shown) { cat in
+                            NavigationLink(value: CatRoute(id: cat.id)) {
+                                CatTile(cat: cat, photos: world.photos)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("gallery.\(cat.id)")
+                        }
+                    }
+                    .animation(motion, value: shown.map(\.id))
                 }
-                .animation(motion, value: shown.map(\.id))
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
             }
             .scrollDismissesKeyboard(.interactively)
+            .scrollMovesTabBar()
             .overlay {
                 if shown.isEmpty {
                     if words.isEmpty {
@@ -297,6 +306,9 @@ final class CatsModel: ObservableObject {
     }
 
     @Published private(set) var cats: [Cat] = []
+    /// Today's cat (`GET /cats`' `catOfTheDay`), one of `cats`; nil when
+    /// the server named none.
+    @Published private(set) var catOfTheDay: Cat?
     @Published private(set) var phase: Phase = .loading
 
     private let world: World
@@ -325,6 +337,7 @@ final class CatsModel: ObservableObject {
         do {
             let list = try await world.backend.catList()
             cats = list.cats
+            catOfTheDay = list.cats.first { $0.id == list.catOfTheDay }
             phase = .loaded
             world.trail.mark("cats: \(list.cats.count) listed")
         } catch {
@@ -338,9 +351,43 @@ final class CatsModel: ObservableObject {
     }
 }
 
+/// Today's cat, above the masonry: its heading, its larger picture and
+/// its name, the picture and the name one link to its page. No place
+/// under it (§1).
+private struct CatOfTheDay: View {
+    let cat: Cat
+    let photos: Photos
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Cat of the day")
+                .font(.headline)
+            NavigationLink(value: CatRoute(id: cat.id)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Color.clear
+                        .aspectRatio(16.0 / 10.0, contentMode: .fit)
+                        .overlay {
+                            PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos, preview: cat.cover)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 20))
+                    Text(cat.shownName)
+                        .font(.title3.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("cats.today")
+        }
+    }
+}
+
 /// One cat in the masonry: its photo, corner radius 20, and its name
 /// alone. The photo's shape is the cat's own (`CatTile.aspect`), so the
-/// columns differ in height and keep it when the sort moves the tile.
+/// columns differ in height and keep it when the sort moves the tile. The
+/// small cover is drawn first, often read already, and the larger one
+/// over it when it comes.
 private struct CatTile: View {
     let cat: Cat
     let photos: Photos
@@ -350,7 +397,7 @@ private struct CatTile: View {
             Color.clear
                 .aspectRatio(CatTile.aspect(cat.id), contentMode: .fit)
                 .overlay {
-                    PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos)
+                    PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos, preview: cat.cover)
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 20))
             Text(cat.shownName)
