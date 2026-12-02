@@ -146,10 +146,14 @@ blocked on someone else.
   only when the owner tags it `v*`, and only if it is on `main` with that
   mark: the same job, the same steps, without the smoke test. Only the owner creates those tags (a tag ruleset); Claude never
   does. Runbook, promoting, post-deploy checks and rollback: `docs/deploy.md`.
-- **The iPhone app is built on request, not by a merge**
-  (`.github/workflows/ios.yml`, since 2026-11-11). The owner starts it from
-  `main` (*Actions* → *iOS* → *Run workflow*); Claude never does. What it
-  uploads is the Swift app (since 2026-11-23). A macOS
+- **Every merge of the Swift app goes to TestFlight** (the owner,
+  2026-12-02, for now: each pull request is delivered, he tests it on his
+  phone and says what is wrong). A push to `main` that changes
+  `native/swift/` runs `.github/workflows/ios.yml`'s upload; a build can
+  also be started by hand from `main` (*Actions* → *iOS* → *Run
+  workflow*), by the owner or by Claude. What it uploads is the Swift app
+  (since 2026-11-23). The screen walk is **off** unless the repository
+  variable `IOS_WALK` is `on` (a walk cost each change about an hour). A macOS
   runner costs ten times a Linux one, so a pull request gets the simulator
   check only when it touches `native/`. The App Store Connect key lives in
   the `testflight` environment, which admits `main` alone.
@@ -338,9 +342,9 @@ product). Its old sessions and photos stay in the table with
   its flaws and the system's glass are seen and fixed on the phone). A
   tab whose screen is not built says so, and the home-screen app has that
   screen meanwhile. Every pull request to it archives it exactly as the
-  upload does (`scripts/ios_archive.py`, the `swift` job); a screen comes
-  with its picture from the simulator. `native/swift/README.md` has its
-  rules.
+  upload does (`scripts/ios_archive.py`, the `swift` job); while the walk
+  is off, a screen comes with no picture: the owner sees it on TestFlight.
+  `native/swift/README.md` has its rules.
 - **The app it replaced is `web/`, packed** (`native/`, Capacitor,
   TestFlight's from 2026-11-11 to 2026-11-23; `docs/ROADMAP.md`, 2e).
   Nothing uploads it now; its code and its pull-request check stay until
