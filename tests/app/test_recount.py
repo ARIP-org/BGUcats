@@ -74,4 +74,8 @@ def test_a_counter_that_drifted_is_named(campus, monkeypatch):  # noqa: F811
     assert f"{user} STATS#ALL fedPoints: stored 0, counted 10" in found
     assert f"CAT#{SIMBA} pop2031-01: stored 9, counted 0" in found
     assert any(line.startswith(f"CAT#{SIMBA} lastFedAt: stored None") for line in found)
-    assert len(found) == 4
+    # The place on the global top is where the stored points put it, and
+    # those moved by hand: 500 now, 15 when the Lambda last placed it.
+    me = campus["user"]
+    assert f"{user} STATS#ALL top: stored {15:010d}#{me}, counted {500:010d}#{me}" in found
+    assert len(found) == 5
