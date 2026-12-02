@@ -354,7 +354,10 @@ defined, one iOS version, nothing that signs.
   camera with every photo kept; Close on the camera with photos asks
   first ("Send them" sends them with no cat said, "Discard them" leaves
   nothing). The photos are sent as one encounter only once the member
-  says which cat (or a new one): then **the cat met**, with the photo
+  says which cat (or a new one); from "Ready" until then they are kept
+  on the phone as a draft beside the queue (`Outbox.keepDraft`, its own
+  `draft/` folder), so an app iOS closes while "Which cat is it?" is up
+  opens Scan on them again at the next launch. Then **the cat met**, with the photo
   just taken across the top, its name, likes and grade, what is known
   of it, "Met by: You, Just now", the upload line (why a photo is
   retrying, said in words) and, for the cases' circle, the case line.
