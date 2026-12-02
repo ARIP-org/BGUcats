@@ -18,6 +18,10 @@ final class Recognizer: ObservableObject {
         case idle
         case loading
         case ready
+        /// Not on this phone, and the phone is in Low Data Mode: its
+        /// download (`bytes`) waits until that is off, tried again at the
+        /// next Scan a minute on, or until the member says "Download now".
+        case lowData(bytes: Int)
         /// None now: not published, not reachable, or refused by its
         /// self-test. Tried again at the next Scan, a minute on.
         case off
@@ -47,6 +51,9 @@ final class Recognizer: ObservableObject {
     private let photos: Photos
     private let trail: Trail
     private var engine: Engine?
+    /// The start under way, or the one that made `engine`. It ends once
+    /// the phase is said and the learning has begun, so a guess waiting
+    /// for it finds both.
     private var loading: Task<Engine?, Never>?
     private var failedAt: Date?
     private var learning: Task<Void, Never>?
@@ -70,6 +77,15 @@ final class Recognizer: ObservableObject {
         engine?.version
     }
 
+    /// The model's size while its download waits for Low Data Mode to be
+    /// off; nil otherwise.
+    var waitingDownload: Int? {
+        if case .lowData(let bytes) = phase {
+            return bytes
+        }
+        return nil
+    }
+
     /// How many separate encounters the model has of a cat ("met N×").
     func encounters(of catId: String) -> Int {
         Ranking.encounters(of: catId, in: templates)
@@ -78,26 +94,36 @@ final class Recognizer: ObservableObject {
     /// Starts the model, in the background, and reads what it knows. Never
     /// in a tap's way: starting a model held the thread it started on for
     /// seconds in the web app (CLAUDE.md, "Starting the model stops the
-    /// thread it starts on"), so nothing here waits for it.
-    func prepare(admin: Bool) {
+    /// thread it starts on"), so nothing here waits for it, "Download now"
+    /// included. `anyway`: the member said "Download now" in Low Data
+    /// Mode, so the model's files may come over it, and at once, not a
+    /// minute on.
+    func prepare(admin: Bool, anyway: Bool = false) {
         if loading == nil {
-            if let failedAt, Date().timeIntervalSince(failedAt) < Recognizer.retry {
+            if !anyway, let failedAt, Date().timeIntervalSince(failedAt) < Recognizer.retry {
                 return
             }
             phase = .loading
             let source = self.source
-            let task = Task.detached(priority: .utility) { await source.engine() }
-            loading = task
-            Task {
-                guard let made = await task.value else {
-                    loading = nil
-                    failedAt = Date()
-                    phase = .off
-                    return
+            let started = Task.detached(priority: .utility) { await source.engine(anyway: anyway) }
+            loading = Task { () -> Engine? in
+                switch await started.value {
+                case .ready(let made):
+                    self.engine = made
+                    self.phase = .ready
+                    self.learn(admin: admin)
+                    return made
+                case .lowData(let bytes):
+                    self.loading = nil
+                    self.failedAt = Date()
+                    self.phase = .lowData(bytes: bytes)
+                    return nil
+                case .off:
+                    self.loading = nil
+                    self.failedAt = Date()
+                    self.phase = .off
+                    return nil
                 }
-                engine = made
-                phase = .ready
-                learn(admin: admin)
             }
         } else if engine != nil {
             learn(admin: admin)
@@ -105,8 +131,11 @@ final class Recognizer: ObservableObject {
     }
 
     /// The encounter's photos, as they are sent: up to eight, spread over
-    /// it, each made into a vector in the background.
+    /// it, each made into a vector in the background. With no model and
+    /// none on its way nothing is kept, so a start after it ("Download
+    /// now") looks at the same photos then.
     func look(_ shots: [(id: String, jpeg: Data)]) {
+        guard engine != nil || loading != nil else { return }
         for shot in Ranking.spaced(shots, Recognizer.frames) where vectors[shot.id] == nil {
             let jpeg = shot.jpeg
             vectors[shot.id] = Task { () -> [Float]? in
@@ -179,6 +208,7 @@ final class Recognizer: ObservableObject {
         switch phase {
         case .idle: return "model: not started"
         case .loading: return "model: starting"
+        case .lowData: return "model: waiting for Low Data Mode to be off"
         case .off: return "model: none now"
         case .ready:
             let cats = Set(templates.map(\.catId)).count
