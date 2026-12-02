@@ -107,6 +107,10 @@ posting** (on the button: "Just save").
 of Ginger, Black, White, Gray, Tabby, Calico, Tuxedo); **Where does it
 hang out?** (one of the five places or "Somewhere else"); **Anything
 else?** (any of Friendly, Shy, Ear-tipped, Kitten, Has a collar);
+**About** (optional, 280 characters: what the person says of the cat;
+the owner's ask, 2026-12-02. The API takes it since then, `about` on
+`POST /proposals`; the phone's field comes after. An admin reads it in
+the desk, and approving the cat makes it the cat's description);
 **Add cat & create a post**; **Add cat without posting** (on the
 buttons: "Add & post", "Just add").
 
