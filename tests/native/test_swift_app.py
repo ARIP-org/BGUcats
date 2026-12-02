@@ -4499,7 +4499,7 @@ def test_a_photo_is_made_into_pixels_as_the_web_app_makes_it():
         assert line in pixels, line
 
 
-def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
+def test_the_model_is_checked_before_it_is_used():
     model = sources()["Model.swift"]
     live = model.split("final class SiteModel")[1].split("actor CoreMLEngine")[0]
     # Every file by its size and hash, then the self-test, before use.
@@ -4509,18 +4509,149 @@ def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
     # then marked refused and kept: never downloaded again a minute later
     # (the reviewer, #213), until another version is published.
     assert "for units in [MLComputeUnits.all, .cpuOnly] {" in live
-    engine = live.split("func engine() async -> Engine? {")[1].split("private func manifest()")[0]
+    engine = live.split("func engine(anyway: Bool) async -> ModelStart {")[1].split("private func manifest()")[0]
     assert 'folder.appendingPathComponent("\\(part.version).refused")' in engine
-    assert engine.index(".refused") < engine.index("try await compiledModel(part)")
+    assert engine.index(".refused") < engine.index("try await compiledModel(part, anyway: anyway)")
     assert "try? Data().write(to: refused)" in engine
     assert "removeItem" not in engine
     # The marker is named after its version, so a new version's download
     # clears it with the old files.
     assert "where !name.hasPrefix(part.version)" in live
-    assert "configuration.allowsConstrainedNetworkAccess = false" in live
     assert "configuration.computeUnits = units" in live
     assert "isExcludedFromBackup = true" in live
     assert 'Site.origin.appendingPathComponent("model/manifest.json")' in live
+
+
+def test_the_models_small_reads_go_in_low_data_mode_and_its_download_asks_first():
+    # The owner's phone (build 154), in Low Data Mode: "model: not now (no
+    # connection)" a fifth of a second after Scan opened, with a model
+    # compiled there the day before. The manifest was read over the same
+    # session as the model's files, which refused every byte in Low Data
+    # Mode, so the model on the phone was never used. Now the small reads
+    # go on any network, and only the 27 MB wait, or are asked for.
+    model = sources()["Model.swift"]
+    live = model.split("final class SiteModel")[1].split("actor CoreMLEngine")[0]
+    # Two sessions, one setting apart.
+    assert "configuration.allowsConstrainedNetworkAccess = constrained" in live
+    assert "anyNetwork = SiteModel.session(constrained: true)" in live
+    assert "notInLowData = SiteModel.session(constrained: false)" in live
+    assert live.count("allowsConstrainedNetworkAccess") == 1
+    # The manifest, each start, and the self-test, once per version: any
+    # network. Nothing else reads over it unless asked.
+    manifest = live.split("private func manifest()")[1].split("\n    }\n")[0]
+    assert "try await anyNetwork.data(from: Site.origin.appendingPathComponent(\"model/manifest.json\"))" in manifest
+    selftest = live.split("private func selfTest(")[1].split("\n    }\n")[0]
+    assert "try await anyNetwork.data(from: Site.origin.appendingPathComponent(String(part.selftest.dropFirst())))" in selftest
+    assert "notInLowData" not in manifest + selftest
+    # A model already on the phone is used before anything is downloaded.
+    compiled = live.split("private func compiledModel(_ part: ModelPart, anyway: Bool) async throws -> URL {")[1].split(
+        "\n    }\n"
+    )[0]
+    assert compiled.index("if files.fileExists(atPath: compiled.path) {\n            return compiled") < compiled.index(".download(")
+    # The model's files: never in Low Data Mode unless the member asked.
+    assert "let network = anyway ? anyNetwork : notInLowData" in compiled
+    assert "fetched = try await network.download(from: address)" in compiled
+    assert live.count(".download(from:") == 1
+    assert live.count("notInLowData") == 3
+    # Low Data Mode is told by the reason iOS gives, not by the code alone
+    # ("not connected" is also a phone with no network).
+    assert (
+        "} catch let failure as URLError where failure.networkUnavailableReason == .constrained {" in compiled
+    )
+    assert "throw LowDataMode(bytes: part.bytes)" in compiled
+    assert "notConnectedToInternet" not in model
+    # The download is said once its first file comes: a refused one says
+    # only that it waits.
+    assert compiled.index("network.download(from: address)") < compiled.index('trail.mark("model: downloading')
+    engine = live.split("func engine(anyway: Bool) async -> ModelStart {")[1].split("private func manifest()")[0]
+    waits = engine.split("} catch let waiting as LowDataMode {")[1].split("} catch {")[0]
+    assert 'trail.mark("model: waiting, Low Data Mode is on")' in waits
+    assert "return .lowData(bytes: waiting.bytes)" in waits
+    assert "struct LowDataMode: Error {\n    /// The download that waits.\n    let bytes: Int\n}" in model
+
+
+def test_every_model_source_says_why_there_is_none():
+    # The protocol's one call, the start's outcome, and every stand-in UI
+    # tests get still answers it (BGUCatsApp.swift builds them).
+    code = sources()
+    model = code["Model.swift"]
+    assert "func engine(anyway: Bool) async -> ModelStart" in model.split("protocol ModelSource")[1].split("}")[0]
+    outcome = model.split("enum ModelStart: Sendable {")[1].split("\n}\n")[0]
+    for case in ("case ready(Engine)", "case lowData(bytes: Int)", "case off"):
+        assert case in outcome, case
+    sources_ = {
+        name: text.split(f"final class {name}: ModelSource")[1].split("\n}\n")[0]
+        for text in code.values()
+        for name in re.findall(r"final class (\w+): ModelSource", text)
+    }
+    assert set(sources_) == {"SiteModel", "StandInModel", "NoModel"}
+    for name, body in sources_.items():
+        assert "func engine(anyway: Bool) async -> ModelStart {" in body, name
+    assert "return .ready(StandInEngine())" in sources_["StandInModel"]
+    assert ".off" in sources_["NoModel"]
+    for name, text in code.items():
+        assert "func engine() async" not in text and ".engine()" not in text, name
+
+
+def test_a_model_waiting_for_low_data_mode_is_said_and_asked_for():
+    # Its own phase, said in App info; tried again by itself at the next
+    # Scan a minute on, so it starts once Low Data Mode is off.
+    code = sources()
+    recognizer = code["Recognizer.swift"]
+    phases = recognizer.split("enum Phase: Equatable {")[1].split("\n    }\n")[0]
+    assert "case lowData(bytes: Int)" in phases
+    assert 'case .lowData: return "model: waiting for Low Data Mode to be off"' in recognizer
+    assert "static let retry: TimeInterval = 60" in recognizer
+    prepare = recognizer.split("func prepare(admin: Bool, anyway: Bool = false) {")[1].split("\n    func ")[0]
+    waiting = prepare.split("case .lowData(let bytes):")[1].split("case .off:")[0]
+    for line in ("self.loading = nil", "self.failedAt = Date()", "self.phase = .lowData(bytes: bytes)", "return nil"):
+        assert line in waiting, line
+    # "Download now" does not wait the minute out.
+    assert "if !anyway, let failedAt, Date().timeIntervalSince(failedAt) < Recognizer.retry {" in prepare
+    # The phase is said and the learning begun before anything waiting
+    # for the start goes on: a guess made while the model downloads finds
+    # the labeled photos, not an empty list.
+    ready = prepare.split("case .ready(let made):")[1].split("case .lowData")[0]
+    assert ready.index("self.learn(admin: admin)") < ready.index("return made")
+    assert "loading = Task { () -> Engine? in" in prepare
+    # With no model on its way nothing is looked at, so the photos are
+    # looked at again once one is.
+    look = recognizer.split("func look(_ shots: [(id: String, jpeg: Data)]) {")[1].split("\n    }\n")[0]
+    assert look.strip().startswith("guard engine != nil || loading != nil else { return }")
+    assert "var waitingDownload: Int? {\n        if case .lowData(let bytes) = phase {" in recognizer
+    # "Which cat is it?" says why there is no guess, with "Download now":
+    # the system's glass, tinted orange, labelled and named for the walk.
+    which = code["ScanScreens.swift"].split("struct WhichCatSheet")[1].split("struct BrowseAllSheet")[0]
+    asked = which.split("} else if let waiting {")[1].split("HStack(spacing: 12) {")[0]
+    assert (
+        'Text("Guesses need a one-time \\(WhichCatSheet.megabytes(waiting)) download, and this phone is in Low Data Mode.")'
+        in asked
+    )
+    assert "Button(action: download) {" in asked and 'Label("Download now", systemImage: "arrow.down.circle")' in asked
+    for line in (
+        ".buttonStyle(.glass)",
+        ".tint(.orange)",
+        '.accessibilityLabel("Download now, \\(WhichCatSheet.megabytes(waiting))")',
+        '.accessibilityIdentifier("which.download")',
+    ):
+        assert line in asked, line
+    # Below a guess and a list that could not be read, which come first.
+    assert which.index("if guessing {") < which.index("} else if let failed {") < which.index("} else if let waiting {")
+    assert '"\\(max(1, Int((Double(bytes) / 1_048_576).rounded()))) MB"' in which
+    # Both of Scan's sheets offer it; the tap starts the model over Low
+    # Data Mode in the background, then looks at the photos and guesses.
+    scan = code["ScanView.swift"]
+    assert scan.count("waiting: recognizer.waitingDownload,") == 2
+    assert scan.count("download: { downloadModel() }") == 2
+    download = scan.split("private func downloadModel() {")[1].split("\n    }\n")[0]
+    assert 'world.trail.mark("scan: model download asked for")' in download
+    assert (
+        download.index("world.recognizer.prepare(admin: admin, anyway: true)")
+        < download.index("world.recognizer.look(")
+        < download.index("await makeGuess(photoIds: shots.map(\\.id))")
+    )
+    # The download that was asked for says so in the trail.
+    assert '\\(anyway ? ", asked for in Low Data Mode" : "")' in code["Model.swift"]
 
 
 def test_photos_at_which_cat_are_kept_on_the_phone_until_sent():
@@ -4565,8 +4696,8 @@ def test_the_model_starts_in_the_background_when_scan_opens():
     # inside a tap. Scan starts it when it appears; it loads detached.
     code = sources()
     assert "world.recognizer.prepare(admin: admin)" in code["ScanView.swift"].split(".onAppear {")[1].split("}")[0]
-    prepare = code["Recognizer.swift"].split("func prepare(admin: Bool)")[1].split("\n    func ")[0]
-    assert "Task.detached(priority: .utility) { await source.engine() }" in prepare
+    prepare = code["Recognizer.swift"].split("func prepare(admin: Bool, anyway: Bool = false)")[1].split("\n    func ")[0]
+    assert "Task.detached(priority: .utility) { await source.engine(anyway: anyway) }" in prepare
     # The photos are looked at once "Ready" is tapped, not one by one as
     # they are taken.
     ready = code["ScanView.swift"].split("private func ready() {")[1].split("\n    }\n")[0]
