@@ -15,7 +15,8 @@ import UIKit
 /// that follows waits for them. From "Ready" until then they are kept on
 /// the phone as a draft (`Outbox.keepDraft`), so an app closed by iOS while
 /// "Which cat is it?" is up finds them at the next launch. "Retake" goes
-/// back to the camera with every photo kept. What is said is kept with the
+/// back to the camera with every photo kept, in memory again: the draft
+/// goes, and the next "Ready" keeps the photos there then. What is said is kept with the
 /// flow (`ScanFlow`), so a launch after a crash finds the cat met again.
 ///
 /// For whoever may open a case, "A cat needs help" on the camera (#221):
@@ -567,6 +568,10 @@ struct ScanView: View {
                 if outbox.flow == nil {
                     Button {
                         world.trail.mark("scan: retake")
+                        // Back in the camera's hands, where photos are taken
+                        // out and added: the draft goes, and the next Ready
+                        // keeps what is there then (the reviewer, #233).
+                        outbox.dropDraft()
                         selected = nil
                         stage = .camera
                     } label: {
@@ -843,8 +848,9 @@ struct ScanView: View {
             // to it, as they were.
             Task {
                 let back = await outbox.draft()
-                guard !back.isEmpty, shots.isEmpty, stage == .camera, outbox.flow == nil else { return }
+                guard !back.isEmpty else { return }
                 world.trail.mark("scan: \(back.count) photos back from before")
+                guard shots.isEmpty, stage == .camera, outbox.flow == nil else { return }
                 shots = back
                 ready()
             }
