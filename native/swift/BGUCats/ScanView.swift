@@ -21,13 +21,21 @@ import UIKit
 ///
 /// For whoever may open a case, "A cat needs help" on the camera (#221):
 /// the same camera and queue, then straight to the case form (Cases.swift).
+///
+/// While the camera is on a cat and no photo is taken yet, a chip over the
+/// cat says which one the model thinks it is, always as a question
+/// (Live.swift). Pointing sends nothing; a tap on the chip opens "Which
+/// cat is it?" on that guess, and only the member's answer makes the live
+/// view's last frames the encounter's photos.
 struct ScanView: View {
     let world: World
     let session: Session
     @ObservedObject private var outbox: Outbox
     @ObservedObject private var recognizer: Recognizer
     @StateObject private var camera = CameraModel()
+    @StateObject private var live = LiveRecognition()
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     enum Stage: Equatable {
         case camera
@@ -86,6 +94,11 @@ struct ScanView: View {
     /// The encounter this new post sent, once its photos are in the queue:
     /// a second "Post" goes on with it, never refused as another scan.
     @State private var composeSent: String?
+    // Live recognition: "Which cat is it?" opened from the chip, and the
+    // live view's frames, in memory until the member says which cat.
+    @State private var fromLive = false
+    @State private var liveFrames: [UIImage] = []
+    @State private var liveTask: Task<Void, Never>?
 
     /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
     /// the case's mode from the start, as "A cat needs help" opens it; for
@@ -109,7 +122,7 @@ struct ScanView: View {
                 .ignoresSafeArea()
             switch stage {
             case .camera:
-                capture
+                liveCapture
                     .environment(\.colorScheme, .dark)
             case .which:
                 frozen
@@ -267,6 +280,7 @@ struct ScanView: View {
         }
         .onDisappear {
             world.places.stop()
+            stopLive()
             camera.stop()
         }
         .task {
@@ -308,6 +322,11 @@ struct ScanView: View {
             }
             GeometryReader { geometry in
                 CatBrackets(frame: catFrame, size: geometry.size, alarm: alone)
+                if chipShown {
+                    liveChip
+                        .position(LiveChip.place(over: catFrame, in: geometry.size))
+                        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: catFrame)
+                }
             }
             .ignoresSafeArea()
             if camera.state == .denied && !world.drawn {
@@ -404,6 +423,183 @@ struct ScanView: View {
             }
             .padding(.bottom, 12)
         }
+    }
+
+    // ------------------------------------------------------------ live recognition
+
+    /// The camera with live recognition following it: on while it is
+    /// wanted, off the moment it is not or the camera leaves the screen.
+    private var liveCapture: some View {
+        capture
+            .onChange(of: liveWanted, initial: true) { _, wanted in
+                if wanted {
+                    startLive()
+                } else {
+                    stopLive()
+                }
+            }
+            .onChange(of: camera.catBox == nil) { _, gone in
+                // The cat left the view: what was held of it is dropped.
+                if gone {
+                    live.lost()
+                }
+            }
+            .onDisappear {
+                stopLive()
+            }
+    }
+
+    /// Live recognition runs only on the plain camera with nothing taken
+    /// yet: not for a case, not for a new post, not while photos are being
+    /// taken or a hold records, not with the app off the screen, and not
+    /// without a model.
+    private var liveWanted: Bool {
+        stage == .camera && !alone && !composing && shots.isEmpty && !recording
+            && scenePhase == .active && recognizer.phase == .ready
+            && (world.drawn || camera.state == .running)
+    }
+
+    /// The chip is there while a cat is in view on the plain camera. With
+    /// no model it says "?" and a tap takes the photo itself. The drawn
+    /// camera has no cat to find: its chip is there once its model is.
+    private var chipShown: Bool {
+        guard !alone, !composing, shots.isEmpty, !recording else { return false }
+        return world.drawn ? liveWanted : catFrame != nil
+    }
+
+    private var liveChip: some View {
+        var guessed: Cat?
+        var score: Double?
+        if case .named(let catId, let close) = live.chip {
+            guessed = cats.first { $0.id == catId }
+            score = admin ? close : nil
+        }
+        return LiveChip(
+            cat: guessed,
+            met: guessed.map { recognizer.encounters(of: $0.id) } ?? 0,
+            score: score,
+            photos: world.photos,
+            tap: { openLive() }
+        )
+    }
+
+    private func startLive() {
+        live.start(trail: world.trail)
+        if world.drawn {
+            // The stand-in camera: a drawn cat in the middle, looked at
+            // until the stand-in model's guess is steady.
+            liveTask?.cancel()
+            liveTask = Task {
+                for number in 0..<20 {
+                    guard !Task.isCancelled, live.chip == .unsure, let picture = DrawnPhotos.draw("live").cgImage else { return }
+                    let frame = LiveFrame(
+                        crop: picture,
+                        whole: picture,
+                        box: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+                        at: Double(number) * CatWatcher.liveEvery
+                    )
+                    await live.saw(frame, recognizer: world.recognizer, cats: Set(cats.map(\.id)))
+                    try? await Task.sleep(for: .seconds(CatWatcher.liveEvery))
+                }
+            }
+        } else {
+            camera.startLive { frame in
+                await live.saw(frame, recognizer: world.recognizer, cats: Set(cats.map(\.id)))
+            }
+        }
+    }
+
+    private func stopLive() {
+        liveTask?.cancel()
+        liveTask = nil
+        camera.stopLive()
+        live.stop(trail: world.trail)
+    }
+
+    /// A tap on the chip: "Which cat is it?" over the live guess as it
+    /// stood, made before the member says anything. Nothing is written or
+    /// sent here: the frames stay in memory until the answer (`keepLive`).
+    /// With no frames held (no model, or it has not looked yet) the tap
+    /// takes one photo and goes on as "Ready" does.
+    private func openLive() {
+        guard stage == .camera, !working else { return }
+        let held = live.take()
+        world.trail.mark("live: chip tapped, \(held.frames.count) frames, a guess from \(held.vectors) vectors")
+        guard !held.frames.isEmpty else {
+            shootAndReady()
+            return
+        }
+        liveFrames = held.frames
+        fromLive = true
+        hero = held.frames.last
+        guess = held.guess
+        guessing = false
+        selected = held.guess?.shownIds.first
+        stage = .which
+    }
+
+    /// The chip tapped with nothing held: a photo as the shutter takes it,
+    /// then "Ready".
+    private func shootAndReady() {
+        let place = world.places.fix
+        let at = world.now()
+        working = true
+        Task {
+            var taken: UIImage?
+            if world.drawn {
+                drawn += 1
+                taken = DrawnPhotos.draw("camera \(drawn)")
+            } else {
+                taken = await camera.shoot()
+            }
+            guard let image = taken else {
+                working = false
+                note = "The camera gave no photo. Try again."
+                return
+            }
+            let made = await Task.detached(priority: .userInitiated) {
+                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
+            }.value
+            working = false
+            guard let made else {
+                note = "The photo could not be made into a JPEG. Take it again."
+                return
+            }
+            guard stage == .camera else { return }
+            shots.append(made)
+            world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")")
+            ready()
+        }
+    }
+
+    /// The member said which cat: only now do the live view's frames
+    /// become the encounter's photos, upright JPEGs as a recorded hold's
+    /// are, for `commit` to send.
+    private func keepLive() async {
+        guard fromLive, !liveFrames.isEmpty else { return }
+        let frames = liveFrames
+        liveFrames = []
+        let place = world.places.fix
+        let at = world.now()
+        working = true
+        let made = await Task.detached(priority: .userInitiated) {
+            frames.compactMap { Pictures.chosen(image: $0, gallery: false, capturedAt: at, place: place) }
+        }.value
+        working = false
+        shots = made
+        world.trail.mark("live: kept \(made.count) frames")
+    }
+
+    /// "Not sure" on a guess opened from the chip: back to the camera, and
+    /// nothing of the live view is kept.
+    private func leaveLive() {
+        world.trail.mark("live: not sure, nothing kept")
+        liveFrames = []
+        fromLive = false
+        shots = []
+        guess = nil
+        selected = nil
+        stage = .camera
     }
 
     /// What the camera shows when there is no live picture: the last photo,
@@ -773,7 +969,20 @@ struct ScanView: View {
         .overlay(alignment: .top) {
             HStack {
                 Spacer()
-                if outbox.flow == nil {
+                if outbox.flow == nil && fromLive {
+                    // Opened from the chip: the way back keeps nothing.
+                    Button {
+                        leaveLive()
+                    } label: {
+                        Label("Not sure", systemImage: "questionmark")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .frame(height: 44)
+                    }
+                    .glassEffect(.clear.interactive(), in: .capsule)
+                    .accessibilityIdentifier("scan.live-unsure")
+                } else if outbox.flow == nil {
                     Button {
                         world.trail.mark("scan: retake")
                         // Back in the camera's hands, where photos are taken
@@ -849,7 +1058,8 @@ struct ScanView: View {
         }
         let found = await recognizer.guess(photoIds: photoIds, cats: Set(cats.map(\.id)))
         guessing = false
-        guard stage == .which || stage == .compose, let found else { return }
+        // A guess opened from the chip stays as it stood when it was tapped.
+        guard stage == .which || stage == .compose, !fromLive, let found else { return }
         guess = found
         if selected == nil {
             selected = found.shownIds.first
@@ -903,6 +1113,7 @@ struct ScanView: View {
     }
 
     private func meet(_ cat: Cat) async {
+        await keepLive()
         let ok = await commit { flow in
             flow.catId = cat.id
             flow.catName = cat.name
@@ -921,6 +1132,7 @@ struct ScanView: View {
     }
 
     private func newCat(_ proposal: ScanFlow.Proposal) async {
+        await keepLive()
         let ok = await commit { flow in
             flow.catId = nil
             flow.catName = nil
@@ -1195,6 +1407,8 @@ struct ScanView: View {
         // Sent, or left: nothing to bring back.
         outbox.dropDraft()
         shots = []
+        liveFrames = []
+        fromLive = false
         dismiss()
     }
 }

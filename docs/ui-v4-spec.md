@@ -275,6 +275,16 @@ How the map works:
   - Shutter is always enabled.
 - From a Missing case: a small glass capsule with the missing cat's name under the top row.
 
+## 12a. Scan — live recognition (the owner, 2026-12-02; no frame in the design)
+
+- While a cat is in the brackets and no photo is taken yet, a small clear-glass capsule sits just above the cat's box and moves with it.
+  - **"?"** while the app is unsure: fewer than three looks, a top guess still changing, no model, or no labeled cats.
+  - **"Simba?"** once the top guess has held for three updates: cover thumbnail, the name, "met 3×". Always with the question mark. Admins also see the similarity.
+- No confidence threshold. A steady top guess is the only rule; the model ranks, the member decides.
+- Tap the chip: the sheet of §13 on the live guess. "Not sure" takes the place of "Retake" and goes back to the camera.
+- Pointing sends nothing. The answer keeps about four frames of the live view as the encounter's photos, then §14.
+- No chip in case mode (red), in new-post mode, or once the photo strip has a photo.
+
 ## 13. Scan — which cat? — `50:523`
 
 - Photo frozen behind. Native sheet `.presentationDetents([.medium, .large])` (glass on iOS 26). "Retake" pill top-trailing.
