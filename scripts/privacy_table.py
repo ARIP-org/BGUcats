@@ -73,9 +73,10 @@ KINDS = {
             "as a file (the phone's own camera, or the library) is stored as it is, "
             "with whatever position it carries. One exception: a case for a cat that "
             "is hurt or sick may hold the exact place the phone gave while the case is "
-            "open, seen only by responders and admins, never by the reporter's own "
-            "view or another member; it is rounded like any other when the case "
-            "closes, or at once when the reporter deletes their account."
+            "open, seen only by admins, never by the reporter's own view or another "
+            "member; it is rounded like any other when the case closes, erased when "
+            "the reporter deletes the case, and rounded at once when the reporter "
+            "deletes their account."
         ),
     ),
     CONTACTS: (
@@ -193,7 +194,7 @@ KEYS = {
     "META": ((), "the main item of whatever its partition is"),
     # ---- bgucats-social: people
     "USER#": ((USER_ID,), "everything of one account, under its id"),
-    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, the two cases marks an admin sets (may open a case, responder; H1), and how many of their cases were closed as false reports with whether that stopped their cases (CA8), never sent to another member"),
+    "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member"),
     "IDENTITY#": ((EMAIL, USER_ID), "sign-in: from an email to its account"),
     "USERNAME#": ((USER_ID,), "from a username to its account"),
     "INVITE#": ((USER_ID,), "from an invite code to its account"),
@@ -246,11 +247,11 @@ KEYS = {
     "RUN#": ((), "a moderation run (not written yet)"),
     "SPEND#": ((), "the day's use of the moderation service (not written yet)"),
     # ---- bgucats-social: cases (H1 of docs/app-plan/09-cases.md)
-    "CASE#": ((CONTENT, PHOTOS, LOCATION), "a case: who reported it, what is wrong with the cat (an animal's health), their words, which of their photos, and the exact place the phone gave while it is open, for responders and admins only, rounded when it closes (CA3)"),
+    "CASE#": ((CONTENT, PHOTOS, LOCATION), "a case: who reported it (admins only), what is wrong with the cat (an animal's health), their words, which of their photos, who said \"I'm going\" and \"The cat is OK\" (shown to every member by their name in the app, H6), and the exact place the phone gave while it is open, for admins only, rounded when it closes and erased when its reporter deletes it (CA3)"),
     "CASES#": ((), "an index: cases by state"),
     "CASESBY#": ((USER_ID,), "an index: a person's own cases"),
-    "MSG#": ((CONTENT,), "a message on a case, between its reporter and a responder: who wrote it, from which side, and their words"),
-    "MSG": ((CONTENT,), "a message on a case, between its reporter and a responder: who wrote it, from which side, and their words"),
+    "MSG#": ((CONTENT,), "a message on a case, written by any member who sees it: who wrote it, whether they reported the case, and their words"),
+    "MSG": ((CONTENT,), "a message on a case, written by any member who sees it: who wrote it, whether they reported the case, and their words"),
     "CASEMSGBY#": ((USER_ID,), "an index: a person's own messages on cases"),
     "SETTINGS#": ((EMAIL,), "the account's number to call for cases and the admin who set it, by email; the number may be someone's phone, not the app user's (see Phone Number)"),
 }
