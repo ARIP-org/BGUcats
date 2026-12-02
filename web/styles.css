@@ -2366,30 +2366,6 @@ a.btn {
   color: var(--ink-soft);
 }
 
-/* The two cases marks on a person (09-cases.md, H1): a switch each, the
-   whole label pressable and a finger's height. */
-.cases-switches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.cases-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-block-size: 44px;
-  font-size: 0.875rem;
-  cursor: pointer;
-}
-
-.cases-switch input {
-  inline-size: 18px;
-  block-size: 18px;
-  margin: 0;
-  accent-color: var(--chart);
-}
-
 /* Cases stopped by two false reports (CA8), and the admin's "Lift". */
 .cases-stop {
   display: inline-flex;

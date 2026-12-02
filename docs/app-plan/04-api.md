@@ -56,7 +56,7 @@ its owner's alone.
 
 | Route | Does |
 |---|---|
-| `GET /me` | The caller's profile, role, counters, and the **flags**. Creates the user on the first call (D1's rule applies: `not_admitted` if the address is not let in). The client calls this first, always. Since B3b `counters` is `{all, month}`, each `{catsMet, encounters}`, a second or two behind a pick or a label. Since H1 (`09-cases.md`) `cases` is `{member, responder}`: may the caller open a case, and see and act on cases. Both false while the account's `cases` flag is off; with it on, the person's own marks, and both true for an admin. Never part of any other person's answer |
+| `GET /me` | The caller's profile, role, counters, and the **flags**. Creates the user on the first call (D1's rule applies: `not_admitted` if the address is not let in). The client calls this first, always. Since B3b `counters` is `{all, month}`, each `{catsMet, encounters}`, a second or two behind a pick or a label. Since H1 (`09-cases.md`) `cases` is `{member, responder, open}`. Since H6 (no marks): `open`, the account has cases for every member (its `cases` flag); `member`, the caller may open one (the flag on, and their cases not stopped); `responder`, the caller is an admin, who also closes one alone. All false while the flag is off. `member` and `responder` are kept for the iPhone app on `main` until H7 reads `open`. Never part of any other person's answer |
 | `POST /me/terms` | Records acceptance of the terms' current version. Until then every write answers `terms_required` |
 | `PATCH /me` | `displayName`, `language`, `theme`, `notifications`: only the fields sent change, and the answer is `GET /me`'s. A new display name is shown to its owner at once (`namePending: true`) and to others after moderation. The name needs the terms and counts against 10 changes a day; the settings need neither. Since B1a |
 | `PUT /me/username` | Chooses the username: 3–20 of `a-z 0-9 . _`, a letter or digit at each end, no two separators in a row, stored in lower case; `bad_username` otherwise. `name_taken` if in use or on the reserved list. One transaction, so the old name is free as the new one is held. Needs the terms; 10 tries a day, a refused one included. Published at once until C1 checks it. Since B1c |
@@ -132,52 +132,62 @@ place and its region. The map is drawn from it; no route.
 ### Cases
 
 A cat that is hurt or sick (`09-cases.md`, H1; since #193, and the
-responders' side since #200). Every route here answers 404 `not_found` to
-anyone who may neither open a case nor act on one (`cases.may_open`,
-`cases.may_act` in `src/common/cases.py`): with the account's `cases`
-flag off, or without the person's `casesMember` or `casesResponder` mark
-(an admin needs neither). The reporter's routes (`info`, `mine`, `POST
-/cases`) need `casesMember`; the responders' (the list, the status) need
-`casesResponder`; a case and its messages are the reporter's and every
-responder's.
+responders' side since #200; **since H6 (#235) open to every member**:
+no circle and no responders, the owner's word of 2026-12-01). Every
+route here answers 404 `not_found` while the account's `cases` flag is
+off, and to a banned person or one being deleted (`cases.may_use` in
+`src/common/cases.py`). With it on, every signed-in member opens a case,
+reads every one, says "I'm going" and "The cat is OK", and writes on it;
+an admin also closes one alone (`cases.may_close`).
 
 | Route | Does |
 |---|---|
 | `GET /cases/info` | `{ready, stopped, number, label}`: whether a case can be opened now, and the number to call when it is an emergency with who answers it (CA4). `ready` is false, and `number` and `label` null, while no number is set. `stopped` is true, and `ready` false, while two of the caller's cases closed as false reports stop them (CA8); the number is still given |
-| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8). The case starts `sent`, with a history of one entry. The encounter keeps its own rounded place, and nothing is written to the dataset. Moderation never holds it (CA8). Since #208 (CA3), `place?`: `{lat, lon, accuracyM}`, the phone's position at that moment; `lat` −90 to 90, `lon` −180 to 180, `accuracyM` metres, more than 0 and at most 5000; anything else is 400 (the error never repeats it). Stored as sent, not rounded, while the case is open, and rounded to three decimals with `accuracyM` dropped by the write that closes it. Never logged. Answers `{case}` |
-| `GET /cases/mine` | The caller's cases, newest first: `{cases: [case]}` |
-| `GET /cases/{caseId}` | One case: to its reporter, the reporter's view; to a responder, the responder's. Anyone else, and a case that does not exist, is 404 `gone` |
-| `GET /cases?state=open\|closed` | Responders only (since #200). `open` (the default): every case `sent`, `seen` or `going`, `urgency` `now` first, then `today`, then `wait`, the oldest first within each. `closed`: the newest closed first, 20 a page, with `cursor` while there are more (send it back as `?cursor=`; 400 `bad_cursor` for anything else). `{cases: [case], cursor?}`, each in the responder's view |
-| `PUT /cases/{caseId}/status` | Responders only (since #200). `{status, outcome?}`. `status` is `seen`, `going` or `closed`, and moves forward only: `sent` → `seen` → `going` → `closed`, any open status straight to `closed`. `closed` needs `outcome`, one of `vet`, `treated`, `not_found`, `cared_for`, `not_needed`, `false_report`; no other status takes one (400). The write is conditional on the status read: a change someone made first, or a move backwards, is 409 `changed` with `case` as it is now; a closed case changed again is 409 `closed`, with `case`. The same change again (status and outcome) answers the case and writes nothing. Each change adds `{status, at, by}` to the history. Needs the terms. Closing as `false_report` counts it on the reporter's profile in the same transaction; the second (and any after) sets `casesStopped`. Nothing else moves a case. Answers `{case}` |
-| `POST /cases/{caseId}/messages` | The reporter or a responder (since #200; CA5). `{messageId, text}`: `messageId` a ULID from the phone, the same one again answers the first message (409 if it is someone else's); `text` 1–280 characters, cleaned like a post's. Needs the terms. 409 `closed` on a closed case; 30 a day per person per case (`rate_limited`). Answers `{message}` |
+| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's; 404 `gone` once its reporter deleted it). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8), a deleted case counted. The case starts `sent`, with a history of one entry. The encounter keeps its own rounded place, and nothing is written to the dataset. Moderation never holds it (CA8). Since #208 (CA3), `place?`: `{lat, lon, accuracyM}`, the phone's position at that moment; `lat` −90 to 90, `lon` −180 to 180, `accuracyM` metres, more than 0 and at most 5000; anything else is 400 (the error never repeats it). Stored as sent, not rounded, while the case is open, and rounded to three decimals with `accuracyM` dropped by the write that closes it. Never logged. Answers `{case}` |
+| `GET /cases/mine` | The caller's cases, newest first, not the deleted ones: `{cases: [case]}` |
+| `GET /cases/{caseId}` | One case, to every member, in their view (below). The first member other than its reporter to read a `sent` case makes it `seen`, in a write conditional on its still being `sent`, with a history entry; the reporter's own reading, and the lists, do not. A case that does not exist, or that its reporter deleted, is 404 `gone` |
+| `DELETE /cases/{caseId}` | Since H6. Its reporter only: anyone else, an admin included, is 403 `not_yours` (an admin closes). In one write the case becomes a tombstone (`status` `deleted`, off every list) and its place, who is going and who said it is OK are erased; its messages are deleted after. Every route then answers it 404 `gone`. The same call again answers the same, `{deleted: caseId}`. Its encounter and photos stay. Not a false report; still one of the day's three |
+| `GET /cases?state=open\|closed` | Every member (since H6; responders only before). `open` (the default): every case `sent`, `seen` or `going`, `urgency` `now` first, then `today`, then `wait`, the oldest first within each. `closed`: the newest closed first, 20 a page, with `cursor` while there are more (send it back as `?cursor=`; 400 `bad_cursor` for anything else). `{cases: [case], cursor?}`, each in the caller's view |
+| `PUT /cases/{caseId}/going`, `DELETE …/going` | Since H6 (CA12). Any member but its reporter says "I'm going", or takes it back (the reporter's is 409 `own_case`: who is going is read by name, and who reported a case is an admin's). The first moves a `sent` or `seen` case to `going`, with a history entry, in the write that adds them; taking it back never moves the status back. The same call twice is once. 409 `closed` with `case` on a closed case. Needs the terms. Answers `{case}` |
+| `PUT /cases/{caseId}/ok`, `DELETE …/ok` | Since H6 (CA12). "The cat is OK", one per person, taken back while the case is open. The reporter's is 409 `own_case`. The second different person's closes the case with outcome `ok`, its place rounded as at any close, in the same write, conditional on the status and on how many had said it: two people racing on the second, or an OK against an admin's close, end in one closed case and a 409 `closed` with `case` for the other. The same call twice is once. Needs the terms. Answers `{case}` |
+| `PUT /cases/{caseId}/status` | Admins only since H6 (a member is 403 `admins_only`; responders before). `{status: "closed", outcome}`: an admin closes a case alone, with `outcome` one of `ok`, `vet`, `treated`, `not_found`, `cared_for`, `not_needed`, `false_report`. `seen` and `going` are no longer set here (400). The write is conditional on the status read: a close that crosses another is retried on the case as it is, and a closed case closed again another way is 409 `closed`, with `case`. The same close again answers the case and writes nothing. It adds `{status, at, by}` to the history. Needs the terms. Closing as `false_report` counts it on the reporter's profile in the same transaction; the second (and any after) sets `casesStopped`. Answers `{case}` |
+| `POST /cases/{caseId}/messages` | Every member who can see the case (since H6; the reporter and responders before; CA5). `{messageId, text}`: `messageId` a ULID from the phone, the same one again answers the first message (409 if it is someone else's); `text` 1–280 characters, cleaned like a post's. Needs the terms. 409 `closed` on a closed case, 404 `gone` on a deleted one; 30 a day per person per case (`rate_limited`). Answers `{message}` |
 
-A case, as its reporter sees it: `caseId`, `sessionId`, `status`,
+A case, as every member reads it: `caseId`, `sessionId`, `status`,
 `kinds`, `text`, `urgency`, `canStay`, `cat` (`{catId, name, cover}` or
 null), `photos` (`[{photoId, thumb, medium, origin}]`, signed like a
 post's), `createdAt`, `history` (`[{status, at}]`: never who), `outcome`
 (null until it is closed), `waiting`, `call` (`{number, label}`, or null while none
-is set) and `messages`. `waiting` (since #214, H4): for a case still
+is set), `messages`, and since H6 `going` and `ok` (`[{userId,
+displayName}]`: who said "I'm going" and "The cat is OK", by their name
+in the app; a deleted account is left out), `goingByMe`, `okByMe`,
+`mine` (whether the reader reported it) and `reporter`, null: the app
+reads "a member". A message is `{messageId, from, name, text, at,
+mine}`: `from` is `reporter` or `member` (`responder` on one written
+before H6); the reporter's carry no `name`, anyone else's carry their
+name in the app. `waiting` (since #214, H4): for a case still
 `sent`, `{since, overdue}`: `since` its `createdAt`, and `overdue` true
 once two hours (`WAIT_FOR_A_PERSON` in `src/common/cases.py`) have passed
-with no responder moving it, when the app says plainly that nobody has
+with nobody else reading it, when the app says plainly that nobody has
 looked yet and gives the number to call (CA4); null for any other
 status. It is worked out from the clock when the case is read: nothing
-runs on a schedule and nothing is written. Every view has it: the
-reporter's, `GET /cases/mine` and the responders' lists, whose order it
-does not change. As a responder sees it, all of that and
+runs on a schedule and nothing is written. Every view has it, and it
+does not change the lists' order. As an admin sees it, all of that and
 `reporter` (`{userId, displayName, avatar}`, null once the reporter's
 account is deleted), `history` as `[{status, at, by: {userId,
-displayName}}]` (`by` null for a deleted person), `falseReports`: how
-many of the reporter's other cases were closed as false reports, and
-`place` (since #208, CA3): `{lat, lon, accuracyM}` exactly as the phone
-sent it while the case is open, `{lat, lon}` rounded to three decimals
-once it is closed (or once the reporter's account is deleted), null when
-none was sent. The reporter's view never has `place`.
+displayName}}]` (`by` null for a deleted person), the reporter's name on
+their messages, `falseReports`: how many of the reporter's other cases
+were closed as false reports, and `place` (since #208, CA3): `{lat, lon,
+accuracyM}` exactly as the phone sent it while the case is open, `{lat,
+lon}` rounded to three decimals once it is closed (or once the reporter's
+account is deleted), null when none was sent. No other view has `place`
+in H6: showing it to every member edits a rule of `CLAUDE.md`, and is the
+next issue, in the owner's lane.
 
-A message: `{messageId, from, name, text, at, mine}`, oldest first.
-`from` is `reporter` or `responder`; `name` the writer's display name
-(null once their account is deleted); `mine` whether the reader wrote it.
-Nobody's address or phone number is ever in it.
+Messages come oldest first. `name` is null once the writer's account is
+deleted, and on the reporter's own messages to everyone but an admin;
+`mine` is whether the reader wrote it. Nobody's address or phone number
+is ever in it.
 
 **The area on a post** is never taken from the phone's word. When
 `shareRegion` is true the server takes the session's stored location
@@ -238,7 +248,7 @@ desk's current style, until the admin desk is designed.
 | `GET /api/reports`, `POST /api/reports/{id}/resolve` | Since B8b. The queue (`?status=`, default `open`): one entry per thing reported, oldest first, with the thing as an admin needs to see it, how many people reported it, and each report's reason, note and reporter's username. Resolve `{action: dismiss \| hide \| remove}` answers every open report about that thing: `dismiss` closes them and puts back a post the reports themselves had hidden; `hide` and `remove` act on a post; `remove` on a name takes it out of its poll. `ban` (since B8c) bans a reported person |
 | `GET /api/proposals`, `POST /api/proposals/{id}/approve`, `…/merge`, `…/reject` | Since B6. `GET ?status=` (default `open`), oldest first, with the session's photos and the proposer's username. Approve `{name?}` (default the name idea) creates the cat with the proposal's id, sets its coat and usual place from the proposal, and labels the session with the queue's assign; merge `{catId}` labels it as that cat; reject closes only the proposal (the session stays in the queue). Labeling updates `ENC` as any label does; the events Lambda then publishes the waiting post under the cat, or hides it on reject. A second, different decision is 409. Shown at the top of the desk's Queue |
 | `GET /api/people`, `POST /api/people/{userId}/ban`, `…/unban` | Since B8c. The list: everyone who has opened the app, newest first, with their email, status and who banned them. A ban is a mark on the person (`status = banned`): the member API then answers them `banned` (403) on every call, the desk's API refuses their writes, and the events Lambda hides their posts; `unban` puts back the posts the ban hid. An admin is not banned (409), nor oneself (400) |
-| `PUT /api/people/{userId}/cases` | Since H1 (`09-cases.md`, CA1 and CA11). `{member?, responder?, stopped?}` (booleans; a key left out leaves its mark) sets the two cases marks on the person's profile (`casesMember`, `casesResponder`) and answers `{userId, casesMember, casesResponder, casesStopped}`. `stopped: false` (since #200, CA8) lifts the stop two false reports put on the person's cases; `true` is 400, since only a responder's close sets it, and lifting keeps the count, so the next false report stops them again. 404 for nobody and with the app off; 409 when a banned person or one being deleted would gain a mark (losing one is allowed). `GET /api/people` carries both marks and `casesStopped` for each person, and `casesOn`, the account's `cases` flag, which decides whether the desk shows the switches |
+| `PUT /api/people/{userId}/cases` | Since H1 (`09-cases.md`). `{stopped: false}` (since #200, CA8) lifts the stop two false reports put on the person's cases and answers `{userId, casesStopped}`; `true` is 400, since only an admin's close sets it, and lifting keeps the count, so the next false report stops them again. 404 for nobody and with the app off. **Since H6** the two marks it set (`member`, `responder`: `casesMember`, `casesResponder`) are retired: those keys are ignored, not an error, and nothing is written for them. `GET /api/people` carries `casesStopped` for each person, and `casesOn`, the account's `cases` flag, which decides whether the desk shows the number to call and "Lift" |
 | `GET /api/cases/settings`, `PUT /api/cases/settings` | Since H1 (`09-cases.md`, CA4). The number to call when it is an emergency: `{number, label, setBy, setAt}`. `PUT {number, label}`: `number` up to 40 characters of digits, spaces, `+`, `-`, `(`, `)` with at least one digit; `label`, who answers, up to 60, cleaned like any text. An empty `number` clears both, and then no case can be opened. Settable with the `cases` flag off (the number comes before the flag); 404 with the app off. The log says that it was set and by whom, never the number. Shown on the desk's People screen while `casesOn` |
 | `POST /api/posts/{postId}/hide`, `…/restore`, `…/remove` | Since B8b. Marks the post (`modAction`); the events Lambda carries it out with the cat's counters. A removed post is not put back |
 | `GET /api/cats/{catId}/names` | Since B4b. Every option whatever its status, most votes first, each with its votes, whether it leads and its author's username; the name the app shows now and why (`source`: `locked`, `poll`, `admin`, `none`); the lock and who set it |
@@ -270,15 +280,18 @@ message, a name, a kind of injury or a place.
 
 | What happened | Who is told | It says | `opens` |
 |---|---|---|---|
-| A case was opened | Every responder (`casesResponder`) and every admin, but the reporter | "A cat needs help: a new case" | `case`, its id |
-| A responder moved it to `seen`, `going`, `closed` | Its reporter (not when the reporter moved it) | "Your case was seen", "Someone is going to the cat", "Your case was closed" | `case`, its id |
-| A responder wrote on it | Its reporter | "A new message on a case" | `case`, its id |
-| The reporter wrote on it | The responders who have moved it or written on it; every responder and admin while none has | "A new message on a case" | `case`, its id |
+| A case was opened | Every admin but the reporter (since H6; every responder too before it) | "A cat needs help: a new case" | `case`, its id |
+| It moved to `seen` (another member read it), `going` (the first "I'm going") or `closed` (two "OK"s, or an admin) | Its reporter (not when the reporter moved it) | "Your case was seen", "Someone is going to the cat", "Your case was closed" | `case`, its id |
+| Anyone but the reporter wrote on it | Its reporter | "A new message on a case" | `case`, its id |
+| The reporter wrote on it | Everyone who has acted on it (moved it, said "I'm going" or "The cat is OK", or written on it); every admin while nobody has | "A new message on a case" | `case`, its id |
 
-The responders are read from `GSI1` `CASESRESPONDERS` (the desk's
-pointer on each responder's profile), the admins from the allowlist's
-index in the dataset (`GSI2` `ENTITY#ADMIN`) and their sign-in
-(`IDENTITY#{email}`): nothing is scanned. A case's notifications are not
+A case its reporter deleted tells nobody, and a message on it neither.
+Since H6 there are no responders: the admins stand in for the volunteers
+until their switch ("Tell me about cats that need help", CA13) comes, in
+the next issue. The admins are read from the allowlist's index in the
+dataset (`GSI2` `ENTITY#ADMIN`) and their sign-in (`IDENTITY#{email}`):
+nothing is scanned. The old pointer (`GSI1` `CASESRESPONDERS`) is no
+longer read or written. A case's notifications are not
 counted in the day's five and not stopped by it; told once each, as the
 others are; and not to someone whose `notifications` is off. The events
 Lambda reads the `cases` flag from a `FLAGS` variable, as the two APIs do.

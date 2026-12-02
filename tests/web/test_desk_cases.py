@@ -1,7 +1,7 @@
-"""Cases (H1, 1): the two marks on "People in the app", the desk's People
-screen. "May open cases" and "Responder" are switches on each person, shown
-only while the account's `cases` flag is on (09-cases.md, CA1 and CA11).
-The seeded collaborator is a made-up person."""
+"""Cases on the desk's People screen (09-cases.md): since H6 there are no
+marks to set, so "People in the app" has no cases switches, with the
+`cases` flag on or off; a person two false reports stopped has "Lift". The
+seeded collaborator is a made-up person."""
 
 import pytest
 
@@ -10,12 +10,6 @@ from app import handler as app_handler
 
 from .localapp import ADMIN, COLLABORATOR
 from .test_screens import go
-
-
-def marks_of(app, email):
-    people = app.api("GET", "/api/people")[1]["people"]
-    one = next(p for p in people if p["email"] == email)
-    return one["casesMember"], one["casesResponder"]
 
 
 def people_panel(open_app):
@@ -32,46 +26,27 @@ def cases_on(monkeypatch):
         monkeypatch.setitem(module.__dict__, "FLAGS", {**module.FLAGS, "cases": True})
 
 
-def test_an_admin_marks_a_responder_and_the_circle(app, open_app, shot, cases_on):
+def test_with_the_flag_on_the_list_has_no_switches_and_every_member_uses_cases(
+    app, open_app, shot, cases_on
+):
     page, panel = people_panel(open_app)
     row = panel.locator(".row.person", has_text="@collaborator")
-    member = row.get_by_role("switch", name="May open cases")
-    responder = row.get_by_role("switch", name="Responder")
-    assert not member.is_checked() and not responder.is_checked()
-    # An admin is both whatever the marks say: a tag, not two switches.
-    admin_row = panel.locator(".row.person", has_text=ADMIN)
-    assert admin_row.get_by_role("switch").count() == 0
-    assert "admin: opens and acts on cases" in admin_row.inner_text()
+    row.wait_for()
+    assert panel.get_by_role("switch").count() == 0
+    assert "acts on cases" not in panel.inner_text()
     row.scroll_into_view_if_needed()
     shot(page, "people-cases")
-
-    responder.check()
-    page.wait_for_selector(".toast:has-text('@collaborator is a responder')")
-    assert marks_of(app, COLLABORATOR) == (False, True)
+    # No mark, and the collaborator uses cases all the same.
     me = app.api("GET", "/api/v1/me", email=COLLABORATOR)[1]
-    assert me["cases"] == {"member": False, "responder": True}
-
-    row = page.locator(".app-people .row.person", has_text="@collaborator")
-    row.get_by_role("switch", name="May open cases").check()
-    page.wait_for_selector(".toast:has-text('@collaborator may open cases')")
-    assert marks_of(app, COLLABORATOR) == (True, True)
-
-    row = page.locator(".app-people .row.person", has_text="@collaborator")
-    row.get_by_role("switch", name="Responder").uncheck()
-    page.wait_for_selector(".toast:has-text('@collaborator is no longer a responder')")
-    assert marks_of(app, COLLABORATOR) == (True, False)
-    row = page.locator(".app-people .row.person", has_text="@collaborator")
-    assert row.get_by_role("switch", name="May open cases").is_checked()
-    assert not row.get_by_role("switch", name="Responder").is_checked()
+    assert me["cases"] == {"member": True, "responder": False, "open": True}
 
 
 def test_an_admin_lifts_the_stop_two_false_reports_put_on_a_person(app, open_app, shot, cases_on):
     """Cases (H1, 3): two of a person's cases closed as false reports stop
-    their cases (CA8). The People screen shows it beside the switches, with
+    their cases (CA8). The People screen shows it beside the person, with
     "Lift"; lifting it lets them open cases again."""
     people = app.api("GET", "/api/people")[1]["people"]
     collaborator = next(p for p in people if p["email"] == COLLABORATOR)["userId"]
-    assert app.api("PUT", f"/api/people/{collaborator}/cases", {"member": True})[0] == 200
     # As the member API's close leaves it after the second false report.
     app.social.update_item(
         Key={"PK": f"USER#{collaborator}", "SK": "PROFILE"},
@@ -100,11 +75,11 @@ def test_an_admin_lifts_the_stop_two_false_reports_put_on_a_person(app, open_app
     assert int(profile["casesFalseReports"]) == 2  # the count stays
 
 
-def test_with_the_flag_off_the_list_has_no_switches(app, open_app):
+def test_with_the_flag_off_the_list_has_no_switches_or_stop(app, open_app):
     _page, panel = people_panel(open_app)
     panel.locator(".row.person", has_text="@collaborator").wait_for()
     assert panel.get_by_role("switch").count() == 0
-    assert panel.locator(".cases-switch").count() == 0
+    assert panel.locator(".cases-stop").count() == 0
 
 
 def number_panel(open_app):

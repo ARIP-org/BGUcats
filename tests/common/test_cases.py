@@ -1,5 +1,5 @@
-"""common.cases: the one place every cases route asks who may open a case
-and who may act on one (09-cases.md, H1)."""
+"""common.cases: the one place every cases route asks who may use cases
+(09-cases.md, H1, reshaped by H6: the flag alone, no marks)."""
 
 import pytest
 
@@ -8,56 +8,53 @@ from common.api import ApiError
 
 ON = {"social": True, "cases": True}
 OFF = {"social": True}
+OLD_MARKS = {"casesMember": True, "casesResponder": True}
 
 
 @pytest.mark.parametrize("flags", [OFF, {}, None, {"cases": False}])
 def test_nothing_while_the_flag_is_off(flags):
-    marked = {"casesMember": True, "casesResponder": True}
     for role in ("admin", "user"):
-        assert not cases.may_open(marked, role, flags)
-        assert not cases.may_act(marked, role, flags)
+        assert not cases.may_use(OLD_MARKS, flags)
+        assert not cases.may_open(OLD_MARKS, flags)
+        assert not cases.may_close(OLD_MARKS, role, flags)
     assert not cases.enabled(flags)
 
 
-def test_with_the_flag_on_a_user_has_their_own_marks():
-    assert not cases.may_open({}, "user", ON)
-    assert not cases.may_act({}, "user", ON)
-    assert cases.may_open({"casesMember": True}, "user", ON)
-    assert not cases.may_act({"casesMember": True}, "user", ON)
-    assert cases.may_act({"casesResponder": True}, "user", ON)
-    assert not cases.may_open({"casesResponder": True}, "user", ON)
+def test_with_the_flag_on_every_member_uses_cases_and_no_mark_counts():
+    for profile in ({}, OLD_MARKS, {"casesMember": False, "casesResponder": False}):
+        assert cases.may_use(profile, ON) and cases.may_open(profile, ON)
+        assert not cases.may_close(profile, "user", ON)
 
 
-def test_an_admin_is_both_mark_or_no_mark():
-    assert cases.may_open({}, "admin", ON)
-    assert cases.may_act({}, "admin", ON)
+def test_an_admin_also_closes():
+    assert cases.may_close({}, "admin", ON)
 
 
 @pytest.mark.parametrize("status", ["banned", "deleting"])
-def test_a_banned_or_departing_person_is_neither(status):
-    marked = {"casesMember": True, "casesResponder": True, "status": status}
-    assert not cases.may_open(marked, "user", ON)
-    assert not cases.may_act(marked, "user", ON)
+def test_a_banned_or_departing_person_uses_none(status):
+    person = {"status": status}
+    assert not cases.may_use(person, ON)
+    assert not cases.may_open(person, ON)
+    assert not cases.may_close(person, "admin", ON)
 
 
-def test_the_marks_as_stored():
-    assert cases.marks(None) == {
-        "casesMember": False,
-        "casesResponder": False,
-        "casesStopped": False,
-    }
-    assert cases.marks({"casesMember": True, "casesStopped": True}) == {
-        "casesMember": True,
-        "casesResponder": False,
-        "casesStopped": True,
-    }
+def test_the_desk_sees_the_stop_alone():
+    assert cases.marks(None) == {"casesStopped": False}
+    assert cases.marks({**OLD_MARKS, "casesStopped": True}) == {"casesStopped": True}
 
 
-def test_a_stopped_person_is_still_in_the_circle():
-    """CA8: the stop refuses a new case (the member API), not reading one."""
-    stopped = {"casesMember": True, "casesStopped": True}
-    assert cases.stopped(stopped) and not cases.stopped({"casesMember": True})
-    assert cases.may_open(stopped, "user", ON)
+def test_a_stopped_person_still_uses_cases_but_opens_none():
+    """CA8: the stop refuses a new case, not reading or acting on one."""
+    stopped = {"casesStopped": True}
+    assert cases.stopped(stopped) and not cases.stopped({})
+    assert cases.may_use(stopped, ON)
+    assert not cases.may_open(stopped, ON)
+
+
+def test_ok_is_an_outcome_and_two_people_close():
+    assert cases.OK in cases.OUTCOMES and cases.FALSE_REPORT in cases.OUTCOMES
+    assert cases.OKS_TO_CLOSE == 2
+    assert cases.DELETED not in cases.STATUSES
 
 
 # ------------------------------------------------ how a case moves (H1, 3)

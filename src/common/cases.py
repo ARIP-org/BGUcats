@@ -1,25 +1,19 @@
-"""Who may open a case and who acts on one (docs/app-plan/09-cases.md,
-"Who acts: responders" and "The small circle"; the owner's CA1 and CA11).
+"""Who may use cases, and what both APIs agree on about one
+(docs/app-plan/09-cases.md, "Who acts: everyone" and "The flag, and no
+circle"; the owner's CA1, CA7, CA11 and CA12 of 2026-12-01).
 
-Two marks on a person's `USER#{userId}` / `PROFILE` item, set by an admin
-from the desk: `casesMember` (may open a case: the small circle) and
-`casesResponder` (sees and acts on cases). Absent means false. Neither is
-a role (common.admission keeps two), and neither is ever sent to another
-member.
+Since H6 there is no mark per person: every signed-in member may open a
+case and read and act on the open ones while the account's `cases` flag
+is on, and an admin also closes a case alone, with any outcome. The two
+marks H1 put on a profile (`casesMember`, `casesResponder`) are retired:
+nothing reads them, and the desk no longer sets them. A banned person, or
+one whose account is being deleted, uses no case.
 
-Every route of the cases backend asks these two questions here, so they
-are answered the same way everywhere: nothing while the account's `cases`
-flag is off; an admin is both while it is on, mark or no mark ("An admin
-sees cases too"); otherwise the person's own mark. A banned person, or one
-whose account is being deleted, is neither.
-
-Since H1's second piece, also what both APIs agree on about a case (its
-fixed lists, its key) and the number to call (CA4), which the desk sets
-and the member API shows. Since the third, how a case moves, how it ends,
-and the stop for false reports (CA8), which the desk lifts. Since the
-last piece of the backend, the exact place a case holds while it is open
-(CA3): how it is checked, and how it is rounded when the case closes.
-Since H4's first half, how long a case may wait for a person (`waiting`).
+Every route of the cases backend asks here, so it is answered the same
+way everywhere. Also here: a case's fixed lists and key, the number to
+call (CA4), how a case moves and ends, the stop for false reports (CA8),
+the exact place an open case holds (CA3), and how long a case may wait
+for a person (`waiting`).
 """
 
 import math
@@ -30,10 +24,8 @@ from decimal import Decimal
 from common.admission import ROLE_ADMIN
 from common.api import ApiError
 
-MEMBER = "casesMember"
-RESPONDER = "casesResponder"
 # CA8: set on the reporter's profile, in the transaction that closes their
-# second case as a false report. They may still read their cases; they open
+# second case as a false report. They may still read cases; they open
 # none until an admin lifts it from the desk. Not a mark the desk sets.
 STOPPED = "casesStopped"
 # How many of the person's cases were closed as false reports, ever: the
@@ -51,22 +43,24 @@ def _usable(profile):
     return (profile or {}).get("status", "active") == "active"
 
 
-def _allowed(profile, role, flags, mark):
-    if not enabled(flags) or not _usable(profile):
-        return False
-    if role == ROLE_ADMIN:
-        return True
-    return bool((profile or {}).get(mark))
+def may_use(profile, flags):
+    """May this person use cases at all: open one, read the open ones,
+    say "I'm going" and "The cat is OK", write on one (CA1, CA7)? Every
+    member while the flag is on, the stop or not (a stopped person still
+    reads; only opening is refused)."""
+    return enabled(flags) and _usable(profile)
 
 
-def may_open(profile, role, flags):
-    """May this person open a case (the small circle, CA11)?"""
-    return _allowed(profile, role, flags, MEMBER)
+def may_open(profile, flags):
+    """May this person open a case now: a member whose cases are not
+    stopped (CA8)."""
+    return may_use(profile, flags) and not stopped(profile)
 
 
-def may_act(profile, role, flags):
-    """May this person see and act on cases (a responder, CA1)?"""
-    return _allowed(profile, role, flags, RESPONDER)
+def may_close(profile, role, flags):
+    """May this person close a case alone, with any outcome (CA12)? An
+    admin."""
+    return may_use(profile, flags) and role == ROLE_ADMIN
 
 
 def stopped(profile):
@@ -75,13 +69,8 @@ def stopped(profile):
 
 
 def marks(profile):
-    """The two marks as stored, and the stop, for the desk: absent is
-    false."""
-    return {
-        MEMBER: bool((profile or {}).get(MEMBER)),
-        RESPONDER: bool((profile or {}).get(RESPONDER)),
-        STOPPED: stopped(profile),
-    }
+    """What the desk shows of a person's cases: the stop alone."""
+    return {STOPPED: stopped(profile)}
 
 
 # --------------------------------------------------------------------------
@@ -92,18 +81,27 @@ def marks(profile):
 # What is wrong, from the form's fixed list; the words a person reads are
 # the app's strings.
 KINDS = ("hurt", "limping", "eyes", "thin", "still", "kitten", "other")
-# How urgent, in the reporter's eyes (the order of the responders' list).
+# How urgent, in the reporter's eyes (the order of the list of open cases).
 URGENCIES = ("now", "today", "wait")
 # Whether the reporter can stay with the cat, come back, or neither.
 STAYS = ("stay", "back", "no")
 # Where a case is, in the only order it moves (H1, third piece): forward,
-# one step or several, and any open status straight to `closed`.
+# one step or several, and any open status straight to `closed`. Since H6
+# `seen` is set by the first other member's reading, `going` by the first
+# "I'm going", and `closed` by the second "The cat is OK" or an admin.
 STATUSES = ("sent", "seen", "going", "closed")
 OPEN_STATUSES = STATUSES[:-1]
-CLOSED = "closed"
-# How it ended (09-cases.md, "What a case holds"); only a closed case has one.
-OUTCOMES = ("vet", "treated", "not_found", "cared_for", "not_needed", "false_report")
+SEEN, GOING, CLOSED = "seen", "going", "closed"
+# A case its reporter deleted (H6): out of every list, its place erased,
+# 404 `gone` to everyone. Not a status any view shows; only the item's.
+DELETED = "deleted"
+# How it ended (09-cases.md, "What a case holds"); only a closed case has
+# one. `ok`: two people said the cat is OK, or an admin did (CA12).
+OUTCOMES = ("ok", "vet", "treated", "not_found", "cared_for", "not_needed", "false_report")
+OK = "ok"
 FALSE_REPORT = "false_report"
+# "The cat is OK" from this many people other than the reporter closes it.
+OKS_TO_CLOSE = 2
 # Messages on a case (CA5): as long as a case's own words, and 30 a day per
 # person per case.
 MESSAGE_MAX = 280
@@ -121,7 +119,8 @@ _NUMBER = re.compile(r"^[0-9 +\-()]+$")
 
 
 # The exact place the cat was seen (CA3, "The exact place is new"): as the
-# phone gave it while the case is open, for responders only; rounded like
+# phone gave it while the case is open, for admins only (until the next
+# issue shows it to every member, CLAUDE.md's rule); rounded like
 # every other stored place (three decimals, about 100 m) when it closes,
 # its accuracy dropped. A fix wider than a few kilometres is no place.
 PLACE_DECIMALS = 3
@@ -167,16 +166,8 @@ def rounded_place(place):
     }
 
 
-# Who is told of a new case (H4): every responder, found without scanning
-# the table. The desk's route that sets `casesResponder` puts the person's
-# profile on GSI1 under this key (`GSI1SK` their id) and takes it off when
-# the mark goes; the events Lambda reads it (its RESPONDERS_INDEX, held
-# equal by a test).
-RESPONDERS_INDEX = "CASESRESPONDERS"
-
-
 # How long a case may wait for a person (09-cases.md, "Telling the
-# responders"): nobody within two hours, and the reporter is told plainly,
+# volunteers"): nobody within two hours, and the reporter is told plainly,
 # with the number to call (CA4). Worked out when the case is read, from the
 # clock and the case's own times; nothing runs on a schedule (H4).
 WAIT_FOR_A_PERSON = timedelta(hours=2)
@@ -185,7 +176,7 @@ _ISO = "%Y-%m-%dT%H:%M:%S.%fZ"
 
 def waiting(item, now):
     """`{since, overdue}` for a case still `sent`: since when it waits, and
-    whether two hours have passed with no responder moving it. None for
+    whether two hours have passed with no other member reading it. None for
     any other status. `now` is an ISO time like `createdAt` (common.api's
     now_iso), or a datetime."""
     if item.get("status") != STATUSES[0] or not item.get("createdAt"):
@@ -214,7 +205,7 @@ def moves_forward(current, wanted):
 
 
 def open_order(item):
-    """The responders' list of open cases: `now` first, then `today`, then
+    """The list of open cases: `now` first, then `today`, then
     `wait`, the oldest first within each."""
     urgency = item.get("urgency")
     rank = URGENCIES.index(urgency) if urgency in URGENCIES else len(URGENCIES)

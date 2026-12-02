@@ -1,6 +1,7 @@
-"""Cases (H1, 2): the number to call, opening a case, and the reporter
-reading it (09-cases.md, "What a case holds", "Moderation", "The small
-circle"; the owner's CA3, CA4, CA7, CA8, CA11).
+"""Cases (H1, 2, as H6 reshaped it): the number to call, opening a case,
+and reading it (09-cases.md, "What a case holds", "Moderation", "The
+flag, and no circle"; the owner's CA3, CA4, CA7, CA8, CA11). Every member
+opens a case and reads every one while the `cases` flag is on.
 
 Runs the member API and the desk's API together, on made-up people and a
 made-up number (555 numbers are never anyone's).
@@ -15,7 +16,7 @@ from ulid import ULID
 import tests.admin.test_handler  # noqa: F401  (the env the desk's API reads, set at import)
 from admin import handler as desk
 
-from .test_cases import flag, mark
+from .test_cases import flag
 from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 from .test_posts import CAT, OTHER_SESSION, PHOTOS, SESSION, campus  # noqa: F401
@@ -27,11 +28,9 @@ CASE = "01JD0000000000000000000CS1"
 
 
 @pytest.fixture
-def circle(world, monkeypatch):  # noqa: F811
-    """The flag on, HELPER and THIRD in the circle, a number set."""
+def members(world, monkeypatch):  # noqa: F811
+    """The flag on and a number set; nobody has any mark (there are none)."""
     flag(monkeypatch, True)
-    for who in (HELPER, THIRD):
-        assert mark(world, who, member=True)[0] == 200
     assert settings_put(NUMBER, LABEL)[0] == 200
     return world
 
@@ -75,7 +74,7 @@ def open_case(who=HELPER, **over):
     return call("POST", "/api/v1/cases", body(**over), email=who)
 
 
-def test_a_member_opens_a_case_and_reads_it_back(circle):
+def test_a_member_opens_a_case_and_reads_it_back(members):
     status, info = call("GET", "/api/v1/cases/info", email=HELPER)
     assert (status, info) == (
         200,
@@ -108,14 +107,14 @@ def test_a_member_opens_a_case_and_reads_it_back(circle):
     assert status == 200 and unsigned(mine["cases"]) == unsigned([case])
 
     # Stored: who and when, no place, and nothing written to the dataset.
-    item = circle["social"].get_item(Key={"PK": f"CASE#{CASE}", "SK": "META"})["Item"]
-    me = circle["me"][HELPER]["userId"]
+    item = members["social"].get_item(Key={"PK": f"CASE#{CASE}", "SK": "META"})["Item"]
+    me = members["me"][HELPER]["userId"]
     assert item["reporterId"] == me and item["history"][0]["by"] == me
     assert not {k for k in item if "lat" in k.lower() or "lon" in k.lower() or "region" in k.lower()}
-    assert not [i for i in circle["data"].scan()["Items"] if "CASE" in json.dumps(i, default=str)]
+    assert not [i for i in members["data"].scan()["Items"] if "CASE" in json.dumps(i, default=str)]
 
 
-def test_the_same_case_id_twice_is_one_case(circle):
+def test_the_same_case_id_twice_is_one_case(members):
     first = open_case()
     assert first[0] == 200
     again = open_case(text="something else")
@@ -126,7 +125,7 @@ def test_the_same_case_id_twice_is_one_case(circle):
     assert status == 409, refused
 
 
-def test_a_member_lists_their_cases_newest_first(circle):
+def test_a_member_lists_their_cases_newest_first(members):
     ids = [str(ULID()) for _ in range(2)]
     for case_id in ids:
         assert open_case(caseId=case_id)[0] == 200
@@ -147,26 +146,29 @@ def every_route(who):
     return {path: call(method, path, body(), email=who) for method, path in ROUTES}
 
 
-def test_without_the_mark_or_with_the_flag_off_every_route_is_404(circle, monkeypatch):
+def test_with_the_flag_off_every_route_is_404_and_on_every_member_uses_them(
+    members, monkeypatch
+):
     assert open_case()[0] == 200
-    # A member of the app with no mark.
-    assert mark(circle, THIRD, member=False)[0] == 200
+    # A member of the app with no mark of any kind: every route answers.
     for path, (status, answer) in every_route(THIRD).items():
-        assert (status, answer.get("code")) == (404, "not_found"), path
-    # A responder is not in the circle by that alone: they open nothing
-    # and have no list of their own, though they read every case (H1, 3).
-    assert mark(circle, THIRD, responder=True)[0] == 200
-    answers = every_route(THIRD)
-    assert answers.pop(f"/api/v1/cases/{CASE}")[0] == 200
-    assert all(s == 404 for s, _ in answers.values())
+        assert status != 404 or path == "/api/v1/cases", (path, answer)
     # The flag off: nobody, the reporter and an admin included.
     flag(monkeypatch, False)
-    for who in (HELPER, ADMIN):
-        for path, (status, _) in every_route(who).items():
-            assert status == 404, (who, path)
+    for who in (HELPER, THIRD, ADMIN):
+        for path, (status, answer) in every_route(who).items():
+            assert (status, answer.get("code")) == (404, "not_found"), (who, path)
 
 
-def test_no_number_set_is_not_ready(circle):
+def test_a_banned_member_uses_no_case(members):
+    from .test_bans import ban
+
+    ban(members, THIRD)
+    for path, (status, _) in every_route(THIRD).items():
+        assert status in (403, 404), path
+
+
+def test_no_number_set_is_not_ready(members):
     assert settings_put("")[0] == 200
     assert call("GET", "/api/v1/cases/info", email=HELPER)[1] == {
         "ready": False,
@@ -179,7 +181,7 @@ def test_no_number_set_is_not_ready(circle):
     assert call("GET", "/api/v1/cases/mine", email=HELPER)[1]["cases"] == []
 
 
-def test_the_fourth_case_of_a_day_is_rate_limited(circle):
+def test_the_fourth_case_of_a_day_is_rate_limited(members):
     for _ in range(3):
         assert open_case(caseId=str(ULID()))[0] == 200
     status, answer = open_case(caseId=str(ULID()))
@@ -188,9 +190,9 @@ def test_the_fourth_case_of_a_day_is_rate_limited(circle):
     assert len(call("GET", "/api/v1/cases/mine", email=HELPER)[1]["cases"]) == 3
 
 
-def test_what_is_refused(circle):
+def test_what_is_refused(members):
     elsewhere = "01JD0000000000000000000PH9"
-    circle["data"].put_item(
+    members["data"].put_item(
         Item={
             "PK": f"PHOTO#{elsewhere}",
             "SK": "META",
@@ -226,9 +228,9 @@ def test_what_is_refused(circle):
     assert (status, answer["code"]) == (425, "uploading")
 
 
-def test_the_terms_come_first(circle):
-    me = circle["me"][HELPER]["userId"]
-    circle["social"].update_item(
+def test_the_terms_come_first(members):
+    me = members["me"][HELPER]["userId"]
+    members["social"].update_item(
         Key={"PK": f"USER#{me}", "SK": "PROFILE"},
         UpdateExpression="REMOVE termsVersion",
     )
@@ -236,18 +238,80 @@ def test_the_terms_come_first(circle):
     assert (status, answer["code"]) == (403, "terms_required")
 
 
-def test_another_member_cannot_read_the_case(circle):
-    assert open_case()[0] == 200
+def test_another_member_reads_the_case_but_not_who_reported_it_or_where(members):
+    """H6, Part 1: a plain member with no mark reads someone else's case
+    whole, but for who reported it, the place, and who made each change."""
+    assert open_case(place={"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 8})[0] == 200
     status, answer = call("GET", f"/api/v1/cases/{CASE}", email=THIRD)
-    assert (status, answer["code"]) == (404, "gone")
-    # An admin is a responder with the flag on (H1, 3): they read it, but
-    # it is not on their own list.
-    assert call("GET", f"/api/v1/cases/{CASE}", email=ADMIN)[0] == 200
+    assert status == 200, answer
+    case = answer["case"]
+    assert case["reporter"] is None and case["mine"] is False
+    assert "place" not in case and "falseReports" not in case
+    assert all(set(h) == {"status", "at"} for h in case["history"])
+    for key in ("kinds", "text", "urgency", "canStay", "outcome", "waiting", "messages"):
+        assert key in case, key
+    assert case["cat"]["catId"] == CAT and [p["photoId"] for p in case["photos"]] == PHOTOS
+    text = json.dumps(case)
+    helper = members["me"][HELPER]
+    assert helper["userId"] not in text and HELPER not in text
+    assert "31.26" not in text
+    # An admin reads all of it.
+    status, answer = call("GET", f"/api/v1/cases/{CASE}", email=ADMIN)
+    whole = answer["case"]
+    assert whole["reporter"]["userId"] == helper["userId"]
+    assert whole["place"] == {"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 8.0}
+    assert whole["history"][0]["by"]["userId"] == helper["userId"]
+    assert whole["falseReports"] == 0
+    # It is on nobody's own list but the reporter's.
     for who in (THIRD, ADMIN):
         assert call("GET", "/api/v1/cases/mine", email=who)[1]["cases"] == []
-    # Nothing there is the same answer as someone else's.
+    # Nothing there is the same answer for everyone.
     status, answer = call("GET", f"/api/v1/cases/{ULID()}", email=HELPER)
     assert (status, answer["code"]) == (404, "gone")
+
+
+def test_the_first_other_reader_makes_it_seen_and_the_reporter_does_not(members):
+    assert open_case()[0] == 200
+    for _ in range(2):
+        case = call("GET", f"/api/v1/cases/{CASE}", email=HELPER)[1]["case"]
+        assert case["status"] == "sent" and case["waiting"] is not None
+    # The list is not a reading of the case's page.
+    assert call("GET", "/api/v1/cases", email=THIRD)[1]["cases"][0]["status"] == "sent"
+    case = call("GET", f"/api/v1/cases/{CASE}", email=THIRD)[1]["case"]
+    assert case["status"] == "seen" and case["waiting"] is None
+    assert [h["status"] for h in case["history"]] == ["sent", "seen"]
+    # A second reader adds nothing.
+    call("GET", f"/api/v1/cases/{CASE}", email=ADMIN)
+    item = members["social"].get_item(Key={"PK": f"CASE#{CASE}", "SK": "META"})["Item"]
+    assert [h["status"] for h in item["history"]] == ["sent", "seen"]
+    assert item["history"][1]["by"] == members["me"][THIRD]["userId"]
+    assert item["GSI2PK"] == "CASES#seen"
+
+
+def test_every_member_lists_the_open_cases(members):
+    assert open_case()[0] == 200
+    for who in (HELPER, THIRD, ADMIN):
+        status, answer = call("GET", "/api/v1/cases", email=who)
+        assert status == 200, (who, answer)
+        assert [c["caseId"] for c in answer["cases"]] == [CASE]
+        assert (answer["cases"][0]["reporter"] is None) is (who != ADMIN)
+
+
+def test_a_stopped_member_still_reads_but_cannot_open(members):
+    me = members["me"][HELPER]["userId"]
+    members["social"].update_item(
+        Key={"PK": f"USER#{me}", "SK": "PROFILE"},
+        UpdateExpression="SET casesStopped = :t",
+        ExpressionAttributeValues={":t": True},
+    )
+    status, answer = open_case()
+    assert (status, answer["code"]) == (403, "stopped")
+    assert call("GET", "/api/v1/cases", email=HELPER)[0] == 200
+    assert call("GET", "/api/v1/me", email=HELPER)[1]["cases"] == {
+        "member": False,
+        "responder": False,
+        "open": True,
+    }
 
 
 def test_the_desk_sets_reads_and_clears_the_number(world, monkeypatch):  # noqa: F811
@@ -287,7 +351,6 @@ def test_the_number_appears_in_no_log_line(world, monkeypatch, caplog):  # noqa:
     # print every request, which no Lambda turns on).
     caplog.set_level(logging.INFO)
     flag(monkeypatch, True)
-    assert mark(world, HELPER, member=True)[0] == 200
     assert settings_put(NUMBER, LABEL)[0] == 200
     assert settings_put("+1 555 000 1234x")[0] == 400  # refused: still not logged
     assert open_case()[0] == 200
@@ -303,10 +366,10 @@ def test_the_number_appears_in_no_log_line(world, monkeypatch, caplog):  # noqa:
     assert f"case={CASE}" in logged
 
 
-def test_moderation_never_holds_a_case(circle, monkeypatch):
+def test_moderation_never_holds_a_case(members, monkeypatch):
     """CA8: a case asks no check and waits on none; it is `sent` at once,
     with no moderation run written."""
     status, answer = open_case(kinds=["hurt"], text="bleeding from the leg")
     assert status == 200 and answer["case"]["status"] == "sent"
-    keys = {i["PK"].split("#")[0] for i in circle["social"].scan()["Items"]}
+    keys = {i["PK"].split("#")[0] for i in members["social"].scan()["Items"]}
     assert "MOD" not in keys
