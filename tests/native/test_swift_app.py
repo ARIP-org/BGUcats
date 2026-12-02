@@ -1162,7 +1162,7 @@ def test_the_post_pages_use_the_web_apps_words():
     page = sources()["ScanScreens.swift"]
     for key in ("scan.locationOn", "scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
         assert f'"{words[key]}"' in page, key
-    for design in ('"Which cat is it?"', '"Browse all"', '"Location"', '"Add cat"', '"Done"', '"Meet \\($0.shownName)"'):
+    for design in ('"Which cat is it?"', '"Browse all"', '"Location"', '"Add cat"', '"Done"', '"\\(verb) \\($0.shownName)"', 'var verb = "Meet"'):
         assert design in page, design
 
 
@@ -1330,7 +1330,9 @@ def test_the_new_cat_form_uses_the_web_apps_words():
     assert f'"{words["scan.newCat"]}"' in post
     # "New cat" on "Which cat is it?" opens it.
     which = code["ScanScreens.swift"].split("struct WhichCatSheet")[1].split("struct BrowseAllSheet")[0]
-    assert "Not built yet" not in which and "naming = true" in which and "NewCatSheet(detent: $namingDetent) {" in which
+    assert "Not built yet" not in which and "naming = true" in which and "NewCatSheet { proposal in" in which
+    # A whole page (the owner, 2026-12-02), every answer in sight.
+    assert ".presentationDetents([.large])" in which
     # Every answer the server takes: its coats, places and traits.
     for choices in ("ForEach(Campus.coats)", "ForEach(Campus.places + [Campus.elsewhere])", "ForEach(Campus.traits)"):
         assert choices in sheet, choices
@@ -4325,7 +4327,7 @@ def test_nobody_having_looked_is_said_plainly_from_the_servers_waiting():
 def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
     code = sources()
     scan = code["ScanView.swift"]
-    start = scan.split("if caseMember && !alone && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
+    start = scan.split("if caseMember && !alone && !composing && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
     assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in scan
     assert "session.me?.mayOpenCase == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
     # Through the same queue, then straight to the form.
@@ -4777,6 +4779,80 @@ def test_feeds_top_bar_is_a_pinned_row_of_regular_glass():
     assert ".frame(width: 44, height: 44)" in view.split("private func glyph(")[1]
 
 
+def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post():
+    # The owner, 2026-12-02: a new post is not the camera first. The
+    # library opens first; the camera adds more; the cat is said before
+    # "Post", which sends the photos as one encounter, then the post.
+    code = sources()
+    scan, screens = code["ScanView.swift"], code["ScanScreens.swift"]
+    assert "_stage = State(initialValue: composes ? .compose : .camera)" in scan
+    appear = scan.split(".onAppear {")[1].split("\n        }\n")[0]
+    assert "if composing && stage == .compose && shots.isEmpty {" in appear and "libraryOpen = true" in appear
+    post = scan.split("private func composePost() async {")[1].split("\n    }\n")[0]
+    assert post.index("guard composeCat != nil || composeProposal != nil else {") < post.index("await commit {")
+    assert post.index("await commit {") < post.index("await post()")
+    # The terms before anything is queued (the reviewer, #248): a "no"
+    # leaves the photos on the page, and Post works again.
+    assert post.index("try await session.termsFirst()") < post.index("await commit {")
+    assert post.index("composeSent = outbox.flow?.encounterId") < post.index("await post()")
+    # The draft is Scan's: a new post keeps nothing between launches.
+    resume = scan.split("private func resume() {")[1].split("// Photos left at")[0]
+    assert "if composing {" in resume
+    # A scan left half done comes first, and a new post never joins it
+    # (the reviewer, #248): its own photos would not be sent.
+    kept = scan.split("private func resume() {")[1].split("\n    }\n")[0]
+    assert kept.index("if flow.ended {") < kept.index("composing = false") < kept.index("if flow.isAlone {")
+    commit = scan.split("private func commit(")[1].split("\n    }\n")[0]
+    # Another scan's flow refuses it; this post's own, once sent, goes on.
+    assert commit.index("if composing, let open = outbox.flow, open.encounterId != composeSent {") < commit.index(
+        "try await world.outbox.send("
+    )
+    alert = scan.split('.alert("Discard this post?"')[1].split(".sheet(")[0]
+    assert "if composeSent == nil {" in alert and "Its photos are on their way, with no post." in alert
+    compose = screens.split("struct ComposeScreen: View {")[1]
+    assert '.disabled(working || shots.isEmpty || !hasCat)' in compose
+    for id in ("compose.library", "compose.camera", "compose.cat", "compose.post", "compose.cancel"):
+        assert f'"{id}"' in compose, id
+    # Closing the camera lands on the cats' gallery, under it.
+    root = code["RootView.swift"]
+    tab = root.split('Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {')[1].split("}")[0]
+    assert "CatsView(world: world, session: session)" in tab
+
+
+def test_a_hold_on_the_shutter_records_up_to_twenty_seconds_as_photos():
+    # The owner, 2026-12-02: hold to record, a ring around the button, 20 s
+    # at most. The server takes photos, so a frame about every second of
+    # the hold becomes a photo of the encounter.
+    code = sources()
+    scan, camera = code["ScanView.swift"], code["Camera.swift"]
+    assert "static let longest: TimeInterval = 20" in camera and "static let every: Double = 1" in camera
+    began = scan.split("private func pressBegan() {")[1].split("\n    }\n")[0]
+    assert "Task.sleep(for: .milliseconds(350))" in began and "startRecording()" in began
+    ended = scan.split("private func pressEnded() {")[1].split("\n    }\n")[0]
+    assert ended.index("if recording {") < ended.index("take()")
+    start = scan.split("private func startRecording() {")[1].split("\n    private func stopRecording")[0]
+    assert "withAnimation(.linear(duration: CameraModel.longest))" in start
+    assert "Task.sleep(for: .seconds(CameraModel.longest))" in start and "stopRecording()" in start
+    assert "shots.count < ScanFlow.photoLimit" in start
+    # The frames are the preview's own, made upright on the frames' queue.
+    assert "watcher.burst = kept" in camera and "watcher.burst = nil" in camera
+    assert ".oriented(burstFront ? .leftMirrored : .right)" in camera
+    # For a case the shutter and the brackets are red.
+    shutter = scan.split("private var shutter: some View {")[1].split("\n    }\n")[0]
+    assert ".fill(alone ? Color.red : Color.white)" in shutter and '"cross.case.fill"' in shutter
+    assert "CatBrackets(frame: catFrame, size: geometry.size, alarm: alone)" in scan
+    assert "alarm ? Color.red" in camera
+
+
+def test_photos_are_made_no_larger_than_sent_and_the_librarys_read_side_by_side():
+    scan = sources()["ScanView.swift"]
+    assert "static let longest: CGFloat = 2048" in scan
+    gallery = scan.split("static func fromGallery(_ data: Data) -> Chosen? {")[1].split("\n    }\n")[0]
+    assert "CGImageSourceCreateThumbnailAtIndex" in gallery and "kCGImageSourceThumbnailMaxPixelSize: Pictures.longest" in gallery
+    read = scan.split("private func read(_ items: [PhotosPickerItem]) async {")[1].split("\n    }\n")[0]
+    assert "withTaskGroup" in read and "found[index] = chosen" in read
+
+
 def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     view = feed_view()
     plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
@@ -4795,8 +4871,10 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     root = sources()["RootView.swift"]
     # The mode rides in the cover's item: a second @State read inside an
     # isPresented: cover was the value before the tap (the walk, 2026-12-02).
-    assert "FeedView(world: world, session: session, me: me) { asCase in\n                    scanning = ScanOpening(asCase: asCase)" in root
-    assert "ScanView(world: world, session: session, asCase: opening.asCase)" in root
+    # "+" on Feed opens a new post (photos chosen first), "Report
+    # emergency" the camera in its case mode (the owner, 2026-12-02).
+    assert "scanning = ScanOpening(asCase: asCase, compose: !asCase)" in root
+    assert "ScanView(world: world, session: session, asCase: opening.asCase, compose: opening.compose)" in root
     assert "@State private var scanning: ScanOpening?" in root and "isPresented: $scanning" not in root
     assert "scanAsCase" not in root
     scan = sources()["ScanView.swift"]

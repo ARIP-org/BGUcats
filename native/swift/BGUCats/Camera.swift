@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import SwiftUI
 import UIKit
 import Vision
@@ -85,6 +86,12 @@ final class CameraModel: NSObject, ObservableObject {
     /// top left of the camera's own landscape frame), or nil when none has
     /// been seen for a moment.
     @Published private(set) var catBox: CGRect?
+    /// A hold on the shutter is recording: frames become photos.
+    @Published private(set) var recording = false
+
+    /// The longest a hold records, and how often it keeps a frame.
+    static let longest: TimeInterval = 20
+    static let every: Double = 1
 
     let session: AVCaptureSession
     private let rig: CameraRig
@@ -130,6 +137,25 @@ final class CameraModel: NSObject, ObservableObject {
     func stop() {
         rig.stop()
         catBox = nil
+    }
+
+    /// Starts keeping a frame about every second, each handed to `kept`
+    /// upright, until `stopRecording`.
+    func startRecording(_ kept: @escaping @MainActor (UIImage) -> Void) {
+        guard state == .running, !recording else { return }
+        recording = true
+        rig.startBurst(front: front, every: CameraModel.every) { frame in
+            let image = UIImage(cgImage: frame)
+            Task { @MainActor in
+                kept(image)
+            }
+        }
+    }
+
+    func stopRecording() {
+        guard recording else { return }
+        recording = false
+        rig.stopBurst()
     }
 
     /// The other camera, back or front.
@@ -224,6 +250,25 @@ final class CameraRig: NSObject, @unchecked Sendable {
             if self.session.isRunning {
                 self.session.stopRunning()
             }
+        }
+        stopBurst()
+    }
+
+    /// Keeps a frame every `every` seconds until `stopBurst`, on the
+    /// frames' queue, where the watcher reads them.
+    func startBurst(front: Bool, every: Double, _ kept: @escaping @Sendable (CGImage) -> Void) {
+        let watcher = self.watcher
+        frames.async {
+            watcher.burstFront = front
+            watcher.burstEvery = every
+            watcher.burst = kept
+        }
+    }
+
+    func stopBurst() {
+        let watcher = self.watcher
+        frames.async {
+            watcher.burst = nil
         }
     }
 
@@ -363,6 +408,13 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     /// coordinates, or nil once none has been seen for a moment. Set
     /// before the session starts.
     var seen: (@Sendable (CGRect?) -> Void)?
+    /// While a hold on the shutter records: each kept frame, upright, on
+    /// the frames' queue. Set and cleared on that queue only.
+    var burst: (@Sendable (CGImage) -> Void)?
+    var burstEvery: Double = 1
+    var burstFront = false
+    private var lastBurst: Double = -1
+    private let context = CIContext()
     private var looked: Double = 0
     private var found: Double = 0
     private var showing = false
@@ -375,7 +427,23 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         // The frame's own time: the phone's uptime is an API that Apple
         // wants a reason for.
         let now = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
-        guard now.isFinite, now - looked >= CatWatcher.every || now < looked else {
+        guard now.isFinite else {
+            return
+        }
+        // A hold records: a frame about every second becomes a photo. The
+        // server takes photos, not video; frames of one hold are one
+        // encounter's photos, the video enrolment of CLAUDE.md.
+        if let burst {
+            if lastBurst < 0 || now - lastBurst >= burstEvery || now < lastBurst,
+               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
+               let picture = upright(buffer) {
+                lastBurst = now
+                burst(picture)
+            }
+        } else {
+            lastBurst = -1
+        }
+        guard now - looked >= CatWatcher.every || now < looked else {
             return
         }
         looked = now
@@ -390,6 +458,13 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             showing = false
             seen?(nil)
         }
+    }
+
+    /// A frame as the phone is held: the camera's frames come on their side,
+    /// and the front camera's are mirrored as its preview is.
+    private func upright(_ buffer: CVPixelBuffer) -> CGImage? {
+        let image = CIImage(cvPixelBuffer: buffer).oriented(burstFront ? .leftMirrored : .right)
+        return context.createCGImage(image, from: image.extent)
     }
 
     /// The surest cat in a frame. The frame is read as it comes from the
@@ -498,6 +573,8 @@ struct CatBrackets: View {
     let frame: CGRect?
     /// That space's size.
     let size: CGSize
+    /// Photos for a case ("A cat needs help"): red, whatever is seen.
+    var alarm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let resting = CGSize(width: 276, height: 306)
@@ -507,7 +584,7 @@ struct CatBrackets: View {
         let rect = target
         let motion: Animation = reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.8)
         BracketShape(rect: rect)
-            .stroke(frame == nil ? Color.white : Color.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            .stroke(alarm ? Color.red : frame == nil ? Color.white : Color.orange, style: StrokeStyle(lineWidth: alarm ? 4 : 3, lineCap: .round, lineJoin: .round))
             .frame(width: size.width, height: size.height)
             .animation(motion, value: rect)
             .allowsHitTesting(false)
