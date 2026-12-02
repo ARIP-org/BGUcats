@@ -4073,6 +4073,36 @@ def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
     assert 'Site.origin.appendingPathComponent("model/manifest.json")' in live
 
 
+def test_photos_at_which_cat_are_kept_on_the_phone_until_sent():
+    # From "Ready" until the cat is said the photos are not in the queue:
+    # they are kept as a draft beside it, so an app iOS closes while "Which
+    # cat is it?" is up finds them at the next launch (the reviewer, #233).
+    code = sources()
+    scan, outbox = code["ScanView.swift"], code["Outbox.swift"]
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    assert ready.index("outbox.keepDraft(shots)") < ready.index("stage = .which")
+    # Dropped once they are in the queue, and whenever Scan closes.
+    commit = scan.split("private func commit(")[1].split("\n    }\n")[0]
+    assert commit.index("try await world.outbox.send(photos") < commit.index("world.outbox.dropDraft()")
+    close = scan.split("private func close() {")[1].split("\n    }\n")[0]
+    assert "outbox.dropDraft()" in close
+    # Brought back only with no flow open and nothing taken yet.
+    resume = scan.split("private func resume() {")[1]
+    assert "await outbox.draft()" in resume
+    assert "guard !back.isEmpty, shots.isEmpty, stage == .camera, outbox.flow == nil else { return }" in resume
+    # In a folder of its own, which the queue's cleanup of stray photos at
+    # launch never reads; writes and deletes in the order asked; the
+    # listing written last, and a draft missing a photo not read.
+    draft = outbox.split("extension Outbox {")[-1]
+    assert 'folder.appendingPathComponent("draft", isDirectory: true)' in draft
+    assert draft.count("Outbox.draftQueue.async") == 3
+    keep = draft.split("func keepDraft(")[1].split("\n    }\n")[0]
+    assert keep.index("file.jpeg.write(") < keep.index('"draft.json"')
+    assert "A photo missing: the draft is not whole." in draft
+    # Never what it is or where: a count.
+    assert 'trail.mark("scan: \\(shots.count) photos kept until the cat is said")' in draft
+
+
 def test_the_model_starts_in_the_background_when_scan_opens():
     # CLAUDE.md, "Starting the model stops the thread it starts on": never
     # inside a tap. Scan starts it when it appears; it loads detached.
