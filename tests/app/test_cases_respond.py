@@ -260,6 +260,23 @@ def test_going_from_seen_and_on_a_closed_case(desk):
     assert (status, answer["code"]) == (404, "gone")
 
 
+def test_the_reporters_going_is_refused_and_never_names_them(desk):
+    # Every member reads who is going by name; the reporter's would say
+    # who reported the case, which is an admin's alone.
+    open_case()
+    status, answer = going(HELPER)
+    assert (status, answer["code"]) == (409, "own_case")
+    assert "goingBy" not in stored(desk)
+    assert stored(desk)["status"] == "sent"
+    # Someone else's still moves it, and the list never holds the reporter.
+    case = going(THIRD)[1]["case"]
+    assert case["status"] == "going"
+    assert going(HELPER)[0] == 409
+    reporter = user_id(desk, HELPER)
+    assert reporter not in stored(desk)["goingBy"]
+    assert all(w["userId"] != reporter for w in read()[1]["case"]["going"])
+
+
 def test_one_ok_leaves_it_open_and_a_second_persons_closes_it(desk):
     open_case(place={"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 8})
     status, answer = ok(THIRD)
