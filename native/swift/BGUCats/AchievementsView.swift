@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Achievements, the pop-up over Social (docs/ui-v4-spec.md, §11; `GET
 /// /achievements`, and the web app's words from its `AchievementsSheet` in
-/// web/social/achievements.js): a clear-glass island with the points, the
+/// web/social/achievements.js): a clear-glass island, frosted inside so
+/// the screen behind does not show through, with the points, the
 /// level they make and the bar to the next one, three tiles, every badge
 /// earned or locked (a tap says how it is earned), and Earn: how points
 /// are earned, a tile for each rule the server sends. All of it is the
@@ -66,6 +67,10 @@ struct AchievementsView: View {
         .frame(maxWidth: .infinity)
         // A tap on the island is the island's, never the dim's behind it.
         .contentShape(.rect(cornerRadius: 34))
+        // Clear glass alone leaves Social sharp behind the island, and its
+        // words ran into the points, the badges and Earn: the system's
+        // material, inside the glass, hides what is behind it.
+        .background(.regularMaterial, in: .rect(cornerRadius: 34))
         .glassEffect(.clear, in: .rect(cornerRadius: 34))
         .padding(.horizontal, 12)
         .padding(.top, 8)
