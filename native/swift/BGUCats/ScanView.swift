@@ -1274,6 +1274,33 @@ enum Pictures {
         return nil
     }
 
+    /// What goes to storage: the queue's photo as it is, or smaller when
+    /// it is larger than `longest` on a side. A photo queued before the
+    /// app made them that size is five to twenty megabytes, which a
+    /// phone's link took minutes to send and never finished (the owner's
+    /// phone, 2026-12-02). Decoded straight to that size, as a gallery
+    /// photo is; drawn upright already, it has no turn to keep.
+    static func sendable(_ data: Data) -> Data {
+        guard
+            let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let width = properties[kCGImagePropertyPixelWidth] as? Int,
+            let height = properties[kCGImagePropertyPixelHeight] as? Int,
+            CGFloat(max(width, height)) > longest
+        else { return data }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: longest,
+        ] as [CFString: Any] as CFDictionary
+        guard
+            let small = CGImageSourceCreateThumbnailAtIndex(source, 0, options),
+            let jpeg = UIImage(cgImage: small).jpegData(compressionQuality: 0.9),
+            jpeg.count < data.count
+        else { return data }
+        return jpeg
+    }
+
     /// The pixels the right way up, so nothing after depends on a flag.
     private static func upright(_ image: UIImage) -> UIImage {
         guard image.imageOrientation != .up else { return image }
