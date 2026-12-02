@@ -191,16 +191,22 @@ final class PollModel: ObservableObject {
     }
 }
 
-/// The poll as the page draws it: the count, the lead or the locked name,
-/// the options as rows (the leader marked, the member's choice checked,
-/// their own name "Being checked"), and a field with Suggest.
+/// The poll as the page draws it (`docs/ui-v4-spec.md`, §7): its title
+/// and the count of votes; the options as 48 pt rows, most votes first,
+/// the member's choice orange with a check, the others grey, each with
+/// its share of the votes once the member has voted (none before, so
+/// the count does not sway the vote), their own name "Being checked";
+/// and "Suggest a name", a large glass button that asks for the name in
+/// the system's alert. Hidden once the cat has its final name, the one
+/// the people who look after the cats set (`locked`).
 struct NamePollSection: View {
     @ObservedObject var model: PollModel
     @State private var typed = ""
-    @FocusState private var typing: Bool
+    /// The alert with the field is up.
+    @State private var asking = false
 
     var body: some View {
-        if let poll = model.poll {
+        if let poll = model.poll, poll.locked == nil {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(PollWords.title)
@@ -213,60 +219,58 @@ struct NamePollSection: View {
                             .accessibilityIdentifier("poll.total")
                     }
                 }
-                if let locked = poll.locked {
-                    Text(PollWords.locked(locked))
-                        .font(.subheadline)
-                        .accessibilityIdentifier("poll.locked")
-                } else {
-                    Text(PollWords.lead)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
 
                 if !poll.options.isEmpty {
-                    GroupBox {
-                        VStack(spacing: 0) {
-                            ForEach(Array(poll.options.enumerated()), id: \.element.id) { index, option in
-                                if index > 0 {
-                                    Divider()
-                                }
-                                PollRow(option: option) {
-                                    Task { await model.choose(option) }
-                                }
-                                .disabled(model.busy)
+                    VStack(spacing: 8) {
+                        ForEach(poll.options) { option in
+                            PollRow(option: option, share: NamePollSection.share(option, in: poll)) {
+                                Task { await model.choose(option) }
                             }
+                            .disabled(model.busy)
                         }
                     }
                 }
 
-                HStack(spacing: 10) {
+                Button {
+                    asking = true
+                } label: {
+                    Label(PollWords.suggest, systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .disabled(model.busy)
+                .accessibilityIdentifier("poll.suggest")
+                .alert(PollWords.suggest, isPresented: $asking) {
                     TextField(PollWords.suggest, text: $typed)
-                        .textFieldStyle(.roundedBorder)
                         .textInputAutocapitalization(.words)
                         .autocorrectionDisabled()
-                        .submitLabel(.done)
-                        .focused($typing)
-                        .onSubmit(send)
-                        .onChange(of: typed) { _, now in
-                            let cut = ScanFlow.cut(now, to: ScanFlow.nameLimit)
-                            if cut != now {
-                                typed = cut
-                            }
-                        }
                         .accessibilityIdentifier("poll.field")
+                    Button("Cancel", role: .cancel) {}
                     Button(PollWords.suggestButton, action: send)
-                        .buttonStyle(.bordered)
-                        .disabled(model.busy || PollModel.clean(typed).isEmpty)
-                        .accessibilityIdentifier("poll.suggest")
+                        .accessibilityIdentifier("poll.send")
                 }
+                .onChange(of: typed) { _, now in
+                    let cut = ScanFlow.cut(now, to: ScanFlow.nameLimit)
+                    if cut != now {
+                        typed = cut
+                    }
+                }
+
                 if model.suggested {
                     Label(PollWords.suggested, systemImage: "checkmark.circle")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(PollWords.suggested)
                         .accessibilityIdentifier("poll.suggested")
                 }
             }
-            .padding(.horizontal)
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+            .padding(.horizontal, 16)
             .alert("That did not work", isPresented: Binding(get: { model.note != nil }, set: { if !$0 { model.note = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -275,10 +279,23 @@ struct NamePollSection: View {
         }
     }
 
+    /// An option's share of the votes, in whole percent, once the member
+    /// has a vote in the poll; nil before, for a name still being checked
+    /// (not counted yet), and when the server sent no total.
+    static func share(_ option: Poll.Option, in poll: Poll) -> Int? {
+        guard poll.options.contains(where: \.mine), !option.pending, let total = poll.total, total > 0 else {
+            return nil
+        }
+        return Int((Double(option.votes) * 100 / Double(total)).rounded())
+    }
+
+    /// The name as typed, sent once the alert is down: the terms' dialog
+    /// may come next, and a dialog shown while another still slides away
+    /// is not shown at all.
     private func send() {
         let name = typed
-        typing = false
         Task {
+            try? await Task.sleep(for: .milliseconds(500))
             if await model.suggest(name) {
                 typed = ""
             }
@@ -286,43 +303,52 @@ struct NamePollSection: View {
     }
 }
 
-/// One option: a check for the member's choice, the name, its marks, and
-/// its votes. A tap votes for it, or takes the vote back.
+/// One option, 48 pt: the name, "Being checked" under the member's own
+/// one, and its share once the member has voted; the member's choice
+/// orange with a check. A tap votes for it, or takes the vote back.
+/// VoiceOver hears the votes and the leader, as before the design.
 private struct PollRow: View {
     let option: Poll.Option
+    let share: Int?
     let tap: () -> Void
 
     var body: some View {
         Button(action: tap) {
-            HStack(spacing: 12) {
-                Image(systemName: option.mine ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(option.mine ? AnyShapeStyle(TintShapeStyle()) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
-                    .imageScale(.large)
+            HStack(spacing: 10) {
+                if option.mine {
+                    Image(systemName: "checkmark.circle.fill")
+                        .imageScale(.large)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(option.name)
-                        .fontWeight(option.leading ? .semibold : .regular)
+                        .fontWeight(option.mine ? .semibold : .regular)
                     if option.pending {
                         Text(PollWords.checking)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(option.mine ? AnyShapeStyle(Color.orange.opacity(0.8)) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
                     }
                 }
                 Spacer()
-                if option.leading {
-                    Text(PollWords.leading)
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.tint)
+                if let share {
+                    Text("\(share)%")
+                        .font(.subheadline.weight(.semibold))
+                        .monospacedDigit()
                 }
-                Text("\(option.votes)")
-                    .monospacedDigit()
-                    .foregroundStyle(.secondary)
             }
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
+            .foregroundStyle(option.mine ? AnyShapeStyle(Color.orange) : AnyShapeStyle(HierarchicalShapeStyle.primary))
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(
+                option.mine ? AnyShapeStyle(Color.orange.opacity(0.16)) : AnyShapeStyle(Color(.tertiarySystemFill)),
+                in: RoundedRectangle(cornerRadius: 14)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(option.mine ? "chosen" : "not chosen")
+        .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(option.mine ? .isSelected : [])
         .accessibilityIdentifier("poll.option.\(option.nameKey)")
     }
