@@ -14,7 +14,7 @@ feed scrolls, and two tabs, Feed and Help needed) with the feed
 (posts, their photos, the cat each names, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name) and
-Help needed (the open cases the member may see, as emergency cards), Scan a
+Help needed (every open case, as emergency cards, with "I can help"), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
@@ -29,11 +29,11 @@ my proposals (the new cats added and what became of them), the
 settings, blocked people with Unblock, signing out and deleting the
 account), Friends (one ranked list), Add friends (the invite) and a
 person's page, and "App info";
-and, for the small circle, a case for a cat that is hurt or sick, opened
-from an encounter, with "My cases" in Profile and a case's page; for
-responders, "Cases to look at" (the open cases, the closed ones, a
-case's page with who reported it and the moves); and messages on a case
-for both sides.
+and, for every member while the account has cases, a case for a cat
+that is hurt or sick, opened from an encounter or on its own, with "My
+cases" in Profile, the volunteers' switch, and the Emergency case page
+("I can help", "The cat is OK", Delete my case, Report a problem, the
+updates and the messages; an admin's "Close…").
 
 | File | |
 |---|---|
@@ -56,14 +56,14 @@ for both sides.
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
-| `HelpNeeded.swift` | Feed's Help needed: the open cases it reads (`HelpModel`), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
+| `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
+| `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
 | `ScanScreens.swift` | Scan after "Ready": "Which cat is it?", "Browse all", "New cat", the cat met and the post (`docs/ui-v4-spec.md`, §13 to §16) |
-| `Cases.swift` | cases, the reporter's side: the form opened from an encounter, a case's page (a responder's too, with its moves, and the messages of both sides), My cases, and their words |
-| `CasesResponders.swift` | cases, the responders' side: Cases to look at, the closed ones a page at a time, and a case's row |
+| `Cases.swift` | cases: the form opened from an encounter or on its own, My cases, the number to call, and every word of cases |
 | `ScanFlow.swift` | where the member is in Scan a cat once the cat is said, kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
@@ -158,9 +158,9 @@ defined, one iOS version, nothing that signs.
   launches after the invite's (`achievementsLaunch`,
   `achievementsFailed`), and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
-  their own (`testCasesIn…`, #201), four launches each since #221, and
-  so are the responders' (`testRespondersIn…`, #209), four launches
-  each since #221. The step
+  their own (`testCasesIn…`, #201), five launches each since #230, and
+  so is the Emergency case page (`testEmergencyCaseIn…`, H7, in place of
+  #209's responders' pair), five launches each. The step
   holds eighteen tests at their longest (six on each of the three Macs),
   seventeen now; past that its limit is
   raised in `.github/workflows/ios.yml`, an owner path. A TestFlight build walks
@@ -200,11 +200,11 @@ defined, one iOS version, nothing that signs.
   take), `-achievementsFail` answers every `GET /achievements` 503, and
   `-feedingOff` turns the account's `feeding` flag off,
   `-noProposals` leaves out the made-up member's earlier proposals,
-  `-casesOff` takes the member out of the cases circle,
+  `-casesOff` turns the account's `cases` flag off (`cases.open`),
   `-casesNotReady` sets no number to call, `-noCases` leaves out
-  the member's earlier cases, `-responder` makes the member a responder
-  too (`cases.responder`), and `-noOpenCases` leaves the responders no
-  open case. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
+  the member's earlier cases, `-admin` makes the member an admin
+  (`role`, who closes a case alone and reads who reported it and where
+  the cat is), and `-noOpenCases` leaves no case open. A post made is first in the stand-in's feed. The upload queue is the one thing it keeps,
   in the app's temporary folder, emptied at each launch unless
   `-keepQueue` asks for what the last launch left. What the stand-in was
   asked is at the end of App info, photos by number. A new screen that reads
@@ -294,8 +294,8 @@ defined, one iOS version, nothing that signs.
   case by its title, cat or words; while it is used no further page is
   read. "+" opens Scan (the composer is reached from Scan until the
   camera flow's pull request), and on Help needed it is a menu: "Report
-  emergency" (Scan in its case mode, `ScanView(asCase:)`, for whoever
-  may open a case; the mode rides in the cover's item, `ScanOpening`) and "Report missing", a placeholder page titled with
+  emergency" (Scan in its case mode, `ScanView(asCase:)`, while the
+  account has cases; the mode rides in the cover's item, `ScanOpening`) and "Report missing", a placeholder page titled with
   its name (not designed yet). **Scrolling folds the row** (`BarFold`,
   §4's phase 1): after more than 24 pt down past the last change of
   direction once above 60 pt; open again at 8 pt or less or after more
@@ -308,9 +308,10 @@ defined, one iOS version, nothing that signs.
   edge. **Two tabs under the row**, Feed and Help needed, `.headline`,
   the chosen one primary with a 3 pt line as wide as its word that
   slides (`matchedGeometryEffect`), a red dot after Help needed while a
-  case is open. Help needed is there only for whoever may see cases
-  (`cases.member` or `cases.responder`): Feed reads them once as it
-  opens, for the dot, and again when the tab is chosen or pulled.
+  case is open. Help needed is there for every member while the account
+  has cases (`cases.open`, H7): Feed reads them once as it opens, for
+  the dot, again when the tab is chosen or pulled, and when a case's
+  page is gone back from.
   **The post card** (`26:248`): the author's photo, "{name} met {cat}"
   with the cat in orange and a button to its page on Feed's stack
   (`post.cat.{postId}`; not on a cat's own page, and not for a new cat
@@ -320,27 +321,29 @@ defined, one iOS version, nothing that signs.
   the photos 4:5 with corners of 28 and the cat's name on a glass chip;
   the like; the words. Today's identifiers stay (`like.`, `author.`,
   `author.name.`, `menu.`, `post.when.`, `post.state.`). **Help needed**
-  (`HelpModel`): a responder reads every open case (`GET
-  /cases?state=open`), anyone else in the circle their own (`GET
-  /cases/mine`), the open ones, newest first. **The emergency card**
+  (`HelpModel`; since H7, #245): every open case (`GET /cases`), in the
+  server's order, the most urgent first. **The emergency card**
   (`26:274`, no photo, `case.{caseId}`): the red "EMERGENCY" tag and how
-  long ago ("12 min"; no distance: the phone's place is not read here),
-  a title from the first kind ("Injured cat"), "Possibly {cat} ›" to the
-  cat's page, the words, a green "On the way" once a responder said so
-  (the API says that someone is going, not how many), and the actions:
-  "I can help" (red, prominent glass) and the map (Apple's Maps at the
-  exact place) for a responder alone, who sees that place on the case's
-  page already; Share (the title and the cat, never a place) for
-  everyone. A tap opens the case's page, a responder's for a responder.
-  The trail says "help: 3 open", "feed: help needed", "help: opened a
-  case", "feed: opened a cat", "feed: report emergency", "feed: report
-  missing", never which. No change to the API. The walk, as launches of
-  the cases' and the responders' tests (the step holds eighteen tests,
-  seventeen before this): the search, the fold, a post's cat, Help
-  needed with its dot and three cards, a case opened, both menu items;
-  and a responder's "I can help". Feed's read of the cases at the start
-  is passed over where a flow's first call is checked
-  (`ScreensUITests.feedReads`).
+  long ago ("12 min"; the design's "· 180 m" is left out: the phone's
+  place is not read here), "Your case" on the member's own, a title from
+  the first kind ("Injured cat"), "Possibly {cat} ›" to the cat's page,
+  the words, the plain "Waiting over two hours" while `waiting.overdue`,
+  a green "{n} on the way" from who is going, and the actions: "I can
+  help" (red, prominent glass; `PUT /cases/{caseId}/going`, the terms
+  first; "I'm going" once said, and a tap takes it back with `DELETE`),
+  never on one's own case (the server refuses it, `own_case`); Share
+  (the title and the cat, never a place); the map (Apple's Maps) only
+  when the case carries a `place`. Nothing open: "No one needs help
+  right now."; a failure says so with Try again. A tap opens the
+  Emergency case page. The trail says "cases: help needed", "help: 5
+  open", "feed: help needed", "help: opened a case", "feed: opened a
+  cat", "feed: report emergency", "feed: report missing", and the API's
+  "api: case going 200 in … ms", never which. The walk, as a launch of
+  the cases' test: the search, the fold, a post's cat, Help needed with
+  its dot and every open case, another member's card's "I can help"
+  making "1 on the way", a case opened, both menu items. Feed's read of
+  the cases at the start is passed over where a flow's first call is
+  checked (`ScreensUITests.feedReads`).
 - **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
   app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
   `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
@@ -618,8 +621,8 @@ defined, one iOS version, nothing that signs.
   read each time the page shows ("–" until they come). **Cats met ›**:
   round photos with names, the cats of the member's own posts once each,
   the last "+N" for the rest of `catsMet`; the header opens a page not
-  designed yet. My proposals, then My cases and Cases to look at for
-  those who have them. **The settings**, each with the system's coloured
+  designed yet. My proposals, then My cases while the account has cases,
+  and the volunteers' switch (H7). **The settings**, each with the system's coloured
   tile: Language "English" and Appearance (the phone's, "System"), each a
   page not designed yet; Privacy, whose page has Blocked people; App
   info. Then Sign out, and Delete account, last and destructive. The
@@ -990,7 +993,7 @@ defined, one iOS version, nothing that signs.
 - **Cases, the reporter's side** (`Cases.swift`; #201, H2 of
   `docs/app-plan/09-cases.md`, against the routes of
   `docs/app-plan/04-api.md`, "Cases"). **Only while `GET /me` says
-  `cases.member`** (`Me.casesMember`): for anyone else there is no line
+  `cases.open`** (`Me.casesOpen`, since H7; `cases.member` before): for anyone else there is no line
   and no row, and the walk's `-casesOff` launch holds that. The web app
   has no such screens: every word is the planner's draft, in
   `CasesWords`, so one edit changes it and the coming design restyles
@@ -1023,7 +1026,8 @@ defined, one iOS version, nothing that signs.
   shows: newest first, what is wrong, "Opened {when}", the status in
   words ("Sent", "Seen by a person", "Someone is going", "Closed"); "You
   have not opened a case." when there are none, "Your cases could not
-  be loaded." with Try again. **A case's page** (`GET
+  be loaded." with Try again. **A case's page** (since H7 the Emergency
+  case page, below; as first built: `GET
   /cases/{caseId}`, each time it opens and on a pull): the four steps,
   each marked with its time when the server's `history` has it; while
   `sent`, "A person has not looked yet." and the number to call; when
@@ -1063,7 +1067,8 @@ defined, one iOS version, nothing that signs.
   kept in the queue's index with the case, as the photos' places are.
   The reporter's pages never read a case's `place` (the server never
   sends it to them): a Linux test holds that. **A responder's page**
-  shows it under who reported it (`CasePlaceSection`): a small map of
+  (until H7, which shows the place on the Emergency case page whenever
+  the server sends it) showed it under who reported it (`CasePlaceSection`): a small map of
   the system's (`CaseMap`, in `MapView.swift`, the one file that draws
   with MapKit) with a pin and the accuracy as a circle, "Within about
   {n} m", and "Open in Maps", which hands the place to Apple's Maps by
@@ -1104,71 +1109,80 @@ defined, one iOS version, nothing that signs.
   coordinate. The privacy manifest already declares a case's precise
   place (`CASE#` in `scripts/privacy_table.py`): it gains no line.
 
-- **Cases, the responders' side, and messages** (`CasesResponders.swift`
-  and `CaseView` in `Cases.swift`; #209, H3 of
-  `docs/app-plan/09-cases.md`, against #200's routes). **Only while `GET
-  /me` says `cases.responder`** (`Me.casesResponder`): for anyone else
-  there is no row, and the cases walk's member (in the circle, not a
-  responder) and its `-casesOff` launch both find none. **Cases to look
-  at**, a row after My cases in Profile, reads `GET /cases` each time it
-  shows: the open cases in the server's order (`now`, then `today`, then
-  `wait`, the oldest first within each), each with its first photo, what
-  is wrong, how urgent and how long ago, and the status in words; "No
-  open cases." when there are none; "The cases could not be loaded."
-  with Try again; a pull reads it again. **Closed** under it reads `GET
-  /cases?state=closed` a page at a time: the next with the server's
-  `cursor` when the last row comes into view, each row saying how it
-  ended. **A case's page as a responder reads it** (`CaseView(asResponder:
-  true)`): who reported it (their name and photo; "Someone who left"
-  once the account went), "{count} earlier false report(s)" when above
-  zero, the four steps with who made each, how it ended, what was
-  reported (whether the reporter can stay too), the photos and the cat;
-  never the number to call, a phone number or an address. **Moving it
-  on**: while it is open, only the moves the server allows from where
-  it is (`CatCase.moves`, forward only): "I've seen it" from `sent`,
-  "I'm going" before `going`, and "Close…", a sheet that asks how it
-  ended (the six outcomes, "A false report" asked once more in an
-  alert). Opening the page marks nothing. Each move asks for the terms
-  first, then `PUT /cases/{caseId}/status`; the page shows the case the
-  server answers. `changed` or `closed` (409, someone moved it first):
-  the page shows the case as the answer carries it (`ApiError.current`)
-  and says "Someone else updated this case."; anything else is said in
-  words under the moves and changes nothing on screen. **Messages**, on
-  the reporter's page and the responder's alike: oldest first, each with
-  who wrote it as the server names them ("You" for the reader's own,
-  set apart by its background), which side, and when; while the case is
-  open, a field of up to 280 characters and "Send" (the terms first,
-  then `POST /cases/{caseId}/messages` with a `messageId` made once for
-  each message, so a retry is the same message; a new one only once the
-  server has it). A message that fails stays in the field;
-  `rate_limited` says "That is enough messages on this case for today.";
-  `closed` (409) takes the field away and reads the page again; a closed
-  case says "This case is closed. No more messages." The stand-in's
-  responder (`-responder`) sees the member's own cases and three of
-  other people's (one just sent and most urgent, one seen whose reporter
-  left and had a false report before, which someone else moves to going
-  the first time the member moves it, and one closed), two closed a page
-  so the walk reads the second through the cursor; CA3 has a message
-  from each side and the closed CA1 one. It records "open cases",
-  "closed cases 1", "case status CA4 going", "case status CB2 changed",
-  "case message CA3 from reporter", never the words. The walk
-  (`testRespondersIn…`) lists the open cases (`cases-open`), opens CB2
-  (`case-responder`) and meets someone else's move, moves CA4 to going
-  (`case-going`) and closes it as taken to a vet (`case-close-ask`,
-  `case-closed-responder`), finds it under Closed (`cases-closed`) and
-  on the reporter's page of it with each step; sends a message on CA3
-  as its reporter (`case-messages`) and finds it on a responder's page
-  of it; reads the closed CA1's (`case-messages-closed`); and, under
-  `-noOpenCases`, "No open cases." (`cases-none`). The trail says
-  "cases: list", "cases: 5 open", "cases: closed list", "case: opened by
-  a responder", "case: moved", "case: moved first by someone else",
-  "case: message sent", "case: message not sent (closed)", "api: case
-  status 200 in … ms", "api: case status refused (changed)", "api: case
-  message refused (closed)": never what was written, how it ended or
-  about whom. A Linux test holds the outcomes, the moves and the
-  message's length to `src/common/cases.py`, matched by name. Messages
-  are content a person writes, which the privacy manifest already
-  declares: it gains no line.
+- **Cases for every member: Help needed, the Emergency case page, the
+  volunteers' switch** (H7 of `docs/app-plan/09-cases.md`, #245; the
+  owner's reshaping of 2026-12-01, against H6's routes, #235 and #239).
+  It replaces the responders' side of #209 (`CasesResponders.swift`,
+  "Cases to look at", the closed list, the moves): there is no circle
+  and no list of responders. **What is shown follows `GET /me`'s
+  `cases.open`** (`Me.casesOpen`, the account's `cases` flag), for every
+  member: Help needed and its dot, "Report emergency", the line after an
+  encounter, "A cat needs help", My cases and the switch.
+  `cases.member` and `cases.responder` are read nowhere; an admin is
+  `role == admin` (`Me.isAdmin`). Help needed is above, under Feed.
+  **The Emergency case page** (`CaseView.swift`; §9, `50:440`), one page
+  for everyone, pushed with the tab bar: the title "Emergency case" and
+  `ellipsis` with Share (the system's share of a plain sentence, the
+  title and the cat, never a place or a name), Report a problem (the
+  post's report sheet, `targetType: "case"`; not on one's own) and, for
+  the reporter alone, Delete my case, asked once more ("Delete this
+  case? It leaves everyone's list."; `DELETE /cases/{caseId}`), which
+  goes back where the page came from. Then the tag and "Open · 12 min"
+  (how it ended once closed); the title; a non-interactive map of the
+  system's (`CaseMap`) with a red pin and a glass "Open in Maps" when the
+  case carries `place`, nothing when it does not (today the server sends
+  it to admins alone; the page is right both ways); "Possibly {cat} ›";
+  the note; the photos the reporter sent; **the updates**, a coloured
+  dot, a sentence and the time when the server has one: "Seen", "{name}
+  is on the way" for each person going, "{name} says the cat is OK",
+  "Closed: {how it ended}"; then the messages in order ("You", "The
+  reporter", or the writer's name), with the field while it is open, as
+  #209 built it. **Pinned at the bottom** (`.safeAreaInset(edge:
+  .bottom)`, a soft scroll edge): "I can help" (red, prominent glass;
+  "I'm going" once said, a tap takes it back) and "The cat is OK"
+  (`PUT /cases/{caseId}/ok`; "You said the cat is OK", a tap takes it
+  back), and "1 of 2 people say the cat is OK" (`CatCase.oksToClose`,
+  the server's `OKS_TO_CLOSE`). Neither on one's own case, where the
+  page says where it stands instead ("Sent. A person has not looked
+  yet." with the number, "Seen by a person", "Someone is going", how it
+  ended) and, while `waiting.overdue`, "No one has looked at this case
+  yet." with the number to call. **An admin** also has "Close…", the
+  outcomes with "The cat is OK" first (`PUT /cases/{caseId}/status`).
+  Every action asks for the terms first. 409 `closed` reads the case
+  again and says "This case is closed."; a case that is gone (404) says
+  "This case was deleted." and goes back. Left out: the design's camera
+  button and its blurred "Photos from helpers" (helpers' photos have no
+  route yet). **The volunteers' switch** in Profile, while `cases.open`:
+  "Tell me about cats that need help" (`cases.alerts`, written with
+  `PATCH /me {caseAlerts}`; a failure puts it back and says so), and
+  under it "One notification for each new case. Notifications on this
+  phone are not set up yet." (the second sentence until N2). Profile's
+  §16a has no cases row: My cases stays one row, open and closed alike;
+  "Cases to look at" is gone. The stand-in: every member reads every
+  open case; Second Tester is on the way to the member's CA2 and already
+  says CB2's cat is OK, so the member's OK is the second and closes it;
+  the first other reader of a sent case makes it seen; `-admin` reads
+  who reported it, who made each step, and the places (CB3 has one, CB2
+  none); it records "case going CB3 on", "case ok CB2 on", "case ok CB2
+  closed", "case delete CA4", "case status CB2 closed vet", "report case
+  spam", "case alerts on". The walk (`testEmergencyCaseIn…`, in place of
+  `testRespondersIn…`, five launches each): CB3's page, "I can help" and
+  "Test Member is on the way" (`case-page`, `case-going`), Report a
+  problem; CB2 closed by the second OK (`case-ok-closed`); CA3's
+  messages (`case-messages`); CA4, overdue, deleted by its reporter
+  (`case-overdue-page`, `case-delete-ask`); as an admin, the page with
+  a place and without one (`case-place`, `case-no-place`) and Close…
+  (`case-close-ask`, `case-closed-admin`); "No one needs help right
+  now." (`home-help-none`); the switch on, and on again after Profile
+  is opened again (`profile-case-alerts`). The trail says "cases: help
+  needed", "case: opened", "case: going", "case: ok said", "case:
+  deleted", "case: reported", "case: message sent", "profile: case
+  alerts on", and the API's "api: case going 200 in … ms", "api: case
+  ok 200 in … ms": never a name, a note or a place. A Linux test holds
+  the outcomes, the number of OKs that close a case and the report's
+  `targetType` to `src/common/cases.py` and `src/common/reports.py`,
+  matched by name. No new kind of data leaves the phone: the privacy
+  manifest gains no line.
 
 ## Not here yet
 
