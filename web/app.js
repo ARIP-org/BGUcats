@@ -432,6 +432,42 @@ function reportSection(reports) {
   ]);
 }
 
+// A reported case (H6, CA8): what is wrong, the words, the photos, its
+// status, who reported the case and how many of their cases were false
+// reports. Never hidden by reports; "Leave it", or "False report", which
+// closes it as an admin's close does (and counts toward stopping its
+// reporter). Never the place: that is the case's page, in the app.
+const CASE_KINDS = {
+  hurt: "hurt or bleeding",
+  limping: "limping",
+  eyes: "eyes or nose",
+  thin: "very thin",
+  still: "not moving",
+  kitten: "a kitten alone",
+  other: "other",
+};
+const CASE_STATUS = {
+  sent: "nobody has looked yet",
+  seen: "seen",
+  going: "someone is going",
+  closed: "closed",
+  deleted: "deleted by its reporter",
+};
+const CASE_URGENCY = { now: "now", today: "today", wait: "can wait" };
+
+function caseSummary(t) {
+  const status = CASE_STATUS[t.status] || t.status || "unknown";
+  const ended = t.status === "closed" && t.outcome ? ` (${t.outcome.replace(/_/g, " ")})` : "";
+  const kinds = (t.kinds || []).map((k) => CASE_KINDS[k] || k).join(", ");
+  return `${kinds || "a cat"} · ${CASE_URGENCY[t.urgency] || t.urgency || ""} · ${status}${ended}`;
+}
+
+function caseReporter(t) {
+  const who = t.reporter ? `@${t.reporter}` : "a deleted account";
+  const count = t.falseReports ? `${plural(t.falseReports, "false report")}` : "no false reports";
+  return `Opened by ${who} · ${count}${t.stopped ? " · cases stopped" : ""}`;
+}
+
 function reportCard(r) {
   const t = r.target;
   const what =
@@ -439,7 +475,9 @@ function reportCard(r) {
       ? `Post by @${t.author || "someone"}${t.cat ? ` of ${t.cat}` : ""}`
       : t.type === "name"
         ? `The name “${t.name}”${t.cat ? ` for ${t.cat}` : ""}`
-        : `${t.type === "avatar" ? "Profile photo of" : "Person"} @${t.username || "someone"}`;
+        : t.type === "case"
+          ? "A case: a cat that needs help"
+          : `${t.type === "avatar" ? "Profile photo of" : "Person"} @${t.username || "someone"}`;
   const hiddenByReports = t.type === "post" && t.status === "hidden" && t.hiddenReason === "reports";
   const answer = (action, done) => async () => {
     await post(`/reports/${r.reportId}/resolve`, { action });
@@ -477,6 +515,21 @@ function reportCard(r) {
       ),
     );
   }
+  if (t.type === "case" && ["sent", "seen", "going"].includes(t.status)) {
+    actions.push(
+      button(
+        "False report",
+        "btn btn-danger",
+        careful(
+          "remove",
+          "Case closed as a false report",
+          "Close this case as a false report?",
+          "It closes for everyone, its reporter is told it closed, and it counts toward stopping their cases: the second false report stops them until you lift it on the People screen.",
+          "Close as false report",
+        ),
+      ),
+    );
+  }
   if (t.type === "name" && !t.gone && t.status !== "removed") {
     actions.push(
       button(
@@ -494,10 +547,12 @@ function reportCard(r) {
       hiddenByReports ? el("span", { className: "tag", textContent: "hidden until you decide" }) : null,
       t.gone ? el("span", { className: "tag", textContent: "no longer there" }) : null,
     ]),
-    t.type === "post" && t.text ? el("p", { className: "report-text", textContent: t.text }) : null,
+    t.type === "case" ? el("p", { className: "report-case", textContent: caseSummary(t) }) : null,
+    t.type === "case" ? el("p", { className: "report-case", textContent: caseReporter(t) }) : null,
+    (t.type === "post" || t.type === "case") && t.text ? el("p", { className: "report-text", textContent: t.text }) : null,
     // The pictures alone: the queue's thumbnails carry "Delete photo", which
     // takes a photo out of the dataset, and that is not what is asked here.
-    t.type === "post" && t.photos?.length
+    (t.type === "post" || t.type === "case") && t.photos?.length
       ? el(
           "div",
           { className: "grid" },
