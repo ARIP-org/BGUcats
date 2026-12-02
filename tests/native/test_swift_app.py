@@ -1347,12 +1347,25 @@ def test_the_cats_tab_is_built_on_the_systems_own_controls():
     assert ".animation(motion, value: shown.map(\\.id))" in gallery
     assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in gallery
     # Tiles: the photo at radius 20 and the name alone (§1: no place, no
-    # counters, no cat of the day).
+    # counters).
     tile = gallery.split("private struct CatTile: View {")[1]
     assert ".clipShape(RoundedRectangle(cornerRadius: 20))" in tile
     assert "Text(cat.shownName)" in tile and "area" not in tile
-    for gone in ("LazyVGrid(", "Cat of the day", "catOfTheDay", "MapView(", ".searchable("):
+    for gone in ("LazyVGrid(", "MapView(", ".searchable("):
         assert gone not in gallery, gone
+    # The cat of the day is back above the masonry (the owner, 2026-12-02),
+    # in the web app's words, while nothing is searched: the server's
+    # `catOfTheDay`, one of the cats listed. Its name and its picture, one
+    # link to its page; no place under it (§1).
+    loaded = gallery.split("case .loaded:")[1].split("\n    }\n")[0]
+    assert loaded.index("if words.isEmpty, let today = model.catOfTheDay {") < loaded.index("Masonry(columns: 2, spacing: 12) {")
+    assert "catOfTheDay = list.cats.first { $0.id == list.catOfTheDay }" in gallery
+    today = gallery.split("private struct CatOfTheDay: View {")[1].split("\n}\n")[0]
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    assert f'Text("{words["feed.cotd"]}")' in today
+    assert "NavigationLink(value: CatRoute(id: cat.id))" in today and '.accessibilityIdentifier("cats.today")' in today
+    assert "Text(cat.shownName)" in today and "area" not in today
+    assert ".clipShape(RoundedRectangle(cornerRadius: 20))" in today
     page = code["CatView.swift"]
     # The posts are the feed's own card, with its like, menu and sheets,
     # under "See all", on the same list the page read.
@@ -2432,11 +2445,24 @@ def test_social_is_the_third_tabs_first_page_with_the_designs_top_row():
     assert 'Image(systemName: "person.crop.circle.badge.plus")' in top and 'Image(systemName: "chevron.right")' in top
     assert '.accessibilityIdentifier("social.profile")' in top and '.accessibilityIdentifier("social.add-friends")' in top
     # The card: the trophy and the points, the level and its bar, the
-    # badges earned; the glow behind it a gradient, never a blur.
+    # badges earned; glass with nothing behind it: the orange glow went
+    # (the owner, 2026-12-02). Never a blur.
     card = social.split("private var achievementsCard: some View {")[1].split("\n    }\n")[0]
     assert card.index('Image(systemName: "trophy.fill")') < card.index("AchievementsWords.levelNumber(") < card.index(".filter(\\.earned)")
-    assert ".glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))" in card and "RadialGradient(" in card
+    assert ".glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))" in card
+    for gone in ("RadialGradient(", "Ellipse()", ".background {"):
+        assert gone not in card, gone
     assert ".blur(" not in social and "Material" not in social
+    # The pill folds to the photo as the page scrolls down and opens as it
+    # scrolls up, by Feed's rule (`BarFold`), with the design's spring; its
+    # words stay VoiceOver's.
+    assert "@State private var fold = BarFold()" in social and "let next = fold.follow(offset, folded: pillFolded)" in social
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in social
+    assert "if !pillFolded {" in top and ".padding(.trailing, pillFolded ? 6 : 16)" in top
+    assert top.index("AvatarView(") < top.index("if !pillFolded {") < top.index("Text(account.displayName)")
+    assert '.accessibilityLabel("\\(account.displayName), \\(SocialWords.catsMet(account.catsMet))")' in top
+    page = social.split("var body: some View {")[1].split("\n    }\n")[0]
+    assert ".onScrollGeometryChange(for: CGFloat.self)" in page and ".scrollMovesTabBar()" in page
     # The friends of this month, on Social's podium; "Friends ›" opens the
     # ranked list.
     friends = social.split("private var friendsCard: some View {")[1].split("\n    }\n")[0]
@@ -4410,6 +4436,72 @@ def test_no_file_attribute_api_needs_a_reason_apple_was_not_given():
             assert api not in text, (name, api)
 
 
+def test_photos_are_kept_by_their_address_without_its_signature():
+    # The owner (2026-12-02): photos came slowly on the feed, the gallery
+    # and a cat's page. A presigned S3 URL is signed anew in every answer,
+    # so a cache keyed by the whole URL is never hit: the web app keys on
+    # the address without its query (CLAUDE.md, "Caching lives in
+    # web/lib/"), and so does this app, in memory and on the phone.
+    photos = sources()["Photos.swift"]
+    net = photos.split("final class NetPhotos: Photos {")[1].split("\nactor PhotoLoads {")[0]
+    loads = photos.split("actor PhotoLoads {")[1].split("\n/// The photos' files")[0]
+    files = photos.split("final class PhotoFiles")[1].split("\n/// For UI tests")[0]
+    assert '"\\(url.host ?? "")\\(url.path) \\(Int(size.width))x\\(Int(size.height))" as NSString' in net
+    assert 'SHA256.hash(data: Data("\\(url.host ?? "")\\(url.path)".utf8))' in files
+    for part in (net, loads, files):
+        for signed in ("url.query", "absoluteString", "relativeString"):
+            assert signed not in part, signed
+    # Memory: the decoded pictures, by the size they were made for, in an
+    # NSCache with a limit, which empties itself when the phone needs it.
+    assert "NSCache<NSString, UIImage>()" in net and "drawn.totalCostLimit = 128 * 1024 * 1024" in net
+    # The phone: the Caches folder (never backed up, emptied by iOS when it
+    # needs the room), a limit counted by the app itself in its own index,
+    # never by the file system's dates or sizes (the test above).
+    assert "FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)" in files
+    assert 'appendingPathComponent("photos", isDirectory: true)' in files
+    assert "static let limit = 200 * 1024 * 1024" in files and '"index.json"' in files
+    assert "while total > PhotoFiles.limit / 4 * 3, !order.isEmpty {" in files
+    # One download at a time per photo, read from the phone first and kept
+    # there after; no URL cache, which would key on the signed address.
+    assert "if let waiting = running[name] {" in loads and "settings.urlCache = nil" in loads
+    assert loads.index("files.read(name)") < loads.index("PhotoLoads.session.data(for: request)") < loads.index("files.write(data, name)")
+    # Decoded away from the screen's thread, made as large as it is drawn
+    # and never larger than it is (ImageIO's thumbnail), not decoded whole
+    # on the screen's thread when first drawn.
+    assert "Task.detached(priority: .userInitiated) {\n            NetPhotos.picture(data, filling: size)" in net
+    for option in ("CGImageSourceCreateThumbnailAtIndex(", "kCGImageSourceThumbnailMaxPixelSize", "kCGImageSourceShouldCacheImmediately: true", "kCGImageSourceCreateThumbnailWithTransform: true"):
+        assert option in net, option
+    assert "let scale = min(1, max(Double(size.width) / width, Double(size.height) / height))" in net
+    assert "UIImage(data:" not in net
+    # A picture that is not one is not kept, so it is downloaded again.
+    assert "files.remove(name)" in net
+    # A photo's view measures its place, asks for that many pixels, draws
+    # from memory at once, and shows the small thumbnail until the photo.
+    view = photos.split("struct PhotoView: View {")[1].split("\n/// A person's round picture")[0]
+    assert "GeometryReader { space in" in view and "@Environment(\\.displayScale)" in view
+    assert ".task(id: Wanted(url: url, preview: preview, size: size)) {" in view
+    assert "url.flatMap({ photos.kept($0, filling: size) }) ?? image ?? preview.flatMap({ photos.kept($0, filling: size) })" in view
+    code = sources()
+    feed = code["FeedView.swift"]
+    assert "preview: post.photos[0].thumb)" in feed and "preview: photo.thumb)" in feed
+    assert code["CatsView.swift"].count("PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos, preview: cat.cover)") == 2
+    assert "PhotoView(url: cover, photos: photos, preview: cat.cover)" in code["CatView.swift"]
+    # The next three posts' first photos are fetched as a card shows,
+    # unless the phone has them already.
+    ahead = feed_view().split("private func fetchAhead(after card: FeedCard) {")[1].split("\n    }\n")[0]
+    assert ".prefix(3)" in ahead and "world.photos.prefetch(" in ahead
+    assert "fetchAhead(after: card)" in feed_view()
+    assert "guard !files.has(name) else { return }" in net
+    # UI tests keep their drawn pictures: the protocol's defaults, and no
+    # network; the model still reads a labeled photo whole, kept nowhere.
+    drawn = photos.split("final class DrawnPhotos: Photos {")[1].split("\n/// One picture,")[0]
+    assert "URLSession" not in drawn and "func kept(" not in drawn
+    defaults = photos.split("extension Photos {")[1].split("\n}\n")[0]
+    assert "await image(url)" in defaults and "func prefetch(_ urls: [URL]) {}" in defaults
+    whole = net.split("func data(_ url: URL) async -> Data? {")[1].split("\n    }\n")[0]
+    assert "URLSession.shared.data(for: request)" in whole and "files" not in whole
+
+
 def test_the_model_is_credited_as_its_licence_asks():
     info = sources()["AppInfoView.swift"]
     assert "MegaDescriptor" in info and "CC BY-NC 4.0" in info
@@ -4488,8 +4580,41 @@ def test_three_tabs_and_scan_is_an_action_over_them():
         assert tab in tabs, tab
     assert "if chosen == .scan {\n                scanning = ScanOpening(asCase: false)" in tabs
     assert ".fullScreenCover(item: $scanning) { opening in" in tabs
-    assert ".tabBarMinimizeBehavior(.onScrollDown)" in tabs and ".tint(.orange)" in tabs
+    assert ".tabBarFollowsScroll()" in tabs and ".tint(.orange)" in tabs
     assert tabs.count("Tab(") == 3
+
+
+def test_the_tab_bar_grows_again_as_soon_as_a_page_scrolls_up():
+    # The owner, on TestFlight (2026-12-02): the system's `.onScrollDown`
+    # grew the bar back only at the very top; he wants it back as soon as
+    # a page scrolls up, as Reddit's. The pages say which way they go, and
+    # the tabs hold the bar open (`.never`) after more than 24 pt up, and
+    # give it back to `.onScrollDown` after more than 24 pt down or at the
+    # top: Feed's row's thresholds (§4).
+    motion = sources()["TabBarMotion.swift"]
+    assert ".tabBarMinimizeBehavior(motion.heldOpen ? TabBarMinimizeBehavior.never : TabBarMinimizeBehavior.onScrollDown)" in motion
+    assert ".environment(\\.tabBarMotion, motion)" in motion
+    assert "static let threshold: CGFloat = 24" in motion and "static let top: CGFloat = 8" in motion
+    follow = motion.split("func scrolled(from old: CGFloat, to new: CGFloat) {")[1].split("\n    }\n")[0]
+    assert "if new <= TabBarMotion.top {" in follow and "hold(false)" in follow
+    assert "if goingDown != down {" in follow and "travel = 0" in follow
+    assert "if travel > TabBarMotion.threshold {\n            hold(!down)" in follow
+    # Only a change draws: following the offset publishes nothing.
+    assert "if heldOpen != open {\n            heldOpen = open" in motion
+    # A bounce past either end, or a pull to refresh, is not a scroll.
+    assert "min(max(geometry.contentOffset.y, top), bottom) - top" in motion
+    # A page that is gone gives the bar back to the system's rule, so no
+    # page that says nothing is left with a bar held open.
+    assert ".onDisappear {\n                motion?.reset()" in motion
+    # The pages under the tabs that scroll say so: Feed and Help needed,
+    # the gallery, a cat's page, Social and Profile.
+    code = sources()
+    assert feed_view().count(".scrollMovesTabBar()") == 2
+    for name in ("CatsView.swift", "CatView.swift", "SocialView.swift", "ProfileView.swift"):
+        assert code[name].count(".scrollMovesTabBar()") == 1, name
+    # Not inside Scan's cover, which has no tab bar.
+    for name in ("ScanView.swift", "ScanScreens.swift"):
+        assert ".scrollMovesTabBar()" not in code[name], name
 
 
 # ------------------------------------------------- Feed, the v4 design (#230)

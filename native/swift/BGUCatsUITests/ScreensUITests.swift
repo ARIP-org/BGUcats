@@ -568,7 +568,8 @@ final class ScreensUITests: XCTestCase {
     }
 
     /// Cats (the v4 design, §6 and §7): the gallery, two columns of the
-    /// made-up campus's three cats, their names alone, no cat of the day;
+    /// made-up campus's three cats, their names alone, under the cat of
+    /// the day (Shachor, back since 2026-12-02);
     /// its sort menu, the design's four with "Most met" checked, and
     /// "Name" chosen; Mitzi's page: the cover, her name, her likes and
     /// GPA pills, About with Posts and Last seen, the feeding card, the
@@ -586,7 +587,11 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Not built yet"].exists, "Cats still says it is not built.")
         XCTAssertTrue(find(app, "gallery.c2").exists, "The gallery has no Shachor. \(onScreen(app))")
         XCTAssertTrue(find(app, "gallery.c3").exists, "The gallery has no cat with no name. \(onScreen(app))")
-        XCTAssertFalse(app.staticTexts["Cat of the day"].exists, "The gallery still has a cat of the day (§1). \(onScreen(app))")
+        // The cat of the day, above the masonry (the owner, 2026-12-02).
+        let today = find(app, "cats.today")
+        XCTAssertTrue(today.exists, "The gallery has no cat of the day. \(onScreen(app))")
+        XCTAssertTrue(app.staticTexts["Cat of the day"].exists, "The cat of the day has no heading. \(onScreen(app))")
+        XCTAssertLessThan(today.frame.minY, mitzi.frame.minY, "The cat of the day is not above the masonry. \(onScreen(app))")
         XCTAssertFalse(find(app, "cats.map").exists, "The gallery still has the map's button: it is on a cat's page. \(onScreen(app))")
         // The name alone: no place under a tile (§1).
         XCTAssertFalse(app.staticTexts["Aranne Library"].exists, "A tile names a place. \(onScreen(app))")
@@ -760,6 +765,7 @@ final class ScreensUITests: XCTestCase {
         field.tap()
         field.typeText("Mitz")
         XCTAssertTrue(gone(find(app, "gallery.c2")), "A search for Mitzi left Shachor. \(onScreen(app))")
+        XCTAssertFalse(find(app, "cats.today").exists, "A search left the cat of the day. \(onScreen(app))")
         XCTAssertTrue(mitzi.exists, "A search for Mitzi left her out. \(onScreen(app))")
         XCTAssertFalse(find(app, "gallery.c3").exists, "A search for Mitzi left the cat with no name. \(onScreen(app))")
         keep(app, "cats-search-\(look)")
@@ -3056,10 +3062,10 @@ final class ScreensUITests: XCTestCase {
     }
 
     /// A tab's button. The bar shrinks to the open tab once a page is
-    /// scrolled down (`.tabBarMinimizeBehavior(.onScrollDown)`, the design's
-    /// §3), and the other tabs are not there until it grows again: the
-    /// page is scrolled back up until they are, and failing that the small
-    /// bar is tapped, which grows it (the walk, 2026-12-01).
+    /// scrolled down (`tabBarFollowsScroll`, the design's §3), and the
+    /// other tabs are not there until it grows again, as a page scrolls
+    /// up: the page is scrolled back up until they are, and failing that
+    /// the small bar is tapped, which grows it (the walk, 2026-12-01).
     private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
         let button = app.tabBars.buttons[name]
         // No bar yet (the app still opening): the caller waits for it.
