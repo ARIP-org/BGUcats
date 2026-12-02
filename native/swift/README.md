@@ -279,14 +279,16 @@ defined, one iOS version, nothing that signs.
   read. "+" opens Scan (the composer is reached from Scan until the
   camera flow's pull request), and on Help needed it is a menu: "Report
   emergency" (Scan in its case mode, `ScanView(asCase:)`, for whoever
-  may open a case) and "Report missing", a placeholder page titled with
+  may open a case; the mode rides in the cover's item, `ScanOpening`) and "Report missing", a placeholder page titled with
   its name (not designed yet). **Scrolling folds the row** (`BarFold`,
   §4's phase 1): after more than 24 pt down past the last change of
   direction once above 60 pt; open again at 8 pt or less or after more
   than 24 pt up; the design's spring, a 0.2 s cross-fade with Reduce
   Motion. Folded, the pill is a magnifier joined to "+" in one piece of
-  glass (`GlassEffectContainer`, `glassEffectID`, `glassEffectUnion`),
-  the tabs fade up 20 pt, and the solid header gives way to a soft scroll
+  glass (`GlassEffectContainer`, `glassEffectID`, `glassEffectUnion`;
+  both pieces capsules, since a union is drawn in its pieces' shape and
+  two circles came out as one empty circle between the glyphs), the
+  tabs fade up 20 pt, and the solid header gives way to a soft scroll
   edge. **Two tabs under the row**, Feed and Help needed, `.headline`,
   the chosen one primary with a 3 pt line as wide as its word that
   slides (`matchedGeometryEffect`), a red dot after Help needed while a
