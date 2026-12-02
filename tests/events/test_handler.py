@@ -33,17 +33,17 @@ def test_a_batch_is_counted_by_kind(caplog):
             change("POST#P1", "META", "1"),
             change("POST#P2", "META", "2", "MODIFY"),
             change("CAT#C1", "VOTE#U1", "3"),
-            change("USER#U1", "FRIEND#U2", "4"),
+            change("CAT#C1", "VOTE#U2", "4", "REMOVE"),
         ]
     }
     assert handler.handler(event, None) == {"batchItemFailures": []}
     assert summary(caplog) == {
         "records": 4,
         "kinds": {
-            "friend:INSERT": 1,
             "post:INSERT": 1,
             "post:MODIFY": 1,
             "vote:INSERT": 1,
+            "vote:REMOVE": 1,
         },
         "failed": 0,
     }
