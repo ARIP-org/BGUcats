@@ -278,7 +278,16 @@ defined, one iOS version, nothing that signs.
 - **A post's menu is the system's** (`Menu` on an ellipsis in the
   card's header). Delete, on the member's own post, asks with the
   system's alert, takes the card off at once and puts it back with the
-  server's words if it refuses. Report, on anyone else's, opens a sheet
+  server's words if it refuses. Once deleted, the post leaves **every**
+  list of posts (`Posts` in `FeedView.swift`): those on screen hear it,
+  one out of sight drops it when it shows next, and a list read again
+  leaves it out. Until 2026-12-02 only the list it was deleted in let it
+  go, and Feed, which never reads itself again unasked, kept it: a post
+  deleted in My posts was still in Feed, and the owner could not delete
+  "some posts" (build 134). The server's lists read each post itself for
+  the same reason (`_posts_now`). A single photo on a card takes no
+  touch: drawn to fill and clipped, it reached over the menu above it
+  for touches. Report, on anyone else's, opens a sheet
   with the server's fixed reasons (`src/common/reports.py`) in the web
   app's words and order, and an optional note of up to 280 characters;
   the report's id is made when the sheet opens, and the answer is always
