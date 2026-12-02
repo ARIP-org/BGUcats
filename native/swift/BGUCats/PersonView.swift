@@ -2,13 +2,15 @@ import SwiftUI
 import UIKit
 
 /// A person's page (`GET /users/{userId}`; the web app's `PersonPage` in
-/// web/social/friends.js, and its words), opened from the friends page:
-/// their face, name and username; chips for the cats they found, since
-/// when the two are friends, the friends in common and "This is you"; and
-/// their posts (`GET /users/{userId}/posts`) on the feed's own card. The
-/// same menu as a friend's row is in the bar, Remove only while they are
-/// friends; blocked, their page goes and the friends page is back. A person
-/// who is not here any more says so.
+/// web/social/friends.js, and its words), opened from the friends page,
+/// Social's podium or a post's author: Profile's layout without the
+/// settings (docs/ui-v4-spec.md, §16a): their face, 104 pt, their name as a
+/// large title and "@username"; a card of the cats they found, since when
+/// the two are friends and the friends in common; "This is you" on one's
+/// own; and their posts (`GET /users/{userId}/posts`) on the feed's own
+/// card. The same menu as a friend's row is the bar's `ellipsis`, Remove
+/// only while they are friends; blocked, their page goes and the page it
+/// came from is back. A person who is not here any more says so.
 struct PersonView: View {
     let world: World
     /// As the friends page had them: the bar's title until the page is read.
@@ -104,45 +106,80 @@ struct PersonView: View {
         }
     }
 
-    /// The face, the names, and the chips the server's answer earns.
+    /// The face, the names, and the counters the server's answer earns.
     private func header(_ detail: PersonDetail) -> some View {
-        VStack(spacing: 12) {
-            AvatarView(person: detail.person, photos: world.photos, size: 96)
+        VStack(spacing: 14) {
+            AvatarView(person: detail.person, photos: world.photos, size: 104)
             VStack(spacing: 2) {
                 Text(detail.person.shownName)
-                    .font(.title2.weight(.bold))
+                    .font(.largeTitle.bold())
+                    .multilineTextAlignment(.center)
                     .accessibilityIdentifier("person.name")
                 if let username = detail.person.username {
                     Text("@\(username)")
-                        .font(.subheadline)
+                        .font(.headline)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("person.username")
                 }
             }
-            ChipsLayout(spacing: 8) {
-                chip(FriendsWords.plural(FriendsWords.personFoundOne, FriendsWords.personFoundOther, detail.found), id: "found", accent: true)
+            if detail.me {
+                Text(FriendsWords.thisIsYou)
+                    .font(.subheadline.weight(.medium))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.orange.opacity(0.18), in: Capsule())
+                    .accessibilityIdentifier("person.you")
+            }
+            HStack(spacing: 0) {
+                counter(
+                    "\(detail.found)",
+                    PersonWords.cats,
+                    said: FriendsWords.plural(FriendsWords.personFoundOne, FriendsWords.personFoundOther, detail.found),
+                    id: "found"
+                )
                 if detail.friend, let since = detail.friendSince {
-                    chip(FriendsWords.fill(FriendsWords.friendsSince, ["date": PersonView.monthYear(since)]), id: "since")
+                    Divider()
+                    counter(
+                        PersonView.monthYear(since),
+                        PersonWords.since,
+                        said: FriendsWords.fill(FriendsWords.friendsSince, ["date": PersonView.monthYear(since)]),
+                        id: "since"
+                    )
                 }
                 if let mutual = detail.mutual, mutual > 0 {
-                    chip(FriendsWords.plural(FriendsWords.mutualOne, FriendsWords.mutualOther, mutual), id: "mutual")
-                }
-                if detail.me {
-                    chip(FriendsWords.thisIsYou, id: "you")
+                    Divider()
+                    counter(
+                        "\(mutual)",
+                        PersonWords.inCommon,
+                        said: FriendsWords.plural(FriendsWords.mutualOne, FriendsWords.mutualOther, mutual),
+                        id: "mutual"
+                    )
                 }
             }
+            .padding(.vertical, 12)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
         }
         .padding(.horizontal)
         .frame(maxWidth: .infinity)
     }
 
-    private func chip(_ words: String, id: String, accent: Bool = false) -> some View {
-        Text(words)
-            .font(.subheadline.weight(.medium))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(accent ? Color.accentColor.opacity(0.18) : Color(uiColor: .tertiarySystemFill), in: Capsule())
-            .accessibilityIdentifier("person.chip.\(id)")
+    /// A column of the card: the number large, what it counts under it;
+    /// read as the web app's chip says it ("9 cats found").
+    private func counter(_ value: String, _ title: String, said: String, id: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.title2.bold())
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(said)
+        .accessibilityIdentifier("person.stat.\(id)")
     }
 
     /// Their posts, newest first, on the feed's card.
@@ -302,56 +339,10 @@ final class PersonModel: ObservableObject {
     }
 }
 
-/// Chips in rows, each row centred, a new row when the next chip does not
-/// fit.
-struct ChipsLayout: Layout {
-    var spacing: CGFloat = 8
-
-    private struct Row {
-        var items: [Int] = []
-        var width: CGFloat = 0
-        var height: CGFloat = 0
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let lines = rows(width: proposal.width ?? .infinity, subviews: subviews)
-        let height = lines.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(lines.count - 1, 0))
-        let width = lines.map(\.width).max() ?? 0
-        return CGSize(width: proposal.width ?? width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(width: bounds.width, subviews: subviews) {
-            var x = bounds.minX + max(0, bounds.width - row.width) / 2
-            for index in row.items {
-                let size = subviews[index].sizeThatFits(.unspecified)
-                subviews[index].place(
-                    at: CGPoint(x: x, y: y + (row.height - size.height) / 2),
-                    proposal: ProposedViewSize(size)
-                )
-                x += size.width + spacing
-            }
-            y += row.height + spacing
-        }
-    }
-
-    private func rows(width: CGFloat, subviews: Subviews) -> [Row] {
-        var rows: [Row] = []
-        var row = Row()
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(.unspecified)
-            if !row.items.isEmpty && row.width + spacing + size.width > width {
-                rows.append(row)
-                row = Row()
-            }
-            row.width = row.items.isEmpty ? size.width : row.width + spacing + size.width
-            row.items.append(index)
-            row.height = max(row.height, size.height)
-        }
-        if !row.items.isEmpty {
-            rows.append(row)
-        }
-        return rows
-    }
+/// The design's words for the card on a person's page (docs/ui-v4-spec.md,
+/// §16a), which the web app does not have: each column's name.
+enum PersonWords {
+    static let cats = "Cats"
+    static let since = "Friends since"
+    static let inCommon = "In common"
 }

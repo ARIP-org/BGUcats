@@ -12,21 +12,20 @@ name: iOS
 #   cannot be compiled on Linux, so this is where a change learns whether
 #   it builds. No secrets, no signing, nothing uploaded. Runs on a pull
 #   request, and before every upload.
-# - walk: on a pull request, three Macs at once walk the Swift app's UI
-#   tests through every screen in a simulator, in light and dark, each a
-#   third of the tests, keeping a picture of each screen. This is where
-#   anyone sees a screen before it is merged. An upload walks nothing:
-#   every change walked every screen on its own pull request (the reviewer
-#   passes none whose walk failed).
+# - walk: OFF unless the repository variable IOS_WALK is "on" (the owner,
+#   2026-12-02: a walk cost each change about an hour, and he tests every
+#   build on his phone instead). When on: on a pull request, three Macs at
+#   once walk the Swift app's UI tests through every screen in a
+#   simulator, in light and dark, each a third of the tests, keeping a
+#   picture of each screen.
 # - simulator: builds the packed app unsigned and starts it in an iPhone
 #   simulator. No secrets. On a pull request only.
 # - testflight: archives the Swift app, signs it and uploads to TestFlight.
-#   Only from main and only when started by hand (Actions → iOS → Run
-#   workflow): the `testflight` environment holds the App Store Connect key
-#   and accepts `main` alone.
-#
-# Nothing here runs on every merge: a build is for a change to the iPhone
-# app, or for an upload. docs/deploy.md, "The iPhone app".
+#   Only from main: on every merge that changes the iPhone app (the owner,
+#   2026-12-02: every pull request is delivered, he tests it on his phone
+#   and says what is wrong), and when started by hand (Actions → iOS → Run
+#   workflow). The `testflight` environment holds the App Store Connect key
+#   and accepts `main` alone. docs/deploy.md, "The iPhone app".
 
 on:
   pull_request:
@@ -36,6 +35,13 @@ on:
       - "scripts/ios_screenshots.py"
       - "scripts/ios_archive.py"
       - "scripts/ios_walk.py"
+      - ".github/workflows/ios.yml"
+  # A merge that changes the Swift app goes to TestFlight (testflight below).
+  push:
+    branches: [main]
+    paths:
+      - "native/swift/**"
+      - "scripts/ios_archive.py"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
 
@@ -262,7 +268,8 @@ jobs:
   # account: three walking leave room for the other checks.
   walk:
     needs: changes
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
+    # Off unless the repository variable IOS_WALK is "on" (2026-12-02).
+    if: ${{ !cancelled() && vars.IOS_WALK == 'on' && github.event_name == 'pull_request' && needs.changes.outputs.code != 'false' }}
     runs-on: macos-26
     timeout-minutes: 130
     strategy:
@@ -413,7 +420,8 @@ jobs:
     # up the chain skips one with a plain `if`. So on 2026-12-01 the first
     # upload after `changes` came in built the app and then skipped this,
     # and nothing reached TestFlight.
-    if: ${{ !cancelled() && needs.swift.result == 'success' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    # A merge to main that changes the Swift app, or a run started by hand.
+    if: ${{ !cancelled() && needs.swift.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event_name == 'push') && github.ref == 'refs/heads/main' }}
     runs-on: macos-26
     timeout-minutes: 45
     # Holds the App Store Connect key; its branch rule admits `main` only.

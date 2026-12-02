@@ -1,12 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// "Invite friends" (the web app's `InviteSheet` in web/social/friends.js,
-/// and its words), opened from the friends page: the member's own link,
-/// to share with the system's share sheet or copy; and a field for a link a
-/// friend sent, which makes the two friends (`POST /invites/{code}/accept`).
-/// Until a link can open the app by itself (N4), pasting is how a link
-/// reaches it. The system's own `List`, `ShareLink`, `TextField` and buttons.
+/// Add friends (docs/ui-v4-spec.md, §16c; the web app's `InviteSheet` in
+/// web/social/friends.js, and its words), pushed from Social's circle or
+/// the friends page's: the invite card, whose Share hands the member's own
+/// link to the system's share sheet, the link itself with Copy link; and a
+/// field for a link a friend sent, which makes the two friends (`POST
+/// /invites/{code}/accept`), then goes back to the page it came from. Until
+/// a link can open the app by itself (N4), pasting is how a link reaches
+/// it. A search by username and friends from the phone's contacts need
+/// the API and a permission this app does not have yet. The system's own
+/// `List`, `ShareLink`, `TextField` and buttons.
 ///
 /// The pasteboard is written on "Copy link" and never read: the member
 /// pastes into the field with the system's own Paste, so iOS shows no
@@ -16,7 +20,7 @@ struct InviteView: View {
     let session: Session
     @StateObject private var model: InviteModel
     @Environment(\.dismiss) private var dismiss
-    /// A friend made: the friends page reads again and says so.
+    /// A friend made: the page it came from reads again and says so.
     private let added: (Person) -> Void
 
     init(world: World, session: Session, added: @escaping (Person) -> Void) {
@@ -32,82 +36,94 @@ struct InviteView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    Text(InviteWords.body)
-                    if let link {
-                        HStack(spacing: 10) {
-                            Image(systemName: "link")
-                                .foregroundStyle(.secondary)
-                            Text(link.absoluteString)
-                                .font(.callout.monospaced())
-                                .textSelection(.enabled)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(link.absoluteString)
-                        .accessibilityIdentifier("invite.link")
-                    }
-                }
+        List {
+            Section {
+                card
                 if let link {
-                    Section {
-                        // Neither sharing nor copying needs the terms or the
-                        // network: the link is the phone's own.
-                        ShareLink(
-                            item: link,
-                            subject: Text(InviteWords.appName),
-                            message: Text(InviteWords.shareText)
-                        ) {
-                            Label(InviteWords.share, systemImage: "square.and.arrow.up")
-                        }
-                        .simultaneousGesture(TapGesture().onEnded {
-                            world.trail.mark("invite: shared")
-                        })
-                        .accessibilityIdentifier("invite.share")
-                        Button {
-                            model.copy(link)
-                        } label: {
-                            Label(model.copied ? InviteWords.copied : InviteWords.copy, systemImage: model.copied ? "checkmark" : "doc.on.doc")
-                        }
-                        .accessibilityIdentifier("invite.copy")
+                    HStack(spacing: 10) {
+                        Text(link.absoluteString)
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .textSelection(.enabled)
                     }
-                }
-                Section {
-                    TextField(InviteWords.pasteHere, text: $model.pasted)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .submitLabel(.done)
-                        .onSubmit(add)
-                        .accessibilityIdentifier("invite.field")
-                    Button(InviteWords.add, action: add)
-                        .disabled(model.busy || model.pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("invite.add")
-                } header: {
-                    Text(InviteWords.haveLink)
-                } footer: {
-                    if let said = model.said {
-                        Text(said)
-                            .accessibilityIdentifier("invite.said")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(link.absoluteString)
+                    .accessibilityIdentifier("invite.link")
+                    Button {
+                        model.copy(link)
+                    } label: {
+                        Label(model.copied ? InviteWords.copied : InviteWords.copy, systemImage: model.copied ? "checkmark" : "doc.on.doc")
                     }
+                    .accessibilityIdentifier("invite.copy")
                 }
             }
-            .navigationTitle(InviteWords.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close", systemImage: "xmark") {
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("invite.close")
+            Section {
+                TextField(InviteWords.pasteHere, text: $model.pasted)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .submitLabel(.done)
+                    .onSubmit(add)
+                    .accessibilityIdentifier("invite.field")
+                Button(InviteWords.add, action: add)
+                    .disabled(model.busy || model.pasted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("invite.add")
+            } header: {
+                Text(InviteWords.haveLink)
+            } footer: {
+                if let said = model.said {
+                    Text(said)
+                        .accessibilityIdentifier("invite.said")
                 }
             }
         }
-        // The root's dialog cannot come up over a sheet: this one does,
-        // and the root's stays down while the sheet is up.
-        .onAppear { session.termsSheet(true) }
-        .onDisappear { session.termsSheet(false) }
-        .termsDialog(session, inSheet: true)
+        .navigationTitle(InviteWords.pageTitle)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// The invite card (§16c): the link's symbol, "Invite with a link",
+    /// "They join as your friend", and Share, prominent and orange.
+    /// Neither sharing nor copying needs the terms or the network: the link
+    /// is the phone's own.
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 14) {
+                Image(systemName: "link")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .frame(width: 44, height: 44)
+                    .background(Color.orange.opacity(0.15), in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(InviteWords.cardTitle)
+                        .font(.headline)
+                    Text(InviteWords.cardBody)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            if let link {
+                ShareLink(
+                    item: link,
+                    subject: Text(InviteWords.appName),
+                    message: Text(InviteWords.shareText)
+                ) {
+                    Text(InviteWords.shareButton)
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.orange)
+                .controlSize(.large)
+                .simultaneousGesture(TapGesture().onEnded {
+                    world.trail.mark("invite: shared")
+                })
+                .accessibilityIdentifier("invite.share")
+            }
+        }
+        .padding(.vertical, 6)
     }
 
     private func add() {
@@ -120,7 +136,7 @@ struct InviteView: View {
     }
 }
 
-/// What the invite sheet sends and says.
+/// What Add friends sends and says.
 @MainActor
 final class InviteModel: ObservableObject {
     /// What the member pasted or typed: a whole link, or the code alone.
@@ -242,15 +258,12 @@ enum Invite {
 }
 
 /// The web app's words for the invite (web/i18n/en.json), as written
-/// there; a Linux test holds them to it.
+/// there, and the design's for Add friends; a Linux test holds them to both.
 enum InviteWords {
     static let appName = "BGU Cats"
-    static let title = "Invite friends"
-    static let body = "Anyone who joins with your link becomes your friend automatically."
     static let note = "Invite friends to see who finds the most cats."
     static let copy = "Copy link"
     static let copied = "Copied"
-    static let share = "Share…"
     static let shareText = "Find campus cats with me on BGU Cats."
     static let haveLink = "Got a link from a friend?"
     static let pasteHere = "Paste it here"
@@ -259,4 +272,10 @@ enum InviteWords {
     static let linkGone = "That link does not work."
     static let linkOwn = "That is your own link."
     static let slowDown = "That's enough for now. Try again later."
+    /// The design's words for the page and its card (docs/ui-v4-spec.md,
+    /// §16c), which the web app does not have.
+    static let pageTitle = "Add friends"
+    static let cardTitle = "Invite with a link"
+    static let cardBody = "They join as your friend"
+    static let shareButton = "Share"
 }
