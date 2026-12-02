@@ -301,6 +301,9 @@ struct ProposalBody: Codable, Equatable {
     /// A campus place's id, or "elsewhere".
     let regionId: String?
     let traits: [String]
+    /// What the member says of the cat; nil when nothing. Absent from a
+    /// proposal queued before this existed.
+    var about: String? = nil
 
     var body: [String: Any] {
         var body: [String: Any] = [
@@ -318,6 +321,9 @@ struct ProposalBody: Codable, Equatable {
         }
         if !traits.isEmpty {
             body["traits"] = traits
+        }
+        if let about, !about.isEmpty {
+            body["about"] = about
         }
         return body
     }
@@ -2347,7 +2353,8 @@ final class StandInBackend: Backend {
         let placeKnown = proposal.regionId.map { region in region == Campus.elsewhere.id || Campus.places.contains { $0.id == region } } ?? true
         let traitsKnown = proposal.traits.allSatisfy { trait in Campus.traits.contains { $0.id == trait } }
         guard ScanFlow.isUlid(proposal.proposalId), coatKnown, placeKnown, traitsKnown,
-              (proposal.nameIdea ?? "").unicodeScalars.count <= ScanFlow.nameLimit
+              (proposal.nameIdea ?? "").unicodeScalars.count <= ScanFlow.nameLimit,
+              ScanFlow.length(proposal.about ?? "") <= ScanFlow.aboutLimit
         else {
             keep("proposal refused")
             throw ApiError(status: 400, code: nil, message: "the new cat's answers are not ones the server takes")
@@ -2372,6 +2379,7 @@ final class StandInBackend: Backend {
                 "coat": proposal.coat.map { $0 as Any } ?? NSNull(),
                 "regionId": proposal.regionId.map { $0 as Any } ?? NSNull(),
                 "traits": proposal.traits,
+                "about": proposal.about ?? "",
                 "status": "open",
                 "catId": NSNull(),
                 "createdAt": ISO8601DateFormatter().string(from: start),
@@ -2380,7 +2388,9 @@ final class StandInBackend: Backend {
         }
         let name = (proposal.nameIdea ?? "").isEmpty ? "no-name" : "name"
         let traits = proposal.traits.isEmpty ? "none" : proposal.traits.joined(separator: ",")
-        keep("proposal \(number) \(name) coat \(proposal.coat ?? "none") region \(proposal.regionId ?? "none") traits \(traits)")
+        // "about" only when said, so a record without one reads as before.
+        let about = proposal.about == nil ? "" : " about"
+        keep("proposal \(number) \(name) coat \(proposal.coat ?? "none") region \(proposal.regionId ?? "none") traits \(traits)\(about)")
         return 200
     }
 

@@ -271,6 +271,16 @@ struct NewCatSheet: View {
                     Text("It becomes the first option of the cat's name poll.")
                 }
                 Section {
+                    TextField("About · optional", text: about, prompt: Text("What is it like? Where do you see it?"), axis: .vertical)
+                        .lineLimit(3...8)
+                        .accessibilityLabel("About · optional")
+                        .accessibilityIdentifier("new.about")
+                } header: {
+                    Text("About")
+                } footer: {
+                    Text("It becomes the cat's description on its page.")
+                }
+                Section {
                     Picker("Coat", selection: $proposal.coat) {
                         Text("Not said").tag(String?.none)
                         ForEach(Campus.coats) { choice in
@@ -348,6 +358,14 @@ struct NewCatSheet: View {
     private var nameIdea: Binding<String> {
         Binding(get: { proposal.nameIdea }, set: { now in
             proposal.nameIdea = ScanFlow.cut(now, to: ScanFlow.nameLimit)
+        })
+    }
+
+    /// Cut to what the server takes, as the name idea is.
+    private var about: Binding<String> {
+        Binding(get: { proposal.about ?? "" }, set: { now in
+            let kept = ScanFlow.cut(now, to: ScanFlow.aboutLimit)
+            proposal.about = kept.isEmpty ? nil : kept
         })
     }
 

@@ -474,8 +474,10 @@ defined, one iOS version, nothing that signs.
     cat) and Location. Nothing is sent before "Post", which sends the
     photos as one encounter with the cat said and the post behind them.
     Leaving with photos or words asks first. A new post keeps no draft.
-  - **New cat is a whole page**: the name to suggest, its coat, where it
-    hangs out and its traits, all in sight.
+  - **New cat is a whole page**: the name to suggest, what it is like
+    ("About", up to 280 characters, which becomes the cat's description
+    on its page once an admin adds it), its coat, where it hangs out and
+    its traits, all in sight.
   - **Photos are sent at most 2048 px on their longest side**, and the
     library's are decoded straight to that size and read side by side:
     twenty chosen photos read one by one at full size looked stuck.
