@@ -151,7 +151,7 @@ blocked on someone else.
   phone and says what is wrong). A push to `main` that changes
   `native/swift/` runs `.github/workflows/ios.yml`'s upload; a build can
   also be started by hand from `main` (*Actions* → *iOS* → *Run
-  workflow*), by the owner or by Claude. What it uploads is the Swift app
+  workflow*), by the owner, or by Claude when he asks. What it uploads is the Swift app
   (since 2026-11-23). The screen walk is **off** unless the repository
   variable `IOS_WALK` is `on` (a walk cost each change about an hour). A macOS
   runner costs ten times a Linux one, so a pull request gets the simulator
