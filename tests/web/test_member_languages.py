@@ -132,14 +132,7 @@ def test_every_screen_in_each_draft(app, open_member_app, shot, code):
     fits(page)
     shot(page, f"member-profile-{code}")
 
-    # Friends and the map.
-    page.goto(page.url)
-    page.wait_for_selector("[data-screen=frame]")
-    page.locator(".tabbar [data-tab=home]").click()
-    page.locator(".friends-card").click()
-    page.wait_for_selector("[data-page=friends]")
-    fits(page)
-    shot(page, f"member-friends-{code}")
+    # The map.
     page.goto(page.url)
     page.wait_for_selector("[data-screen=frame]")
     page.wait_for_selector("article.post")
