@@ -9,7 +9,8 @@ import UIKit
 /// "Which cat is it?" (§13): a sheet over the photo, the model's three
 /// closest by name, the best one chosen first; "New cat" and "Browse all";
 /// and "Meet", named after the cat chosen. With no guess (no model, or none
-/// past the line) nothing is chosen and the member browses.
+/// past the line) nothing is chosen and the member browses. A model that
+/// waits for Low Data Mode to be off says so, with "Download now".
 struct WhichCatSheet: View {
     let world: World
     let cats: [Cat]
@@ -21,6 +22,11 @@ struct WhichCatSheet: View {
     let meet: (Cat) -> Void
     let newCat: (ScanFlow.Proposal) -> Void
     let retry: () -> Void
+    /// The model's size while its download waits for Low Data Mode to be
+    /// off (`Recognizer.waitingDownload`); nil otherwise.
+    let waiting: Int?
+    /// "Download now": the model over Low Data Mode, this once.
+    let download: () -> Void
     /// The primary button's word: "Meet" in Scan, "Choose" for a new post.
     var verb = "Meet"
     @State private var browsing = false
@@ -57,6 +63,24 @@ struct WhichCatSheet: View {
                         .multilineTextAlignment(.center)
                     Button("Try again", action: retry)
                         .buttonStyle(.glass)
+                }
+            } else if let waiting {
+                // No guess, and why: the model is not on this phone yet
+                // and the phone saves its data. Asked once: once it is
+                // downloaded it is kept.
+                VStack(spacing: 8) {
+                    Text("Guesses need a one-time \(WhichCatSheet.megabytes(waiting)) download, and this phone is in Low Data Mode.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("which.low-data")
+                    Button(action: download) {
+                        Label("Download now", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.glass)
+                    .tint(.orange)
+                    .accessibilityLabel("Download now, \(WhichCatSheet.megabytes(waiting))")
+                    .accessibilityIdentifier("which.download")
                 }
             }
             HStack(spacing: 12) {
@@ -128,6 +152,12 @@ struct WhichCatSheet: View {
 
     private var chosen: Cat? {
         selected.flatMap { id in cats.first { $0.id == id } }
+    }
+
+    /// A download's size as the sheet says it, in whole megabytes, as the
+    /// trail counts them: "27 MB".
+    static func megabytes(_ bytes: Int) -> String {
+        "\(max(1, Int((Double(bytes) / 1_048_576).rounded()))) MB"
     }
 
     private func candidate(_ cat: Cat, score: Double, number: Int) -> some View {
