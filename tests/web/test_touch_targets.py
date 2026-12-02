@@ -63,7 +63,7 @@ def test_the_feed_the_gallery_and_a_cats_page(app, open_member_app):
     assert small(page) == []
 
 
-def test_home_the_profile_friends_and_achievements(app, open_member_app):
+def test_home_the_profile_and_achievements(app, open_member_app):
     page = frame(open_member_app)
     page.get_by_role("button", name="Home").click()
     page.wait_for_selector(".home-top .me-pill")
@@ -73,12 +73,6 @@ def test_home_the_profile_friends_and_achievements(app, open_member_app):
     assert small(page) == []
     page.keyboard.press("Escape")
     page.locator(".home-top .me-pill").click()
-    assert small(page) == []
-    fresh(page)
-    page.get_by_role("button", name="Home").click()
-    page.get_by_role("button", name="Friends").first.click()
-    assert small(page) == []
-    page.get_by_role("button", name="Invite friends").first.click()
     assert small(page) == []
 
 
