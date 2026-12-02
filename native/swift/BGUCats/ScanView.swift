@@ -65,11 +65,15 @@ struct ScanView: View {
     @State private var excluded: Set<String> = []
     @State private var posting = false
 
-    init(world: World, session: Session) {
+    /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
+    /// the case's mode from the start, as "A cat needs help" opens it; for
+    /// a member who may open a case alone.
+    init(world: World, session: Session, asCase: Bool = false) {
         self.world = world
         self.session = session
         _outbox = ObservedObject(wrappedValue: world.outbox)
         _recognizer = ObservedObject(wrappedValue: world.recognizer)
+        _alone = State(initialValue: asCase && session.me?.casesMember == true)
     }
 
     var body: some View {
