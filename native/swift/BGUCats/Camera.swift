@@ -11,6 +11,11 @@ import Vision
 /// go to it. The simulator has no camera, so UI tests never reach the live
 /// one (`state == .unavailable`); the Scan screen then hands out drawn
 /// photos, as it does today under `world.drawn`.
+///
+/// While Scan asks for it (`startLive`), the frames a cat is found in are
+/// also what live recognition looks at (Live.swift): the cat's square and
+/// the whole frame, at most twice a second and one at a time. They are
+/// handed on in memory; nothing here writes or sends one.
 
 /// The system's camera, for Scan a cat's photos and for the profile photo.
 /// iOS asks for it the first time, with the one sentence in the project's
@@ -158,6 +163,25 @@ final class CameraModel: NSObject, ObservableObject {
         rig.stopBurst()
     }
 
+    /// Live recognition: while a cat is in view, its square and the whole
+    /// frame are handed to `saw`, at most twice a second
+    /// (`CatWatcher.liveEvery`). The next one is not made until `saw` has
+    /// returned, so the model never looks at two at once.
+    func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {
+        guard state == .running else { return }
+        let rig = self.rig
+        rig.startLive(front: front) { frame in
+            Task { @MainActor in
+                await saw(frame)
+                rig.liveDone()
+            }
+        }
+    }
+
+    func stopLive() {
+        rig.stopLive()
+    }
+
     /// The other camera, back or front.
     func flip() {
         catBox = nil
@@ -202,6 +226,7 @@ final class CameraModel: NSObject, ObservableObject {
     private func flipped(_ front: Bool) {
         self.front = front
         catBox = nil
+        rig.liveFacing(front)
     }
 
     private func saw(_ box: CGRect?) {
@@ -252,6 +277,7 @@ final class CameraRig: NSObject, @unchecked Sendable {
             }
         }
         stopBurst()
+        stopLive()
     }
 
     /// Keeps a frame every `every` seconds until `stopBurst`, on the
@@ -269,6 +295,39 @@ final class CameraRig: NSObject, @unchecked Sendable {
         let watcher = self.watcher
         frames.async {
             watcher.burst = nil
+        }
+    }
+
+    /// Live recognition's frames, made on the frames' queue while a cat is
+    /// found, until `stopLive`.
+    func startLive(front: Bool, _ made: @escaping @Sendable (LiveFrame) -> Void) {
+        let watcher = self.watcher
+        frames.async {
+            watcher.liveFront = front
+            watcher.live = made
+        }
+    }
+
+    func stopLive() {
+        let watcher = self.watcher
+        frames.async {
+            watcher.live = nil
+        }
+    }
+
+    /// The camera in use changed while live recognition is on.
+    func liveFacing(_ front: Bool) {
+        let watcher = self.watcher
+        frames.async {
+            watcher.liveFront = front
+        }
+    }
+
+    /// The last live frame has been looked at: the next may be made.
+    func liveDone() {
+        let watcher = self.watcher
+        frames.async {
+            watcher.liveBusy = false
         }
     }
 
@@ -401,6 +460,19 @@ final class PhotoTaker: NSObject, AVCapturePhotoCaptureDelegate {
     }
 }
 
+/// A frame live recognition looks at: the cat's square for the model, the
+/// whole frame in case the member says which cat it is, both upright, and
+/// where the cat was. Held in memory only.
+struct LiveFrame: @unchecked Sendable {
+    /// The cat's box with a margin, as a square where the frame has room.
+    let crop: CGImage
+    let whole: CGImage
+    /// The cat's box in metadata-output coordinates, as `CameraModel.catBox`.
+    let box: CGRect
+    /// The frame's own time, in seconds.
+    let at: Double
+}
+
 /// Looks for a cat in the camera's frames, on the phone, about six times a
 /// second. Its state is only touched on the frames' queue.
 final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -414,6 +486,14 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     var burstEvery: Double = 1
     var burstFront = false
     private var lastBurst: Double = -1
+    /// While live recognition is on: a frame a cat was found in, on the
+    /// frames' queue. Set and cleared on that queue only.
+    var live: (@Sendable (LiveFrame) -> Void)?
+    var liveFront = false
+    /// One has been handed on and not looked at yet: none is made
+    /// meanwhile. Cleared on the frames' queue (`CameraRig.liveDone`).
+    var liveBusy = false
+    private var lastLive: Double = -1
     private let context = CIContext()
     private var looked: Double = 0
     private var found: Double = 0
@@ -422,6 +502,12 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     static let every: TimeInterval = 1.0 / 6.0
     static let gone: TimeInterval = 0.8
     static let sure: Float = 0.5
+    /// Live recognition looks at a cat at most this often: twice a second.
+    /// The cap on what the model costs in battery and heat.
+    static let liveEvery: TimeInterval = 0.5
+    /// The air around the cat's box in what the model reads, as a part of
+    /// the box's longer side, on each side.
+    static let liveMargin: CGFloat = 0.15
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         // The frame's own time: the phone's uptime is an API that Apple
@@ -454,6 +540,14 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             found = now
             showing = true
             seen?(box)
+            // Live recognition: only with a cat in the frame, only when
+            // the last one has been looked at, and at most twice a second.
+            if let live, !liveBusy, lastLive < 0 || now - lastLive >= CatWatcher.liveEvery || now < lastLive,
+               let frame = liveFrame(buffer, box: box, at: now) {
+                lastLive = now
+                liveBusy = true
+                live(frame)
+            }
         } else if showing && now - found > CatWatcher.gone {
             showing = false
             seen?(nil)
@@ -465,6 +559,38 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
     private func upright(_ buffer: CVPixelBuffer) -> CGImage? {
         let image = CIImage(cvPixelBuffer: buffer).oriented(burstFront ? .leftMirrored : .right)
         return context.createCGImage(image, from: image.extent)
+    }
+
+    /// The cat's square and the whole frame, upright as a recorded frame is.
+    /// The square is the box's longer side with a margin, around the box's
+    /// middle, cut where the frame ends: the model reads a centre square
+    /// (`Pixels`), so the whole cat is in it whichever way it lies.
+    private func liveFrame(_ buffer: CVPixelBuffer, box: CGRect, at now: Double) -> LiveFrame? {
+        let image = CIImage(cvPixelBuffer: buffer)
+        let frame = image.extent
+        // The box in the frame's pixels. Core Image counts from the bottom.
+        let cat = CGRect(
+            x: frame.minX + box.minX * frame.width,
+            y: frame.minY + (1 - box.maxY) * frame.height,
+            width: box.width * frame.width,
+            height: box.height * frame.height
+        )
+        let side = max(cat.width, cat.height) * (1 + 2 * CatWatcher.liveMargin)
+        let square = CGRect(x: cat.midX - side / 2, y: cat.midY - side / 2, width: side, height: side)
+            .integral
+            .intersection(frame)
+        guard !square.isNull, square.width >= 1, square.height >= 1 else {
+            return nil
+        }
+        let cut = image.cropped(to: square).oriented(liveFront ? .leftMirrored : .right)
+        let all = image.oriented(liveFront ? .leftMirrored : .right)
+        guard
+            let crop = context.createCGImage(cut, from: cut.extent),
+            let whole = context.createCGImage(all, from: all.extent)
+        else {
+            return nil
+        }
+        return LiveFrame(crop: crop, whole: whole, box: box, at: now)
     }
 
     /// The surest cat in a frame. The frame is read as it comes from the

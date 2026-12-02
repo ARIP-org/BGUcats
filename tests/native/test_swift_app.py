@@ -1050,7 +1050,7 @@ def test_a_dialogs_button_is_tapped_once_it_can_be_and_again_if_the_tap_was_lost
     assert helper.index("button.tap()") < helper.index("if !gone(dialog), button.exists {")
     assert helper.count("button.tap()") == 2
     dialogs = set(re.findall(r"let (\w+) = \w+\.alerts(?:\[|\.firstMatch)", tests))
-    assert {"terms", "asked", "removing", "blocking", "confirming"} <= dialogs
+    assert {"terms", "asked", "blocking", "confirming"} <= dialogs
     tapped = [
         line.strip()
         for line in tests.splitlines()
@@ -1075,15 +1075,6 @@ def test_a_menu_is_opened_once_it_can_be_and_again_if_the_tap_was_lost():
     for button in ("menu", "photo"):
         assert f"openMenu({button}, in: app, until: " in tests, button
         assert f"        {button}.tap()\n" not in tests, f"{button} tapped bare"
-    # A friend's row has its menu when held down (docs/ui-v4-spec.md,
-    # §16b), through `holdMenu`, the same way: once the row can be held,
-    # and once more only if its item has not come.
-    hold = tests.split("private func holdMenu(_ row: XCUIElement, in app: XCUIApplication, until words: String) -> XCUIElement {")[1].split("\n    }\n")[0]
-    assert 'NSPredicate(format: "hittable == true")' in hold and "timeout: patience" in hold
-    assert hold.count("row.press(forDuration: 1.2)") == 2
-    assert hold.index("row.press(") < hold.index("if !entry.waitForExistence(timeout: patience), row.isHittable {")
-    for row in ("third", "second", "firstRow"):
-        assert f"holdMenu({row}, in: app, until: " in tests, row
 
 
 def test_the_walk_waits_with_one_patience_for_what_it_expects():
@@ -1250,10 +1241,7 @@ def test_the_post_pages_use_the_web_apps_words():
     # ("Which cat is it?", "Browse all", "Location") those.
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     page = sources()["ScanScreens.swift"]
-    # Not scan.locationOn since friends were removed (2026-12-02): the web
-    # app's words say only the author sees the area; the Swift app's still
-    # say friends do, until it changes them.
-    for key in ("scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
+    for key in ("scan.locationOn", "scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
         assert f'"{words[key]}"' in page, key
     for design in ('"Which cat is it?"', '"Browse all"', '"Location"', '"Add cat"', '"Done"', '"\\(verb) \\($0.shownName)"', 'var verb = "Meet"'):
         assert design in page, design
@@ -1648,6 +1636,121 @@ def test_the_trail_marks_the_cats_and_never_which():
                 assert who not in taken.replace("kind", ""), mark
 
 
+# ------------------------------------------------- Cats, the collection
+
+
+def test_the_collection_calls_the_servers_route_and_reads_what_it_sends():
+    # GET /api/v1/me/cats (the owner, 2026-12-02: "like Pokémon Go"): the
+    # app calls the route the server has, a member's own like /me/posts,
+    # named for the trail by its kind, and reads every field it writes.
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    route = re.search(r'\("GET", r"\^/api/v1(/me/cats)\$", _my_cats, "user"\)', handler)
+    assert route, "the member API has no GET /me/cats for members"
+    assert '("GET", r"^/api/v1/me/posts$", _my_posts, "user")' in handler
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert f'Read.meCats(try await call("GET", "{route[1]}", as: "my cats"))' in live
+    assert 'base: String = "/api/v1"' in live
+    protocol = live.split("protocol Backend {")[1].split("\n}\n")[0]
+    assert "func meCats() async throws -> [String: Met]" in protocol
+    sent = python_function(handler, "_my_cats") + python_function(handler, "_met_counts")
+    reader = sources()["Models.swift"].split("static func meCats(")[1].split("\n    }\n")[0]
+    for key in ("catId", "encounters", "days", "firstDay", "lastDay"):
+        assert f'"{key}"' in sent, key
+        assert f'cat["{key}"]' in reader, key
+    assert 'json["cats"]' in reader and '"cats": [' in python_function(handler, "_my_cats")
+    # One Query of the member's own items, and names and covers from GET
+    # /cats, which the phone holds: nothing signed, no cat's photos read.
+    mine = python_function(handler, "_my_cats")
+    assert 'Key("SK").begins_with("MET#")' in mine and "_photos_of" not in mine
+    plan = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "| `GET /me/cats` |" in plan
+
+
+def test_the_collection_is_every_cat_a_slot_filled_once_met():
+    code = sources()
+    view, gallery = code["CollectionView.swift"], code["CatsView.swift"]
+    # The control at the top of the gallery: the system's segmented
+    # Picker, as Friends' "This month · All time", in the owner's words.
+    assert "Picker(CollectionWords.showing, selection: $showing) {" in gallery
+    assert ".pickerStyle(.segmented)" in gallery and '.accessibilityIdentifier("cats.showing")' in gallery
+    assert 'static let all = "All cats"' in view and 'static let collected = "Collected"' in view
+    loaded = gallery.split("case .loaded:")[1].split("\n    }\n")[0]
+    assert loaded.index("showingPicker") < loaded.index("if showing == .collected {") < loaded.index("Masonry(columns: 2, spacing: 12) {")
+    # "N of M cats": the cats met of every cat listed, whatever is searched.
+    assert '"\\(met) of \\(all) \\(all == 1 ? "cat" : "cats")"' in view
+    assert "CollectionWords.count(CatCollection.collected(cats, met: met), of: cats.count)" in view
+    assert '.accessibilityIdentifier("collection.count")' in view
+    # Every cat is a slot: one met opens its page, on the gallery's stack
+    # (its own, or Feed's when pushed from there), in colour with its name
+    # and "met N×"; one not met is "?" and never its name, and a tap only
+    # says how to fill it.
+    grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
+    met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
+    assert "NavigationLink(value: CatRoute(id: slot.cat.id))" in met_branch
+    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos)" in met_branch
+    assert "UnmetSlot(cat: slot.cat, photos: world.photos)" in grid.split("if let times = slot.met {")[1].split("} else {")[1]
+    assert ".navigationDestination(for: CatRoute.self)" in gallery and ".navigationDestination(for: CatRoute.self)" in code["FeedView.swift"]
+    met_slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
+    assert "Text(cat.shownName)" in met_slot and "Text(CollectionWords.met(met.encounters))" in met_slot
+    assert '"met \\(times)×"' in view
+    assert "grayscale" not in met_slot
+    unmet = view.split("private struct UnmetSlot: View {")[1].split("\n}\n")[0]
+    assert 'static let unknown = "?"' in view and "Text(CollectionWords.unknown)" in unmet
+    for named in ("shownName", "cat.name", "NavigationLink", "CatRoute"):
+        assert named not in unmet, named
+    assert ".grayscale(1)" in unmet and ".popover(isPresented: $hinted)" in unmet
+    assert 'static let hint = "Meet this cat to collect it."' in view
+    # VoiceOver: "Hummus, met 3 times" and "A cat not met yet"; each slot
+    # its identifier on the element itself.
+    assert '"\\(name), met \\(times) \\(times == 1 ? "time" : "times")"' in view
+    assert ".accessibilityLabel(CollectionWords.spoken(slot.cat.shownName, times: times.encounters))" in met_branch
+    assert 'static let notMet = "A cat not met yet"' in view and ".accessibilityLabel(CollectionWords.notMet)" in unmet
+    assert met_branch.count('.accessibilityIdentifier("collection.\\(slot.cat.id)")') == 1
+    assert unmet.count('.accessibilityIdentifier("collection.\\(cat.id)")') == 1
+    # A slot keeps its place: the order the campus got its cats, not the
+    # gallery's sort, which is hidden while the collection shows.
+    assert "a.firstSeenAt, b.firstSeenAt" in view.split("static func slots(")[1]
+    assert "if showing == .all {\n                    ToolbarItem(placement: .topBarTrailing) {\n                        sortMenu" in gallery
+    # Dynamic Type: two columns at the largest sizes; the design's spring,
+    # a cross-fade with Reduce Motion.
+    assert "count: typeSize.isAccessibilitySize ? 2 : 3" in grid
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in grid
+
+
+def test_the_collection_is_read_again_each_time_it_shows():
+    code = sources()
+    view, gallery = code["CollectionView.swift"], code["CatsView.swift"]
+    # Back from a cat's page, from Scan's camera or from another tab; when
+    # pulled; and a moment after the upload queue goes quiet, when the
+    # pick of a cat just met has gone.
+    assert "CollectionGrid(world: world, cats: model.cats, search: words, collection: collection)\n                            .task {\n                                await readCollection()" in gallery
+    assert "if showing == .collected {\n                    await collection.refresh()" in gallery.split(".refreshable {")[1]
+    assert "let read = try await world.backend.meCats()" in view
+    assert ".onChange(of: outbox.busy) { was, now in" in view and "if was && !now {" in view
+    # A cat met that the list does not hold yet reads the list again.
+    assert "if let met = collection.met, CatCollection.newer(met, than: model.cats) {\n            await model.refresh()" in gallery
+    # Nothing is counted on the phone; what is on screen stays when a read
+    # fails, and a failure with nothing on screen says so, with Try again.
+    model = view.split("final class CollectionModel: ObservableObject {")[1].split("\n}\n")[0]
+    assert "if FeedModel.signInEnded(error) { return }" in model
+    assert '.accessibilityIdentifier("collection.retry")' in view
+    assert 'static let failed = "Your collection could not be loaded."' in view
+    # The trail says how many, never which cat or whose.
+    marks = re.findall(r"trail\.mark\((.*)\)", view)
+    assert marks == ['"collection: \\(read.count) met"']
+    # The gallery itself is still the masonry: the grid lives apart.
+    assert "LazyVGrid(" in view and "LazyVGrid(" not in gallery
+
+
+def test_the_stand_in_member_met_one_cat_of_three_as_her_page_says():
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    collection = stand_in.split("func meCats() async throws -> [String: Met] {")[1].split("\n    }\n")[0]
+    assert "try await reach()" in collection
+    assert '["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]' in collection
+    page = stand_in.split("func cat(id: String)")[1].split("func catPosts")[0]
+    assert "met: Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))" in page
+
+
 # ------------------------------------------------------- Cats, the name poll
 
 
@@ -1809,7 +1912,7 @@ def test_the_trail_marks_the_poll_and_never_a_name_a_key_or_a_cat():
     assert "nameKey" not in done and ".name" not in done
     # The walk reads them back, with the made-up server's record.
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert '["vote laila", "unvote laila", "vote pilpel", "vote mitzi from pilpel", "unvote mitzi"]' in tests
+    assert '["vote pilpel", "vote mitzi from pilpel", "unvote mitzi"]' in tests
     assert '["suggest Hummus, new"]' in tests
     assert 'naming.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]' in tests
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
@@ -2347,218 +2450,227 @@ def test_the_walk_takes_a_photo_has_one_chosen_refused_and_removes_it():
     assert 'name.hasPrefix("profile-photo-menu-")' in tests
 
 
-# ------------------------------------------------------------- friends
+# ---------------------------------------- the global top and a person's page
 
 
-def test_friends_go_by_the_routes_of_the_api():
-    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
-    # docs/app-plan/04-api.md, the rows for /friends, /users/{userId},
-    # /users/{userId}/posts and /blocks, word for word.
+def test_the_top_goes_by_the_route_of_the_api():
+    # Social's list (the owner, 2026-12-02): `GET /top`, the route the
+    # server has, word for word; a person's page and blocking as before.
+    backend = sources()["Backend.swift"]
+    live = backend.split("final class StandInBackend")[0]
     for call in (
-        'call("GET", "/friends?period=\\(period.rawValue)", as: "friends")',
+        'Read.top(try await call("GET", "/top", as: "top"))',
         'call("GET", "/users/\\(Auth.encode(userId))", as: "person")',
         'call("GET", "/users/\\(Auth.encode(userId))/posts", cursor: cursor, as: "person posts")',
-        'call("DELETE", "/friends/\\(Auth.encode(userId))", as: "remove friend")',
         'call("PUT", "/blocks/\\(Auth.encode(userId))", as: "block")',
     ):
         assert call in live, call
-    # The server's friends' routes were removed on 2026-12-02.
+    assert "func top() async throws -> Top" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     for route in (
+        '("GET", r"^/api/v1/top$", _get_top, "user")',
         '("PUT", rf"^/api/v1/blocks/(?P<user_id>{ID})$", _block, "user")',
         '("GET", rf"^/api/v1/users/(?P<user_id>{ID})$", _get_user, "user")',
         '("GET", rf"^/api/v1/users/(?P<user_id>{ID})/posts$", _user_posts, "user")',
     ):
         assert route in handler, route
     api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
-    for row in (
-        "| `GET /users/{userId}` |",
-        "| `GET /users/{userId}/posts` |",
-        "| `PUT /blocks/{userId}`,",
-    ):
+    for row in ("| `GET /top` |", "| `GET /users/{userId}` |", "| `GET /users/{userId}/posts` |", "| `PUT /blocks/{userId}`,"):
         assert row in api, row
+    # The stand-in plays it, recorded by its kind alone.
+    assert 'kept.append("top")' in backend.split("final class StandInBackend")[1]
     # A person's posts are a list of posts like the feed's.
     feed = sources()["FeedView.swift"]
     assert "case .person(let id):\n            try await world.backend.personPosts(userId: id, cursor: cursor)" in feed
 
 
-def test_a_person_is_read_field_by_field_as_the_server_writes_them():
+def test_a_row_of_the_top_is_read_field_by_field_as_the_server_writes_it():
     handler = (REPO / "src" / "app" / "handler.py").read_text()
-    person = python_function(handler, "person")
-    for key in ('"userId"', '"username"', '"displayName"', '"avatar"', '"me"'):
-        assert key in person, key
-    assert '"found": _found(user_id),' in handler
+    row = python_function(handler, "_top_row")
+    assert "_person_brief(profile)" in row and '"points": points' in row and '"me": profile["userId"] == me' in row
+    brief = python_function(handler, "_person_brief")
+    for key in ('"userId"', '"username"', '"displayName"', '"avatar"'):
+        assert key in brief, key
+    assert 'entry["rank"] = rank' in python_function(handler, "_ranked")
+    assert '"rank": None' in python_function(handler, "_my_place")
+    assert 'return {"people": people, "me": mine}' in python_function(handler, "_get_top")
     models = sources()["Models.swift"]
+    top = models.split("static func top(_ json: [String: Any]) -> Top {")[1].split("\n    }\n")[0]
+    assert 'json["people"] as? [[String: Any]] ?? []' in top and 'json["me"] as? [String: Any]' in top
+    entry = models.split("static func topEntry(_ row: [String: Any]) -> TopEntry? {")[1].split("\n    }\n")[0]
     for read in (
-        'json["people"] as? [[String: Any]]',
-        'found: int(row["found"])',
+        'guard text(row["userId"]) != nil else { return nil }',
+        "person: person(row)",
+        'points: int(row["points"])',
+        'rank: number(row["rank"])',
         'me: (row["me"] as? Bool) ?? false',
-        'json["person"] as? [String: Any]',
-        'friend: text(body["friend"]) == "yes"',
-        'friendSince: date(body["friendSince"])',
-        'mutual: number(body["mutual"])',
     ):
-        assert read in models, read
+        assert read in entry, read
+    # The member's own row is shown under the top only when not in it.
+    assert "people.contains(where: \\.me) ? nil : me" in models
     # A name to show: the display name, or the username (the web app's
     # `displayName || username`).
     assert 'displayName.isEmpty ? (username ?? "") : displayName' in models
-    assert "person.displayName || person.username" in (REPO / "web" / "social" / "people.js").read_text()
 
 
-def test_friends_use_the_web_apps_words():
-    # Only the words the web app still has: its friends' strings went with
-    # friends on 2026-12-02, and "Block?"'s body no longer says that a
-    # block ends a friendship.
+def test_people_use_the_web_apps_words():
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
-    friends = sources()["FriendsView.swift"]
+    people = sources()["People.swift"]
     for name, key in (
-        ("optionsFor", "person.optionsFor"),
         ("block", "block.block"),
         ("blockTitle", "block.title"),
         ("blockButton", "block.button"),
         ("report", "report.report"),
         ("generic", "error.generic"),
-        ("personFoundOne", ("person.found", "one")),
-        ("personFoundOther", ("person.found", "other")),
+        ("foundOne", ("person.found", "one")),
+        ("foundOther", ("person.found", "other")),
         ("thisIsYou", "person.you"),
         ("posts", "person.posts"),
         ("noPosts", "person.noPosts"),
         ("gone", "person.gone"),
     ):
         said = words[key[0]][key[1]] if isinstance(key, tuple) else words[key]
-        assert f'static let {name} = "{said}"' in friends, name
+        assert f'static let {name} = "{said}"' in people, name
+    # The app's own: what blocking does, which says nothing of friends any
+    # more; a person's menu for VoiceOver; the member's own row.
+    assert 'static let blockBody = "You will not see each other\'s posts or pages. They are not told."' in people
+    assert 'static let optionsFor = "Options for {name}"' in people and 'static let you = "You"' in people
     # The report sheet's title for a person is the web app's `report.title`.
     report = sources()["ReportView.swift"]
     assert words["report.title"] == "Report {name}"
     assert 'title = "Report \\(person.shownName)"' in report
+    # Social's own words, the design's.
+    social = sources()["SocialView.swift"]
+    for name, said in (("title", "Social"), ("top", "Top"), ("catsMetOne", "{count} cat met"), ("catsMetOther", "{count} cats met")):
+        assert f'static let {name} = "{said}"' in social, name
 
 
-def test_friends_are_built_on_the_systems_own_controls():
+def test_nothing_of_friends_is_left_in_the_app():
+    # The owner, 2026-12-02: "delete everything connected to friends". No
+    # screen, call, type or word of them is left; the server's routes go
+    # in a pull request of their own, and the app calls none of them.
     code = sources()
-    friends, person = code["FriendsView.swift"], code["PersonView.swift"]
-    for control in ("List {", ".pickerStyle(.segmented)", ".searchable(", ".contextMenu {", ".navigationDestination(item: $opened)"):
-        assert control in friends, control
-    # The search is hidden until the list is pulled down (§16b).
-    assert ".searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic)" in friends
-    # The confirmations are the system's alerts, with the web app's words.
-    assert ".alert(\n                FriendsWords.fill(FriendsWords.removeTitle" in friends
-    assert ".alert(\n                FriendsWords.fill(FriendsWords.blockTitle" in friends
-    assert "Button(FriendsWords.removeButton, role: .destructive)" in friends
-    assert "Button(FriendsWords.blockButton, role: .destructive)" in friends
-    # Each menu: Remove, Block, then Report, last and red; a friend's row
-    # has it when held down, the member's own none; on a person's page
-    # Remove only while they are friends.
-    held = friends.split(".contextMenu {")[1].split(".listRowBackground(")[0]
-    assert "if !friend.me {" in held
-    for menu in (held, person.split("Menu {")[1].split("} label:")[0]):
-        assert menu.index("FriendsWords.remove") < menu.index("FriendsWords.block") < menu.index("FriendsWords.report")
-        assert 'Button(FriendsWords.report, systemImage: "flag", role: .destructive)' in menu
-    assert "if detail.friend {" in person.split("Menu {")[1].split("FriendsWords.block")[0]
-    # Report is the app's own sheet, with a person as its target.
-    assert "ReportView(person: person, world: world)" in friends
-    report = code["ReportView.swift"]
-    assert 'targetType = "user"' in report and "targetId = person.userId" in report
-    assert "PostCard(post: post, world: world, model: posts)" in person
-    assert "glass" not in friends.lower().replace(".glassprominent", "")
-    # One ranked list: the rank, the first orange; the member's row tinted
-    # orange 12 %, their name orange; the count with a small orange paw.
-    row = friends.split("private func row(_ friend: Friend, rank: Int) -> some View {")[1].split("\n    }\n")[0]
-    assert "rank == 1 ? Color.orange : Color.secondary" in row
-    assert ".listRowBackground(friend.me ? Color.orange.opacity(0.12) : nil)" in row
-    assert "friend.me ? Color.orange : Color.primary" in row
-    assert 'Image(systemName: "pawprint.fill")' in row
-    # Profile's Friends counter opens it, and Social's card.
-    assert "FriendsView(world: world, session: session)" in code["ProfileView.swift"]
-    assert '.accessibilityIdentifier("row.friends")' in code["ProfileView.swift"]
-    assert "FriendsView(world: world, session: session)" in code["SocialView.swift"]
-    # The podium is Social's: first place orange, "You" orange.
-    podium = friends.split("struct FriendsPodium: View {")[1]
-    assert 'place == 1 ? Color.orange : Color(.tertiarySystemFill)' in podium and "friend.me ? Color.orange : Color.primary" in podium
+    for gone in ("FriendsView.swift", "InviteView.swift", "VoteCard.swift"):
+        assert gone not in code, gone
+    every = "\n".join(code.values())
+    for word in (
+        "/friends",
+        "/invites",
+        "/me/invite",
+        "FriendsWords",
+        "InviteWords",
+        "FriendsPeriod",
+        "NameVote",
+        "removeFriend",
+        "acceptInvite",
+        "inviteCode",
+        "friendSince",
+        "mutual",
+        "unfriended",
+        "Podium",
+        "add-friends",
+    ):
+        assert word not in every, word
+    assert not re.search(r"\bFriend\b", every)
+    # What is left of the word: a cat's trait ("friendly"), the plan's
+    # sentence for deleting an account (D14, the owner's), and Scan's line
+    # on sharing where a post was met, another pull request's file.
+    left = {name for name, text in code.items() if re.search(r"(?i)friend(?!ly)", text)}
+    assert left <= {"ProfileView.swift", "ScanScreens.swift"}, left
+    # The UI tests ask for none of it.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    for gone in ("friend.u-", "friends.invite", "invite.field", "vote.option.", "podium.1\").waitForExistence", "testFriendsIn", "testInviteBeforeTermsIn"):
+        assert gone not in tests, gone
 
 
-def test_removing_and_blocking_take_a_person_off_at_once_and_ask_no_terms():
+def test_blocking_takes_a_person_off_at_once_and_asks_no_terms():
     code = sources()
-    friends = code["FriendsView.swift"]
-    model = friends.split("final class FriendsModel")[1].split("\nenum People")[0]
-    for action in ("func remove(_ person: Person) async {", "func block(_ person: Person) async {"):
-        body = model.split(action)[1].split("\n    }\n")[0]
-        # Off the list before the call; back where it was if it fails.
-        assert body.index("takeOut(person)") < body.index("try await world.backend.")
-        assert "putBack(row, at: index)" in body.split("} catch {")[1]
-        assert "termsFirst" not in body
-    # A block takes their posts off the lists of posts on screen.
-    assert "People.post(person.userId, .blocked)" in model
-    feed = code["FeedView.swift"]
+    model = code["PersonView.swift"].split("final class PersonModel")[1]
+    block = model.split("func block(_ person: Person) async {")[1].split("\n    }\n")[0]
+    assert "termsFirst" not in block
+    assert block.index("try await world.backend.block(userId: person.userId)") < block.index("People.post(person.userId, .blocked)")
+    assert "left = true" in block
+    # A block takes their posts off the lists on screen, and them off the
+    # top; an unblock reads the top again.
+    feed, social = code["FeedView.swift"], code["SocialView.swift"]
     assert "NotificationCenter.default.publisher(for: People.changed)" in feed
     assert "change.kind == .blocked" in feed and "model.keepApart(change.userId)" in feed
-    # The server needs no terms for either.
+    assert "if change.kind == .blocked {\n                        top.drop(change.userId)" in social
+    assert "Task { await top.load() }" in social
+    assert "case blocked, unblocked" in code["People.swift"]
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     assert "require_terms" not in handler.split("def _block(")[1].split("\ndef ")[0]
-    # The stand-in plays both, and the feed leaves the blocked out.
+    # The stand-in plays it, and leaves the blocked out of the feed and
+    # the top.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
-    assert 'kept.append("unfriend \\(userId)")' in stand_in and 'kept.append("block \\(userId)")' in stand_in
+    assert 'kept.append("block \\(userId)")' in stand_in
     assert 'keep("report user \\(report.targetId) \\(report.reason.rawValue)")' in stand_in
     assert "!apart.contains($0.author.userId)" in stand_in.split("func feed(cursor:")[1].split("    func ")[0]
+    assert "!blocked.contains($0.person.userId)" in stand_in.split("func top() async throws -> Top {")[1].split("\n    }\n")[0]
 
 
-def test_the_trail_marks_friends_and_never_a_name_a_username_or_an_id():
+def test_the_trail_marks_the_top_and_people_and_never_a_name_or_an_id():
     code = sources()
-    friends, person, report = code["FriendsView.swift"], code["PersonView.swift"], code["ReportView.swift"]
-    assert 'world.trail.mark("friends: \\(answer.count) people (\\(period.rawValue))")' in friends
-    for line in ('"friends: removed"', '"block: sent"'):
-        assert f"world.trail.mark({line})" in friends and f"world.trail.mark({line})" in person
-    assert 'world.trail.mark("person: opened")' in person
+    social, person, people, report = code["SocialView.swift"], code["PersonView.swift"], code["People.swift"], code["ReportView.swift"]
+    assert 'world.trail.mark("top: \\(answer.people.count) people")' in social
+    assert 'world.trail.mark(entry.me ? "social: opened own page" : "social: opened a person")' in social
+    assert 'world.trail.mark("block: sent")' in person and 'world.trail.mark("person: opened")' in person
+    assert 'world.trail.mark("block: cancelled")' in people
     assert 'world.trail.mark("report: sent (\\(targetType))")' in report
-    for text in (friends, person):
+    for text in (social, person, people):
         for mark in re.findall(r"trail\.mark\((.*)\)", text):
             for taken in re.findall(r"\\\((.*?)\)", mark):
-                assert taken in ("answer.count", "period.rawValue", "(error as? ApiError", "(error as? ApiError)?.status ?? 0"), mark
+                assert taken in ("answer.people.count", "(error as? ApiError"), mark
+    # "api: top 200 in … ms": the call is named by its kind.
+    assert 'as: "top")' in code["Backend.swift"]
 
 
-def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
+def test_the_top_walk_is_a_launch_of_its_own_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    assert 'func testFriendsInLight() {\n        friends(look: "light")' in tests
-    assert 'func testFriendsInDark() {\n        friends(look: "dark")' in tests
-    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
+    assert 'func testSocialTopInLight() {\n        socialTop(look: "light")' in tests
+    assert 'func testSocialTopInDark() {\n        socialTop(look: "dark")' in tests
+    walk = tests.split("private func socialTop(look: String) {")[1].split("\n    private func ")[0]
     assert 'app.launchArguments = ["-uiTesting", "-look", look]' in walk
-    # Each picture the issue asks for, in both looks.
-    for name in ("friends", "friends-all-time", "friends-search-none", "friends-menu", "friends-remove", "person", "person-gone",
-                 # The invite (issue 161).
-                 "invite", "invite-own", "invite-gone", "friends-after-invite"):
+    for name in ("social-top", "social-folded", "person", "person-menu", "person-block", "person-gone"):
         assert f'keep(app, "{name}-\\(look)")' in walk, name
-    # Cancel first, then the call, each once, from the stand-in's record.
-    assert walk.index('answer(removing, "Cancel")') < walk.index('answer(removing, "Remove")')
-    assert walk.index('answer(blocking, "Cancel")') < walk.index('answer(blocking, "Block")')
-    for record in ('["unfriend u-c"]', '["block u-b"]', '["report user u-a harassment"]'):
+    # The member under the top as read, a launch of its own.
+    assert 'below.launchArguments = ["-uiTesting", "-look", look, "-topBelow"]' in walk
+    assert 'keep(below, "social-top-below-\\(look)")' in walk
+    assert 'arguments.contains("-topBelow")' in sources()["BGUCatsApp.swift"]
+    # The stand-in's order, the same points sharing a place.
+    for said in ('"1. Second Tester, 410 points"', '"3. You, 120 points"', '"3. Third Tester, 120 points"', '"5. Fourth Tester, 40 points"'):
+        assert said in walk, said
+    # Cancel first, then the block, once; the places close up after it.
+    assert walk.index('answer(blocking, "Cancel")') < walk.index('answer(blocking, "Block")') < walk.index('expect(app, "top.u-test", "2. You, 120 points")')
+    for record in ('["block u-a"]', '["report user u-a harassment"]'):
         assert record in walk, record
-    # The menus and the confirmation dim the screen, as a dialog does.
-    assert 'name.hasPrefix("friends-menu-")' in tests and 'name.hasPrefix("friends-remove-")' in tests
-    # The made-up friends have no real names.
+    # The menu and the confirmation dim the screen, as a dialog does.
+    assert 'name.hasPrefix("person-menu-")' in tests and 'name.hasPrefix("person-block-")' in tests
+    # The made-up people have no real names.
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
-    friends = stand_in.split("private static let madeUpFriends = [")[1].split("]\n")[0]
-    assert re.findall(r'displayName: "(\w+ Tester)"', friends) == ["First Tester", "Second Tester", "Third Tester", "Fourth Tester"]
+    people = stand_in.split("private static let madeUpPeople = [")[1].split("]\n")[0]
+    assert re.findall(r'displayName: "(\w+ Tester)"', people) == ["First Tester", "Second Tester", "Third Tester", "Fourth Tester"]
+    assert "private static let memberPoints = 120" in stand_in
 
 
 # ------------------------------------------------- Social and Profile, v4
 
 
 def test_social_is_the_third_tabs_first_page_with_the_designs_top_row():
-    # docs/ui-v4-spec.md, §4 and §10 (issue 232): the profile pill and the
-    # add-friends circle, regular glass, no search; then the achievements
-    # card, the friends of this month and My posts.
+    # docs/ui-v4-spec.md, §4 and §10 (issue 232; the owner, 2026-12-02):
+    # the member's bar, regular glass, no search and nothing of friends;
+    # then the achievements card, the global top and My posts.
     code = sources()
     root = code["RootView.swift"]
     assert 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social) {\n                SocialView(world: world, session: session, me: me)' in root
     social = code["SocialView.swift"]
     assert "NavigationStack {" in social and ".toolbar(.hidden, for: .navigationBar)" in social
-    assert ".safeAreaInset(edge: .top) {\n                topRow" in social
+    assert ".safeAreaInset(edge: .top, spacing: 0) {\n                memberBar" in social
     assert ".searchable(" not in social
-    top = social.split("private var topRow: some View {")[1].split("\n    }\n")[0]
-    assert top.index("ProfileView(") < top.index("InviteView(")
-    assert ".glassEffect(.regular.interactive(), in: .capsule)" in top and ".glassEffect(.regular.interactive(), in: .circle)" in top
-    assert ".frame(minHeight: 52)" in top and "size: 40" in top and "SocialWords.catsMet(account.catsMet)" in top
-    assert 'Image(systemName: "person.crop.circle.badge.plus")' in top and 'Image(systemName: "chevron.right")' in top
-    assert '.accessibilityIdentifier("social.profile")' in top and '.accessibilityIdentifier("social.add-friends")' in top
+    for gone in ("person.crop.circle.badge.plus", "social.add-friends", "social.friends", "Podium"):
+        assert gone not in social, gone
+    page = social.split("var body: some View {")[1].split("\n    }\n")[0]
+    assert page.index("achievementsCard") < page.index("topSection") < page.index("postsSection")
     # The card: the trophy and the points, the level and its bar, the
     # badges earned; glass with nothing behind it: the orange glow went
     # (the owner, 2026-12-02). Never a blur.
@@ -2568,32 +2680,102 @@ def test_social_is_the_third_tabs_first_page_with_the_designs_top_row():
     for gone in ("RadialGradient(", "Ellipse()", ".background {"):
         assert gone not in card, gone
     assert ".blur(" not in social and "Material" not in social
-    # The pill folds to the photo as the page scrolls down and opens as it
-    # scrolls up, by Feed's rule (`BarFold`), with the design's spring; its
-    # words stay VoiceOver's.
-    assert "@State private var fold = BarFold()" in social and "let next = fold.follow(offset, folded: pillFolded)" in social
-    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in social
-    assert "if !pillFolded {" in top and ".padding(.trailing, pillFolded ? 6 : 16)" in top
-    assert top.index("AvatarView(") < top.index("if !pillFolded {") < top.index("Text(account.displayName)")
-    assert '.accessibilityLabel("\\(account.displayName), \\(SocialWords.catsMet(account.catsMet))")' in top
-    page = social.split("var body: some View {")[1].split("\n    }\n")[0]
     assert ".onScrollGeometryChange(for: CGFloat.self)" in page and ".scrollMovesTabBar()" in page
-    # The friends of this month, on Social's podium; "Friends ›" opens the
-    # ranked list.
-    friends = social.split("private var friendsCard: some View {")[1].split("\n    }\n")[0]
-    assert friends.index("FriendsView(world: world, session: session)") < friends.index("Text(FriendsWords.month)") < friends.index("FriendsPodium(")
-    assert "await friends.load(.month)" in social
+    # Read again each time the page shows: the top, the posts, the card.
+    assert ".task {\n                await reload()\n            }" in social
+    reload = social.split("private func reload() async {")[1].split("\n    }\n")[0]
+    assert reload.index("await top.load()") < reload.index("await posts.refresh()")
+    assert "TopModel(world: world)" in social and "FeedModel(world: world, session: session, source: .mine)" in social
     # My posts: the count and three columns, each opening My posts.
     posts = social.split("private var postsSection: some View {")[1].split("\n    }\n")[0]
     assert "count: 3)" in posts and posts.count("MyPostsView(world: world, session: session)") == 2
-    assert "FeedModel(world: world, session: session, source: .mine)" in social
-    # Read again each time the page shows.
-    assert ".task {\n                await reload()\n            }" in social
-    assert 'static let catsMetOne = "{count} cat met"' in social and 'static let catsMetOther = "{count} cats met"' in social
     # The card's words: "1,240 points", grouped, and "Level 4".
     words = code["AchievementsView.swift"]
     assert 'fill(points == 1 ? pointsOne : pointsOther, ["count": points.formatted()])' in words
     assert 'static let earn = "Earn"' in words
+
+
+def test_the_members_bar_is_the_tab_bars_capsule_across_the_screen_and_lower():
+    # The owner, on TestFlight (2026-12-02): the profile pill was too high,
+    # out of proportion and looked past the screen's edges. It is the tab
+    # bar's glass capsule now, across the screen less the tab bar's side
+    # margins, a little taller, and under the status bar with room.
+    social = sources()["SocialView.swift"]
+    bar = social.split("private var memberBar: some View {")[1].split("\n    }\n")[0]
+    assert "ProfileView(world: world, session: session, me: account)" in bar
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in bar
+    assert ".frame(maxWidth: .infinity, minHeight: height, alignment: .leading)" in bar
+    assert ".padding(.horizontal, SocialBar.margin)" in bar and ".padding(.top, SocialBar.below)" in bar
+    assert bar.index("AvatarView(") < bar.index("Text(account.displayName)") < bar.index("Spacer(minLength: 8)") < bar.index('Image(systemName: "chevron.right")')
+    assert "SocialWords.catsMet(account.catsMet)" in bar
+    assert '.accessibilityLabel("\\(account.displayName), \\(SocialWords.catsMet(account.catsMet))")' in bar
+    assert '.accessibilityIdentifier("social.profile")' in bar
+    # The photo is as far from the capsule's edge as from its top.
+    assert ".padding(.leading, (height - photo) / 2)" in bar
+    measures = social.split("enum SocialBar {")[1].split("\n}\n")[0]
+
+    def measure(name):
+        return float(re.search(rf"static let {name}: CGFloat = ([\d.]+)", measures).group(1))
+
+    # Inside the edges, lower than the status bar, taller than the 52 pt
+    # pill was; folded, lower in height alone.
+    assert 16 <= measure("margin") <= 28
+    assert measure("below") >= 8
+    assert measure("height") > 52 and measure("photo") == 44
+    assert measure("foldedHeight") < measure("height") and measure("foldedPhoto") < measure("photo")
+    # It folds as the page scrolls down and opens as it scrolls up, by
+    # Feed's rule (`BarFold`), with the design's spring: a shrink in
+    # height and in what it holds, never in width, and the room it takes
+    # on the page stays, so nothing under it jumps.
+    assert "@State private var fold = BarFold()" in social and "let next = fold.follow(offset, folded: barFolded)" in social
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in social
+    assert "let height = barFolded ? SocialBar.foldedHeight : SocialBar.height" in bar
+    assert "let photo = barFolded ? SocialBar.foldedPhoto : SocialBar.photo" in bar
+    assert "if !barFolded {" in bar and bar.index("if !barFolded {") < bar.index("SocialWords.catsMet(")
+    assert ".frame(minHeight: SocialBar.height + SocialBar.below + 8, alignment: .top)" in bar
+    assert "barFolded ?" not in bar.split(".padding(.horizontal, SocialBar.margin)")[1]
+    # Walked: inside the edges, as tall as the design, clear of the top;
+    # folded by scrolling down as wide as it was, and open again up.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func socialTop(look: String) {")[1].split("\n    private func ")[0]
+    for check in (
+        "XCTAssertGreaterThan(full.minX, screen.minX + 12",
+        "XCTAssertLessThan(full.maxX, screen.maxX - 12",
+        "XCTAssertGreaterThanOrEqual(full.height, 60",
+        "XCTAssertGreaterThan(full.minY, 50",
+        "XCTAssertEqual(bar.frame.width, full.width, accuracy: 1",
+        "XCTAssertEqual(bar.frame.height, full.height, accuracy: 1",
+    ):
+        assert check in walk, check
+
+
+def test_the_top_is_one_card_of_rows_the_members_own_tinted():
+    # Each row: the rank (the first orange), the face, the name, and the
+    # points with a small orange trophy; the member's row tinted orange
+    # 12 % with their name orange, and under the list when not in it. A
+    # row opens the person's page. Content, so solid, never glass.
+    social = sources()["SocialView.swift"]
+    section = social.split("private var topSection: some View {")[1].split("\n    }\n")[0]
+    assert "Text(SocialWords.top)" in section and ".accessibilityAddTraits(.isHeader)" in section
+    assert "case .loading:" in section and "case .failed(let why):" in section and "case .loaded:" in section
+    listed = social.split("private var topList: some View {")[1].split("\n    }\n")[0]
+    assert "ForEach(Array(top.people.enumerated()), id: \\.element.id)" in listed
+    assert "if let mine = top.below {" in listed and listed.index("ForEach(") < listed.index("if let mine = top.below {")
+    assert "Color(.secondarySystemBackground)" in listed and ".clipShape(RoundedRectangle(cornerRadius: 24))" in listed
+    assert "glassEffect" not in listed
+    row = social.split("private func topRow(_ entry: TopEntry) -> some View {")[1].split("\n    }\n")[0]
+    assert 'Text(entry.rank.map { "\\($0)" } ?? "–")' in row
+    assert "entry.rank == 1 ? Color.orange : Color.secondary" in row
+    assert "AvatarView(person: entry.person, photos: world.photos, size: 40)" in row
+    assert ".foregroundStyle(entry.me ? Color.orange : Color.primary)" in row
+    assert ".background(entry.me ? Color.orange.opacity(0.12) : Color.clear)" in row
+    assert 'Image(systemName: "trophy.fill")' in row and "entry.points.formatted()" in row
+    assert "opened = entry.person" in row
+    assert '.accessibilityLabel("\\(place)\\(who), \\(AchievementsWords.points(entry.points))")' in row
+    assert '.accessibilityIdentifier("top.\\(entry.id)")' in row
+    assert ".navigationDestination(item: $opened) { person in\n                PersonView(world: world, session: session, person: person)" in social
+    # The text styles, never a fixed size; no hex colour.
+    assert ".font(.system(size" not in social and "Color(red:" not in social and "Color(hex" not in social
 
 
 def test_profile_is_the_designs_page_with_its_settings_in_order():
@@ -2616,11 +2798,12 @@ def test_profile_is_the_designs_page_with_its_settings_in_order():
     found = [rows.index(row) for row in order]
     assert found == sorted(found), order
     assert rows.index("counters\n") < rows.index("catsMetRow") < rows.index('"row.my-proposals"')
-    # Cats, Posts (My posts) and Friends (the ranked list), equal columns.
+    # Cats and Posts (My posts), equal columns: Friends went with friends
+    # (the owner, 2026-12-02).
     counters = profile.split("private var counters: some View {")[1].split("\n    }\n")[0]
-    assert counters.index("ProfileWords.cats") < counters.index("ProfileWords.posts") < counters.index("FriendsWords.title")
-    assert "showsPosts = true" in counters and "showsFriends = true" in counters
-    assert '.accessibilityIdentifier("row.my-posts")' in counters and '.accessibilityIdentifier("row.friends")' in counters
+    assert counters.index("ProfileWords.cats") < counters.index("ProfileWords.posts")
+    assert "showsPosts = true" in counters and '.accessibilityIdentifier("row.my-posts")' in counters
+    assert "Friends" not in counters and "row.friends" not in profile and "FriendsView" not in profile
     assert ".navigationDestination(isPresented: $showsPosts) {\n            MyPostsView(world: world, session: session)" in profile
     # The photo 104 pt; Cats met with "+N" for the rest.
     assert "size: 104" in profile.split("private var photoMenu: some View {")[1].split("private var photoNotes")[0]
@@ -2642,33 +2825,44 @@ def test_a_persons_page_is_profiles_layout_without_its_settings():
     person = sources()["PersonView.swift"]
     header = person.split("private func header(_ detail: PersonDetail) -> some View {")[1].split("\n    }\n")[0]
     assert "size: 104" in header and ".font(.largeTitle.bold())" in header
-    assert header.index('id: "found"') < header.index('id: "since"') < header.index('id: "mutual"')
+    # Their cats, and nothing of friends: no "since", nothing in common.
+    assert 'id: "found"' in header and 'id: "since"' not in header and 'id: "mutual"' not in header
     assert '.accessibilityIdentifier("person.stat.\\(id)")' in person
     assert "SettingsRow" not in person and "row.privacy" not in person
     assert 'Image(systemName: "ellipsis")' in person
+    # Its menu: Block, then Report, last and red; the confirmation is the
+    # system's alert, and Report the app's own sheet with a person.
+    menu = person.split("Menu {")[1].split("} label:")[0]
+    assert menu.index("PeopleWords.block") < menu.index("PeopleWords.report")
+    assert 'Button(PeopleWords.report, systemImage: "flag", role: .destructive)' in menu
+    people = sources()["People.swift"]
+    assert ".alert(\n                PeopleWords.fill(PeopleWords.blockTitle" in people
+    assert "Button(PeopleWords.blockButton, role: .destructive)" in people
+    assert "ReportView(person: person, world: world)" in people
+    report = sources()["ReportView.swift"]
+    assert 'targetType = "user"' in report and "targetId = person.userId" in report
+    assert "PostCard(post: post, world: world, model: posts)" in person
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     assert 'find(app, "person.stat.found")' in tests and '"person.chip.' not in tests
 
 
-def test_the_walk_reaches_profile_by_the_pill_and_friends_by_social():
+def test_the_walk_reaches_profile_by_the_bar_and_people_by_the_top():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     profile = tests.split("private func openProfile(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
     assert "socialRoot(app)" in profile and 'app.buttons["social.profile"].firstMatch' in profile
-    friends = tests.split("private func openFriends(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
-    assert "socialRoot(app)" in friends and 'app.buttons["social.friends"].firstMatch' in friends
+    assert "private func openFriends(" not in tests and "holdMenu(" not in tests
     info = tests.split("private func appInfo(_ app: XCUIApplication) -> String {")[1].split("\n    }\n")[0]
     assert "openProfile(app)" in info and "reveal(row, in: app)" in info
     # No launch reaches Profile by the tab alone any more.
     assert 'app.tabBars.buttons["Social"]' not in tests
     assert '"row.achievements"' not in tests
-    # The friends walk: Social's podium first, then the list from
-    # Profile's Friends counter, the member's own row as "You".
-    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
-    assert walk.index('XCTAssertEqual(first.label, "1. First Tester, 6 cats")') < walk.index("openProfile(app)") < walk.index('keep(app, "friends-\\(look)")')
-    assert '"2. You, @test.member, 4 cats"' in walk
-    # Blocked people is found under Privacy.
+    # The top walk: Social first, then a row's page.
+    walk = tests.split("private func socialTop(look: String) {")[1].split("\n    private func ")[0]
+    assert walk.index("socialRoot(app)") < walk.index("second.tap()") < walk.index('find(app, "person.stat.found")')
+    # Blocked people is found under Privacy, Profile's Posts counter
+    # saying the page is drawn.
     blocked = tests.split("private func openBlocked(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
-    assert blocked.index('"row.privacy"') < blocked.index('"row.blocked"')
+    assert blocked.index('"row.my-posts"') < blocked.index('"row.privacy"') < blocked.index('"row.blocked"')
 
 
 # ------------------------------------------------------- blocked people
@@ -2691,7 +2885,7 @@ def test_blocked_people_use_the_web_apps_words():
     for key in ("block.listTitle", "block.listLead", "block.unblock", "block.lifted", "block.none", "block.failed"):
         assert f't("{key}"' in web, key
     # "{name} is unblocked", with the name a screen shows.
-    assert 'FriendsWords.fill(BlockedWords.lifted, ["name": person.shownName])' in blocked
+    assert 'PeopleWords.fill(BlockedWords.lifted, ["name": person.shownName])' in blocked
 
 
 def test_blocked_people_go_by_the_routes_of_the_api():
@@ -2729,7 +2923,7 @@ def test_an_unblock_takes_the_row_off_once_the_server_has_it_and_the_app_hears()
     done, failed = lift.split("} catch {")
     # The row goes after the call, never before, so a failure leaves it.
     assert done.index("try await world.backend.unblock(userId: person.userId)") < done.index("people.removeAll")
-    assert "people" not in failed and "FriendsWords.failure(" in failed
+    assert "people" not in failed and "PeopleWords.failure(" in failed
     assert "People.post(person.userId, .unblocked)" in done
     # Read each time the page opens, and a list that cannot be read says so
     # with a way to try again.
@@ -2737,24 +2931,25 @@ def test_an_unblock_takes_the_row_off_once_the_server_has_it_and_the_app_hears()
     assert 'Text(BlockedWords.failed)' in blocked and '"blocked.retry"' in blocked
     # A row is not a link: their page answers `gone` while the block stands.
     assert "NavigationLink" not in blocked and "PersonView" not in blocked
-    # The feed and the friends page read again: the feed when it hears, or
-    # when it shows next if it was out of sight.
-    feed, friends = code["FeedView.swift"], code["FriendsView.swift"]
+    # The feed and Social's top read again: the feed when it hears, or
+    # when it shows next if it was out of sight; the top when it hears, and
+    # each time Social shows.
+    feed, social = code["FeedView.swift"], code["SocialView.swift"]
     assert "change.kind == .unblocked" in feed and "await model.catchUpUnblocks()" in feed
     assert "guard People.unblocks != unblocksRead, opened, !reading else { return }" in feed
-    assert "if change.kind == .unblocked {\n                    Task { await model.load(period) }" in friends
-    assert "case unfriended, blocked, unblocked" in friends
+    assert "} else {\n                        Task { await top.load() }" in social
+    assert "case blocked, unblocked" in code["People.swift"]
     # The stand-in plays both, newest first, and the unblock ends nothing
-    # else: they are not friends again.
+    # else.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     assert 'kept.append("list blocks")' in stand_in and 'kept.append("unblock \\(userId)")' in stand_in
     unblock = stand_in.split("func unblock(userId: String) async throws {")[1].split("\n    }\n")[0]
-    assert "friendIds" not in unblock
+    assert "_ = blocked.remove(userId)" in unblock and "blockedOrder.removeAll { $0 == userId }" in unblock
     assert "blockedOrder.insert(userId, at: 0)" in stand_in
-    # Profile has the row, with the friends.
+    # Profile has the row, under its counters.
     profile = code["ProfileView.swift"]
     assert "BlockedView(world: world)" in profile and '.accessibilityIdentifier("row.blocked")' in profile
-    assert profile.index('"row.friends"') < profile.index('"row.blocked"')
+    assert profile.index('"row.my-posts"') < profile.index('"row.blocked"')
 
 
 def test_the_trail_marks_blocked_people_and_never_a_name_or_an_id():
@@ -2787,164 +2982,6 @@ def test_the_blocked_walk_is_a_launch_of_its_own_in_both_looks():
         assert record in walk, record
     for line in ('"blocked: opened"', '"block: lifted"'):
         assert line in walk, line
-
-
-# ------------------------------------------------------------ the invite
-
-
-def test_the_invite_link_and_code_are_the_web_apps():
-    # The link is built on the phone as the web app builds it, and a pasted
-    # link or code is read by `codeIn`'s rule: the same patterns, word for
-    # word, and the same answers to the same text.
-    # As web/social/friends.js had them until friends were removed on
-    # 2026-12-02.
-    invite = sources()["InviteView.swift"]
-    code_rule = "^[a-z0-9]{1,32}$"
-    in_link = "[?&]invite=([a-z0-9]+)"
-    assert f'static let codeRule = "{code_rule}"' in invite
-    assert f'static let inLink = "{in_link}"' in invite
-    assert 'URL(string: Site.origin.absoluteString + "/app.html?invite=" + code)' in invite
-    # codeIn's steps: trimmed, the link's code or else the text lowercased,
-    # then the rule.
-    body = invite.split("static func code(in text: String) -> String? {")[1].split("\n    }\n")[0]
-    assert "var code = pasted.lowercased()" in body and "code = String(pasted[found])" in body
-    assert "code.range(of: codeRule, options: .regularExpression) != nil ? code : nil" in body
-
-    def code_in(text):
-        pasted = text.strip()
-        found = re.search(in_link, pasted)
-        code = found.group(1) if found else pasted.lower()
-        return code if re.search(code_rule, code) else None
-
-    assert code_in("https://example.org/app.html?invite=newmate234") == "newmate234"
-    assert code_in("  NEWMATE234 ") == "newmate234"
-    assert code_in("not a link!") is None
-    # The stand-in's codes are shaped as the server made them.
-    alphabet, length = "abcdefghjkmnpqrstuvwxyz23456789", 10
-    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
-    codes = re.findall(r'static let (?:own|good|gone)Code = "(\w+)"', stand_in)
-    assert len(codes) == 3 and len(set(codes)) == 3
-    for code in codes:
-        assert len(code) == length and set(code) <= set(alphabet), code
-
-
-def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
-    code = sources()
-    live = code["Backend.swift"].split("final class StandInBackend")[0]
-    assert 'call("POST", "/invites/\\(Auth.encode(code))/accept", body: [:], as: "invite accept")' in live
-    assert 'json["person"] as? [String: Any]' in live.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
-    # The code is the one `GET /me` carried until 2026-12-02.
-    assert 'inviteCode: text(json["inviteCode"])' in code["Models.swift"]
-    # The terms first; asked again once when the API refuses for them all
-    # the same.
-    invite = code["InviteView.swift"]
-    accept = invite.split("func accept() async -> Person? {")[1].split("\n    }\n}")[0]
-    assert accept.index("Invite.code(in: pasted)") < accept.index("session.termsFirst(changed: changed)")
-    assert accept.index("session.termsFirst(changed: changed)") < accept.index("world.backend.acceptInvite(code: code)")
-    assert 'case "terms_required" where !changed:' in accept
-    # Text that is neither a link nor a code sends nothing.
-    refused = accept.split("guard let code = Invite.code(in: pasted) else {")[1].split("}")[0]
-    assert "said = InviteWords.linkGone" in refused and "return nil" in refused
-    # A refusal in words, never its code.
-    for refusal, key in (("gone", "linkGone"), ("own_invite", "linkOwn"), ("rate_limited", "slowDown")):
-        assert f'case "{refusal}":\n                    said = InviteWords.{key}' in accept, refusal
-    # Add friends is a page pushed on the tab's stack, not a sheet
-    # (docs/ui-v4-spec.md, §16c): the root's dialog comes up over it, so it
-    # has none of its own, and one dialog alone holds the question.
-    assert ".termsDialog(" not in invite and "termsSheet(" not in invite and "NavigationStack" not in invite
-    assert ".termsDialog(session)\n" in code["RootView.swift"]
-    terms = code["Terms.swift"]
-    assert "session.termsAsked && (inSheet || session.termsSheets == 0)" in terms
-    assert "isPresented: Binding(get: { shown }" in terms
-    assert "@Published private(set) var termsSheets = 0" in code["Session.swift"]
-    # Walked with the terms not accepted yet: a friend's link pasted, the
-    # terms accepted in the sheet, one dialog only, the friend made once.
-    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    before = tests.split("private func inviteBeforeTerms(look: String) {")[1].split("\n    private func ")[0]
-    assert '["-uiTesting", "-look", look, "-termsRequired"]' in before
-    assert before.index("retype(") < before.index('answer(terms, "Accept and go on")')
-    assert 'XCTAssertEqual(app.alerts.count, 1' in before
-    assert '["invite accept newmate234"]' in before and '"terms: declined"' in before
-    # A test of its own, in both looks (2026-11-29: in the friends walk it
-    # took that test past its eight minutes on a slow Mac).
-    assert 'func testInviteBeforeTermsInLight() {\n        inviteBeforeTerms(look: "light")' in tests
-    assert 'func testInviteBeforeTermsInDark() {\n        inviteBeforeTerms(look: "dark")' in tests
-    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
-    assert "inviteBeforeTerms(" not in walk
-    # The stand-in plays the server: the terms, the member's own, the gone.
-    stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
-    played = stand_in.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
-    assert played.index("try termsFirst()") < played.index('keep("invite accept \\(code)")')
-    assert 'code: "own_invite"' in played and 'code: "gone"' in played
-
-
-def test_the_pasteboard_is_written_on_copy_link_and_never_read():
-    code = sources()
-    invite = code["InviteView.swift"]
-    assert invite.count("UIPasteboard.general.string = link.absoluteString") == 1
-    copy = invite.split("func copy(_ link: URL) {")[1].split("\n    }\n")[0]
-    assert "UIPasteboard.general.string = link.absoluteString" in copy
-    # Nowhere does the app read the pasteboard: only ever assigned to.
-    for name, text in code.items():
-        for use in re.findall(r"UIPasteboard\.general\.\w+(?:\s*=)?", text):
-            assert use.endswith("="), (name, use)
-    # "Copied" for two seconds, as the web app's was.
-    assert "try? await Task.sleep(for: .seconds(2))" in copy
-
-
-def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
-    # Only the words the web app still has: its friends' strings went with
-    # friends on 2026-12-02.
-    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
-    invite = sources()["InviteView.swift"]
-    for name, key in (
-        ("appName", "app.name"),
-        ("slowDown", "poll.slowDown"),
-    ):
-        assert f'static let {name} = "{words[key]}"' in invite, name
-    # The design's words for the page and its card (docs/ui-v4-spec.md,
-    # §16c), which the web app does not have.
-    for name, said in (
-        ("pageTitle", "Add friends"),
-        ("cardTitle", "Invite with a link"),
-        ("cardBody", "They join as your friend"),
-        ("shareButton", "Share"),
-    ):
-        assert f'static let {name} = "{said}"' in invite, name
-    # The system's share sheet, with the web app's text and the link,
-    # behind the card's prominent orange Share.
-    assert re.search(r"ShareLink\(\s+item: link,\s+subject: Text\(InviteWords\.appName\),\s+message: Text\(InviteWords\.shareText\)", invite)
-    card = invite.split("private var card: some View {")[1].split("\n    }\n")[0]
-    assert card.index("InviteWords.cardTitle") < card.index("InviteWords.cardBody") < card.index("ShareLink(")
-    assert ".buttonStyle(.glassProminent)\n                .tint(.orange)" in card
-    for control in ("List {", "TextField(InviteWords.pasteHere", ".textInputAutocapitalization(.never)", ".autocorrectionDisabled()"):
-        assert control in invite, control
-    assert ".navigationTitle(InviteWords.pageTitle)" in invite
-    # Opened from the friends page's circle and Social's, each a page
-    # pushed; the friends page says who is a friend now, and the web app's
-    # sentence while there is none; Social's card the web app's note.
-    friends = sources()["FriendsView.swift"]
-    assert 'Button(InviteWords.pageTitle, systemImage: "person.crop.circle.badge.plus")' in friends
-    assert ".navigationDestination(isPresented: $inviting) {\n            InviteView(world: world, session: session)" in friends
-    note = friends.split("@ViewBuilder private var noteSection: some View {")[1].split("\n    }\n")[0]
-    assert "let alone = model.loaded && model.people.allSatisfy(\\.me)" in note and "Text(FriendsWords.empty)" in note
-    assert "FriendsWords.fill(InviteWords.added, [\"name\": person.shownName])" in friends
-    social = sources()["SocialView.swift"]
-    assert '.accessibilityIdentifier("social.add-friends")' in social and "InviteView(world: world, session: session)" in social
-    assert "if friends.people.allSatisfy(\\.me) {\n                    Text(InviteWords.note)" in social
-
-
-def test_the_trail_marks_the_invite_and_never_a_code_a_link_or_a_name():
-    invite = sources()["InviteView.swift"]
-    for line in ('"invite: shared"', '"invite: copied"', '"invite: not a link"', '"invite: accepted"', '"invite: refused (\\(why))"'):
-        assert f"world.trail.mark({line})" in invite, line
-    # `why` is the API's machine word or a status, never what was pasted.
-    assert 'let why = refusal?.code ?? "\\(refusal?.status ?? 0)"' in invite
-    for mark in re.findall(r"trail\.mark\((.*)\)", invite):
-        for taken in re.findall(r"\\\((.*?)\)", mark):
-            assert taken == "why", mark
-    # The live call is named by its kind: "api: invite accept 200 in … ms".
-    assert 'as: "invite accept")' in sources()["Backend.swift"]
 
 
 # ---------------------------------------------------------- Achievements
@@ -3133,13 +3170,13 @@ def test_the_trail_marks_achievements_and_never_a_number_of_points():
 def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     walk = tests.split("private func walk(")[1].split("    /// Achievements, Social's card and its pop-up")[0]
-    # Launches of their own after the invite's, in both looks: the walk
-    # was cut off at ten minutes on a slow Mac (#180).
+    # Launches of their own, in a test pair of their own, in both looks:
+    # the walk was cut off at ten minutes on a slow Mac (#180).
     assert "achievements(" not in walk and "achievementsFailed(" not in walk
     launch = tests.split("private func achievementsLaunch(look: String) {")[1].split("\n    }\n")[0]
     assert "achievements(app, look: look)" in launch and '"achievements: shown"' in launch
     for look in ("light", "dark"):
-        pair = tests.split(f"func testInviteBeforeTermsIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        pair = tests.split(f"func testAchievementsIn{look.title()}() {{")[1].split("\n    }\n")[0]
         assert f'achievementsLaunch(look: "{look}")' in pair and f'achievementsFailed(look: "{look}")' in pair, look
     # Social is kept with its card's numbers, then Profile.
     assert walk.index('"120 points · 2 badges"') < walk.index('keep(app, "social-\\(look)")') < walk.index('keep(app, "profile-\\(look)")')
@@ -3161,86 +3198,24 @@ def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     assert "achievements: true" in stand_in
 
 
-# ----------------------------------------------- the feed: votes and authors
+# ------------------------------------------------------ the feed's authors
 
 
-def test_the_vote_cards_sentences_are_the_web_apps_word_for_word():
-    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
-    vote = sources()["VoteCard.swift"].split("enum VoteWords {")[1].split("\n}\n")[0]
-
-    def swift(template, **names):
-        # The web app's {a} as Swift's \(a), each with the name Swift gives it.
-        for key, name in names.items():
-            template = template.replace("{" + key + "}", "\\(" + name + ")")
-        return '"' + template + '"'
-
-    # The web app's vote card and its `vote.*` words went with friends on
-    # 2026-12-02; what it still has is held here.
-    assert swift(words["gallery.open"], name="name") in vote
-    # One, two, or two and how many more; the cat by its name unless the
-    # name it goes by is the one voted for, as `VoteCard` in feed.js was.
-    sentence = vote.split("static func sentence(")[1]
-    assert "case 1:" in sentence and "case 2:" in sentence and "count: vote.voters.count - 2" in sentence
-    assert "vote.catName.flatMap { $0 != vote.name ? $0 : nil } ?? thisCat" in sentence
-    # The foot: the poll's votes, then "You and" when the member voted.
-    card = sources()["VoteCard.swift"]
-    assert 'PollWords.votes(vote.poll.total ?? 0) + " · " + others' in card
-
-
-def test_a_vote_card_is_read_field_by_field_as_the_server_writes_it():
-    # As `_vote_card` in src/app/handler.py wrote it until friends were
-    # removed on 2026-12-02; the server sends no vote card since.
+def test_the_feed_skips_a_card_of_a_kind_it_does_not_know():
+    # Friends' votes on a cat's name went with friends (the owner,
+    # 2026-12-02): a card of that kind the server still sends is skipped
+    # like any card this app does not know, never drawn half.
     models = sources()["Models.swift"]
-    reader = models.split("static func vote(_ json")[1].split("static func page(")[0]
-    for key in ("type", "cardId", "createdAt", "cat", "name", "voters", "friendsVoted", "poll"):
-        assert f'json["{key}"]' in reader, key
-    for key in ("catId", "name", "cover"):
-        assert f'cat["{key}"]' in reader, key
-    # Each option's friends, which the server added to the poll.
-    assert 'option["friends"]' in reader and "Read.poll(pollJson)" in reader
-    # A card with a field left out is skipped, never drawn half: no id, no
-    # cat, no name, no poll, no voter, no live name.
-    assert "guard !voters.isEmpty, poll.options.contains(where: { !$0.pending }) else { return nil }" in reader
-    # A page keeps the server's order, posts and votes mixed; a card of a
-    # kind this app does not know is skipped.
-    page = models.split("static func page(")[1]
-    assert "if let vote = vote(card) { return .vote(vote) }" in page
-    assert "return post(card).map(FeedCard.post)" in page
-    post = models.split("static func post(_ json")[1].split("\n    }\n")[0]
+    page = models.split("static func page(_ json: [String: Any]) -> FeedPage {")[1].split("\n    }\n")[0]
+    assert "post(card).map(FeedCard.post)" in page and "vote" not in page
+    post = models.split("static func post(_ json: [String: Any]) -> Post? {")[1]
     assert 'if let type = json["type"] as? String, type != "post" { return nil }' in post
-    # More pages add what the earlier ones did not carry, by card; a
-    # refresh puts the server's page in place whole, less the posts the
-    # member deleted this launch.
+    card = models.split("enum FeedCard: Equatable, Identifiable {")[1].split("\n}\n")[0]
+    assert "case post(Post)" in card and "vote" not in card
+    # Nothing of it is left in the feed's model.
     feed = sources()["FeedView.swift"]
-    assert "cards += Posts.kept(page.cards).filter { !known.contains($0.id) }" in feed
-    assert "cards = Posts.kept(page.cards)" in feed
-    # The share is a whole percent as JavaScript's Math.round makes it.
-    assert "Int((Double(option.votes) / Double(total) * 100).rounded())" in models
-
-
-def test_a_vote_from_the_feed_goes_through_the_cat_pages_code():
-    feed = sources()["FeedView.swift"]
-    choose = feed.split("func choose(_ vote: NameVote, _ option: Poll.Option) async {")[1].split("\n    }\n")[0]
-    # The poll's own model: the terms first, the same routes and refusals.
-    assert "PollModel(world: world, session: session, catId: vote.catId)" in choose
-    assert "await poll.choose(option)" in choose
-    # Drawn from the answer; a vote that fails says why and changes nothing.
-    assert "guard went, let answer = poll.poll else {" in choose
-    assert "note = why" in choose.split("guard went")[1].split("return\n")[0]
-    assert "now.poll = answer" in choose
-    # One vote at a time on a card; its names wait for it.
-    assert "guard !voting.contains(vote.id) else { return }" in choose
-    assert ".disabled(busy)" in sources()["VoteCard.swift"]
-    # PUT and DELETE /cats/{catId}/vote, marked "api: vote 200 in … ms".
-    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
-    assert '"/cats/\\(Auth.encode(catId))/vote", body: ["nameKey": nameKey], as: "vote")' in live
-    assert 'trail.mark("api: \\(name) \\(status) in' in live
-    # The trail says what happened, never which cat, name or option.
-    for line in ('"\\(kind): voted"', '"\\(kind): vote taken back"', '"\\(kind): a vote failed"'):
-        assert line in choose, line
-    for mark in re.findall(r"trail\.mark\((.*)\)", choose + sources()["VoteCard.swift"]):
-        for taken in re.findall(r"\\\((.*?)\)", mark):
-            assert taken == "kind", mark
+    for gone in ("func choose(_ vote", "voting", "VoteCard(", "vote card"):
+        assert gone not in feed, gone
 
 
 def test_a_posts_author_opens_their_page_except_where_it_is_open():
@@ -3272,30 +3247,25 @@ def test_a_posts_author_opens_their_page_except_where_it_is_open():
     assert "if post.mine" not in author
 
 
-def test_the_walk_keeps_the_vote_card_and_the_authors_page_in_both_looks():
+def test_the_walk_keeps_home_and_the_authors_page_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    walk = tests.split("private func walk(")[1].split("    /// Friends' votes on Shachor's name")[0]
-    # The author first, while the feed is at its top, then the like, then
-    # the vote card: scrolled back up to, the first post's author stopped
-    # under the navigation bar and the tap landed on the bar (the light
-    # walk, 2026-11-29). What is tapped after comes up from below.
-    assert walk.index("feedAuthor(app, look: look)") < walk.index("first.tap()") < walk.index("feedVotes(app, look: look)")
-    for name in ("home", "home-voted", "person-from-feed"):
+    walk = tests.split("private func walk(")[1].split("    /// A post's author, photo and name, opens their page")[0]
+    # The author first, while the feed is at its top, then Home, then the
+    # like: scrolled back up to, the first post's author stopped under the
+    # navigation bar and the tap landed on the bar (the light walk,
+    # 2026-11-29).
+    assert walk.index("feedAuthor(app, look: look)") < walk.index('keep(app, "home-\\(look)")') < walk.index("first.tap()")
+    assert "feedVotes(" not in tests and "vote.option." not in tests
+    for name in ("home", "home-liked", "person-from-feed"):
         assert f'keep(app, "{name}-\\(look)")' in tests, name
-    votes = tests.split("private func feedVotes(")[1].split("private func feedAuthor(")[0]
-    assert votes.index('keep(app, "home-\\(look)")') < votes.index("laila.tap()") < votes.index('keep(app, "home-voted-\\(look)")')
-    assert '"9 votes · You and 4 friends voted"' in votes
-    # The stand-in's feed: the card between the first post and the second,
-    # by time; its sentence names two friends and one more.
+    # The stand-in's feed: its posts alone, newest first.
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
     feed = stand_in.split("func feed(cursor: String?)")[1].split("    func ")[0]
-    assert "cards.insert(.vote(vote), at: place)" in feed
-    assert "createdAt: start.addingTimeInterval(-5 * 3600)" in stand_in.split("private func voteCard()")[1]
+    assert "return FeedPage(posts: posts, cursor: nil)" in feed
     made_up = stand_in.split("private var madeUp: [Post]")[1]
     assert "createdAt: start.addingTimeInterval(-2 * 3600)" in made_up and "createdAt: start.addingTimeInterval(-26 * 3600)" in made_up
-    assert '("u-a", "laila"), ("u-b", "laila"), ("u-d", "kafe"), ("u-c", "laila")' in stand_in
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
-    assert "votes on a name" not in missing and "author" not in missing
+    assert "author" not in missing
 
 
 # ------------------------------------------------------------ feeding (#177)
@@ -3304,7 +3274,7 @@ def test_the_walk_keeps_the_vote_card_and_the_authors_page_in_both_looks():
 def test_the_apps_feeding_spots_are_web_regions_json():
     # The spots join the app's copy of web/regions.json, under the same
     # rule: equal to the file, in its order, with its English names.
-    models = sources()["Models.swift"].split("enum Campus")[1].split("struct NameVote")[0]
+    models = sources()["Models.swift"].split("enum Campus")[1].split("enum FeedCard")[0]
     spots = models.split("static let feedingSpots = [")[1].split("\n    ]\n")[0]
     found = re.findall(r'Spot\(id: "([^"]+)", name: "([^"]+)", regionId: "([^"]+)"\)', spots)
     regions = json.loads((REPO / "web" / "regions.json").read_text())
@@ -3614,7 +3584,7 @@ def test_the_apps_regions_are_web_regions_json():
     # The map draws each place at its middle with its radius: the app's
     # copy carries them, equal to the file, in its order, with its English
     # names, and the file's `placeholder`.
-    models = sources()["Models.swift"].split("enum Campus")[1].split("struct NameVote")[0]
+    models = sources()["Models.swift"].split("enum Campus")[1].split("enum FeedCard")[0]
     copy = models.split("static let regions = [")[1].split("\n    ]\n")[0]
     found = re.findall(
         r'Region\(id: "([^"]+)", name: "([^"]+)", lat: ([\d.]+), lon: ([\d.]+), radiusM: ([\d.]+)\)', copy
@@ -5126,13 +5096,28 @@ def test_feeds_search_filters_on_the_phone():
     view = feed_view()
     found = view.split("private var found: [FeedCard] {")[1].split("\n    }\n")[0]
     assert "case .post(let post): has(post.catName) || has(post.text)" in found
-    assert "case .vote(let vote): has(vote.catName) || has(vote.name)" in found
+    assert ".vote" not in found
     assert "[.caseInsensitive, .diacriticInsensitive]" in found
     # No call: the search reads nothing from the server.
     assert "backend" not in found
     # A search does not page on.
     assert "if model.hasMore && search.isEmpty {" in view
     assert "HelpWords.matches($0, search)" in view
+
+
+def test_a_cases_camera_says_so_just_above_the_shutter():
+    # The owner, 2026-12-02: the line "Photos of the cat that needs help.
+    # Then the case form." sat at the top, under the close button, out of
+    # proportion. It sits just above the shutter now, in the bottom row.
+    scan = sources()["ScanView.swift"]
+    capture = scan.split("private var capture: some View {")[1].split("private var shutter: some View {")[0]
+    bottom = capture.split(".overlay(alignment: .bottom) {")[1]
+    assert "Text(CasesWords.startHint)" in bottom
+    row = "library\n                    Spacer()\n                    shutter"
+    assert bottom.index('.accessibilityIdentifier("scan.case-hint")') < bottom.index(row)
+    assert ".padding(.top, 64)" not in capture
+    top = capture.split(".overlay(alignment: .bottom) {")[0]
+    assert "CasesWords.startHint" not in top
 
 
 def test_the_walk_holds_feeds_bar_tabs_and_cards():
@@ -5156,3 +5141,237 @@ def test_the_walk_holds_feeds_bar_tabs_and_cards():
     # at the start is passed over.
     assert tests.count('record.first { !ScreensUITests.feedReads.contains($0) }, "encounter place"') == 2
     assert 'private static let feedReads: Set<String> = ["my cases", "open cases"]' in tests
+
+
+# ------------------------------------------------------------ live recognition
+
+
+def swift_code(text):
+    """A Swift file without its comment lines: what runs, not what is said."""
+    return "\n".join(line for line in text.splitlines() if not line.strip().startswith("//"))
+
+
+def live_parts():
+    code = sources()
+    scan = code["ScanView.swift"]
+    return {
+        "live": code["Live.swift"],
+        "camera": code["Camera.swift"],
+        "scan": scan,
+        "open": scan.split("private func openLive() {")[1].split("\n    }\n")[0],
+        "keep": scan.split("private func keepLive() async {")[1].split("\n    }\n")[0],
+        "leave": scan.split("private func leaveLive() {")[1].split("\n    }\n")[0],
+        "start": scan.split("private func startLive() {")[1].split("\n    }\n")[0],
+    }
+
+
+def test_pointing_the_camera_at_a_cat_sends_and_writes_nothing():
+    # The owner, 2026-12-02: the name on the camera, just by pointing. What
+    # is looked at stays in memory until the member has tapped the chip and
+    # said which cat it is.
+    parts = live_parts()
+    for name in ("live", "open", "start"):
+        running = swift_code(parts[name])
+        for word in ("outbox", "backend", "URLSession", "keepDraft", "keepFlow", "FileManager", "UserDefaults", ".write(", "jpegData"):
+            assert word not in running, (name, word)
+    # The camera's part of it hands frames on and keeps none.
+    watcher = parts["camera"].split("final class CatWatcher")[1].split("\nstruct CameraPreview")[0]
+    made = watcher.split("private func liveFrame(")[1].split("\n    }\n")[0]
+    assert "return LiveFrame(crop: crop, whole: whole, box: box, at: now)" in made
+    for word in ("jpegData", "FileManager", ".write(", "URLSession"):
+        assert word not in watcher, word
+    # The model's part: a vector made and handed back, kept nowhere.
+    recognizer = sources()["Recognizer.swift"]
+    glance = recognizer.split("func glance(_ frame: LiveFrame) async -> [Float]? {")[1].split("\n    }\n")[0]
+    assert "guard let engine else { return nil }" in glance and "Pixels.of(frame.crop, size: size)" in glance
+    assert "vectors[" not in glance and "backend" not in glance
+    # A cat that leaves the view takes its vectors and frames with it.
+    cleared = parts["live"].split("mutating func clear() {")[1].split("\n    }\n")[0]
+    for held in ("vectors = []", "kept = []", "top = nil", "held = 0"):
+        assert held in cleared, held
+    lost = parts["live"].split("func lost() {")[1].split("\n    }\n")[0]
+    assert "window.clear()" in lost and "guess = nil" in lost
+    gone = parts["scan"].split(".onChange(of: camera.catBox == nil) { _, gone in")[1].split("\n            }\n")[0]
+    assert "live.lost()" in gone
+    # Another cat, by a box that shares nothing with the last one.
+    assert "!lastBox.intersects(box) || at < last" in parts["live"]
+
+
+def test_live_recognition_looks_at_most_twice_a_second_and_one_at_a_time():
+    parts = live_parts()
+    camera = parts["camera"]
+    assert "static let liveEvery: TimeInterval = 0.5" in camera
+    # Only with a cat found, only when the last was looked at, and no
+    # sooner than half a second after it.
+    found = camera.split("if let box = CatWatcher.cat(in: buffer) {")[1].split("} else if showing")[0]
+    assert "if let live, !liveBusy, lastLive < 0 || now - lastLive >= CatWatcher.liveEvery || now < lastLive," in found
+    assert found.index("liveBusy = true") < found.index("live(frame)")
+    assert camera.count("liveFrame(buffer, box: box, at: now)") == 1
+    # The next is made only once the last has been looked at.
+    start = camera.split("func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {")[1].split("\n    }\n")[0]
+    assert start.index("await saw(frame)") < start.index("rig.liveDone()")
+    assert camera.count("watcher.liveBusy = false") == 1
+    # It stops with the camera, with Scan, and with the app off the screen.
+    stop = camera.split("final class CameraRig")[1].split("func stop() {")[1].split("\n    }\n")[0]
+    assert "stopLive()" in stop
+    wanted = parts["scan"].split("private var liveWanted: Bool {")[1].split("\n    }\n")[0]
+    for must in ("stage == .camera", "scenePhase == .active", "recognizer.phase == .ready", "!recording"):
+        assert must in wanted, must
+    following = parts["scan"].split("private var liveCapture: some View {")[1].split("\n    }\n")[0]
+    assert ".onChange(of: liveWanted, initial: true) { _, wanted in" in following
+    assert following.count("stopLive()") == 2 and ".onDisappear {" in following
+    # The window: a few seconds, as many vectors as an encounter's photos.
+    live = parts["live"]
+    assert "static let seconds: Double = 4" in live and "static let most = 8" in live
+    assert "static let frames = 8" in sources()["Recognizer.swift"]
+    # Ranked as an encounter's photos are, by the same code.
+    rank = sources()["Recognizer.swift"].split("func rank(_ vectors: [[Float]], cats: Set<String>) -> Guess? {")[1].split("\n    }\n")[0]
+    assert "Ranking.rank(vectors, templates: templates).filter { cats.contains($0.catId) }" in rank
+
+
+def test_a_steady_top_guess_is_the_only_rule_for_a_name_and_no_score_decides():
+    # CLAUDE.md: "It only ranks", `thresholds: null`. No score is compared
+    # with anything: a name shows when the top guess has stayed the same.
+    parts = live_parts()
+    live = swift_code(parts["live"])
+    assert "static let least = 3" in live and "static let steady = 3" in live
+    settled = live.split("var settled: String? {")[1].split("\n    }\n")[0]
+    assert settled.strip() == "vectors.count >= LiveWindow.least && held >= LiveWindow.steady ? top : nil"
+    ranked = live.split("mutating func ranked(top now: String?) {")[1].split("\n    }\n")[0]
+    assert "if let now, now == top {" in ranked and "held += 1" in ranked and "held = now == nil ? 0 : 1" in ranked
+    rank = sources()["Recognizer.swift"].split("func rank(_ vectors: [[Float]], cats: Set<String>) -> Guess? {")[1].split("\n    }\n")[0]
+    for text in (live, swift_code(rank)):
+        assert not re.search(r"(?i)threshold|confiden|minScore|floor", text)
+        # A score is shown and handed on, never weighed.
+        assert not re.search(r"score\s*(>|<|>=|<=)\s*[\d.]", text)
+        assert not re.search(r"[\d.]\s*(>|<|>=|<=)\s*\S*score", text)
+    # The only numbers in the window's rules are counts and seconds.
+    rules = live.split("struct LiveWindow {")[1].split("private(set)")[0]
+    assert set(re.findall(r"static let (\w+)", rules)) == {"seconds", "most", "least", "steady", "frames"}
+
+
+def test_the_chip_says_a_question_mark_or_a_name_with_one():
+    parts = live_parts()
+    live = parts["live"]
+    chip = live.split("struct LiveChip: View {")[1]
+    assert 'static func words(_ name: String?) -> String {\n        name.map { "\\($0)?" } ?? "?"\n    }' in chip
+    # The name is drawn through it and nowhere else.
+    body = chip.split("var body: some View {")[1].split("\n    }\n")[0]
+    assert "Text(LiveChip.words(cat?.name))" in body
+    assert body.count("Text(") == 2 and "Text(line)" in body
+    assert "shownName" not in chip
+    assert 'accessibilityIdentifier("scan.live")' in body and "Button(action: tap)" in body
+    # Under it, how often the cat was met and an admin's similarity: never
+    # a name.
+    line = chip.split("private var line: String? {")[1].split("\n    }\n")[0]
+    assert "name" not in line
+    # Unsure until the window is steady, and with no model or no cats.
+    show = live.split("private func show() {")[1].split("\n    }\n")[0]
+    assert "var now = Chip.unsure" in show
+    assert "if let catId = window.settled, let entry = guess?.ranked.first, entry.catId == catId {" in show
+    # The similarity is an admin's alone, as on the desk.
+    made = parts["scan"].split("private var liveChip: some View {")[1].split("\n    }\n")[0]
+    assert "score = admin ? close : nil" in made and "tap: { openLive() }" in made
+
+
+def test_no_chip_for_a_case_a_new_post_or_once_photos_are_taken():
+    parts = live_parts()
+    shown = parts["scan"].split("private var chipShown: Bool {")[1].split("\n    }\n")[0]
+    assert "guard !alone, !composing, shots.isEmpty, !recording else { return false }" in shown
+    wanted = parts["scan"].split("private var liveWanted: Bool {")[1].split("\n    }\n")[0]
+    assert "!alone && !composing && shots.isEmpty" in wanted
+    capture = parts["scan"].split("private var capture: some View {")[1].split(".overlay(alignment: .top) {")[0]
+    assert "if chipShown {\n                    liveChip" in capture
+    assert parts["scan"].count("liveChip\n") == 1
+
+
+def test_a_tap_on_the_chip_asks_with_the_guess_made_before_the_answer():
+    parts = live_parts()
+    opened, live = parts["open"], parts["live"]
+    # The guess is taken as it stood, then the sheet opens on it.
+    take = live.split("func take() -> Held {")[1].split("\n    }\n")[0]
+    assert "Held(guess: guess, frames: window.kept.map { UIImage(cgImage: $0) }, vectors: window.vectors.count)" in take
+    assert opened.index("let held = live.take()") < opened.index("guess = held.guess") < opened.index("stage = .which")
+    assert "selected = held.guess?.shownIds.first" in opened
+    # The same sheet as after "Ready", and the same way on.
+    assert parts["scan"].count("WhichCatSheet(") == 2
+    # The pick carries it: the flow takes the guess shown, and the pick the
+    # flow's, with its shown ids and its ranking.
+    commit = parts["scan"].split("private func commit(_ change: (inout ScanFlow) -> Void) async -> Bool {")[1].split("\n    }\n")[0]
+    assert "if flow.guess == nil, let guess, guess.whole {\n            flow.guess = guess" in commit
+    writes = sources()["ScanFlow.swift"].split("func writes()")[1]
+    assert "PickBody(catId: catId, photoCount: photos.count, guess: guess)" in writes
+    body = sources()["Backend.swift"].split("struct PickBody: Codable, Equatable {")[1].split("\n}\n")[0]
+    assert 'body["shown"] = guess.shownIds' in body and 'body["ranked"] = guess.ranked.map' in body
+    # Nothing after the tap makes the guess again from the kept frames.
+    for part in (opened, parts["keep"]):
+        assert "recognizer.look(" not in part and "makeGuess(" not in part
+    # With nothing held (no model, or before its first look) the tap is the
+    # shutter and "Ready": the sheet as it was, "Download now" included.
+    assert "guard !held.frames.isEmpty else {\n            shootAndReady()\n            return\n        }" in opened
+    shoot = parts["scan"].split("private func shootAndReady() {")[1].split("\n    }\n")[0]
+    assert "await camera.shoot()" in shoot and shoot.rstrip().endswith("ready()\n        }")
+
+
+def test_the_live_frames_become_photos_only_after_the_answer():
+    parts = live_parts()
+    scan, opened, keep = parts["scan"], parts["open"], parts["keep"]
+    # The tap holds them in memory: no photo, no draft, nothing queued.
+    assert "liveFrames = held.frames" in opened
+    for word in ("shots", "Pictures.", "send("):
+        assert word not in opened, word
+    # The answer makes them photos, as a recorded hold's frames are, and
+    # then they go by the one way photos go.
+    assert "guard fromLive, !liveFrames.isEmpty else { return }" in keep
+    assert "Pictures.chosen(image: $0, gallery: false, capturedAt: at, place: place)" in keep and "shots = made" in keep
+    assert scan.count("keepLive()") == 3
+    for answer in ("private func meet(_ cat: Cat) async {", "private func newCat(_ proposal: ScanFlow.Proposal) async {"):
+        said = scan.split(answer)[1].split("\n    }\n")[0]
+        assert said.index("await keepLive()") < said.index("await commit {"), answer
+    assert "try await world.outbox.send(photos, lateFix: world.places.fix)" in scan
+    # About four, the most recent, half a second apart as the camera makes
+    # them; no larger than any photo sent.
+    assert "static let frames = 4" in parts["live"]
+    assert "kept.removeFirst(kept.count - LiveWindow.frames)" in parts["live"]
+    assert "if side > longest {" in scan
+    # "Not sure" keeps nothing.
+    for dropped in ("liveFrames = []", "shots = []", "stage = .camera"):
+        assert dropped in parts["leave"], dropped
+    assert "outbox" not in parts["leave"]
+    frozen = scan.split("private var frozen: some View {")[1].split("\n    }\n")[0]
+    assert "if outbox.flow == nil && fromLive {" in frozen and "leaveLive()" in frozen
+
+
+def test_the_trail_marks_live_recognition_in_kinds_and_numbers():
+    code = sources()
+    marks = re.findall(r'trail\.mark\("(live: .*)"\)\s*$', code["Live.swift"] + code["ScanView.swift"], re.MULTILINE)
+    assert sorted(marks) == [
+        "live: chip tapped, \\(held.frames.count) frames, a guess from \\(held.vectors) vectors",
+        "live: kept \\(made.count) frames",
+        "live: not sure, nothing kept",
+        "live: started",
+        "live: stopped, \\(made) vectors",
+    ]
+    # What a line takes from the running app is a count, never a cat.
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken in ("held.frames.count", "held.vectors", "made.count", "made"), mark
+
+
+def test_the_drawn_camera_has_the_chip_with_the_stand_in_model():
+    parts = live_parts()
+    start = parts["start"]
+    assert "if world.drawn {" in start and 'DrawnPhotos.draw("live").cgImage' in start
+    assert "live.chip == .unsure" in start and "for number in 0..<20 {" in start
+    shown = parts["scan"].split("private var chipShown: Bool {")[1].split("\n    }\n")[0]
+    assert "world.drawn ? liveWanted : catFrame != nil" in shown
+
+
+def test_live_recognition_is_written_down_where_it_is_read():
+    readme = (SWIFT / "README.md").read_text()
+    said = readme.split("- **Live recognition")[1].split("\n- **")[0]
+    for must in ("Pointing sends nothing", "twice a second", "no confidence threshold", "`thresholds: null`", "Live.swift"):
+        assert must in said, must
+    assert "| `Live.swift` |" in readme
+    spec = (REPO / "docs" / "ui-v4-spec.md").read_text()
+    assert "## 12a. Scan — live recognition" in spec

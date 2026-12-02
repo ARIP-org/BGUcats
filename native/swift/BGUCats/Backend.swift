@@ -50,6 +50,10 @@ protocol Backend {
     /// `GET /api/v1/cats/{catId}/posts`: the cat's visible posts, newest
     /// first, as the feed's cards.
     func catPosts(id: String, cursor: String?) async throws -> FeedPage
+    /// `GET /api/v1/me/cats`: every cat the member met, by its id, with how
+    /// often and since when: the collection. Names and covers are
+    /// `catList`'s; a cat that is gone the server leaves out.
+    func meCats() async throws -> [String: Met]
 
     // The name poll on a cat's page (docs/app-plan/04-api.md). Each answers
     // with the poll as it is now, the same as `names` would.
@@ -107,36 +111,26 @@ protocol Backend {
     /// `DELETE /me/avatar`: the account with no photo.
     func removeAvatar() async throws -> Me
 
-    // Friends and a person's page (docs/app-plan/04-api.md, "Friends").
-    // Neither removing a friend nor blocking needs the terms.
+    // The global top and a person's page (docs/app-plan/04-api.md,
+    // "People"). Blocking needs no terms.
 
-    /// `GET /friends?period=…`: the member and their friends, most cats
-    /// found in the period first.
-    func friends(period: FriendsPeriod) async throws -> [Friend]
+    /// `GET /top`: the first members by points, most first, and the
+    /// member's own row with their rank wherever they are (nil while they
+    /// have no points).
+    func top() async throws -> Top
     /// `GET /users/{userId}`: `gone` for nobody, an account that is going,
     /// and anyone a block keeps apart from the member.
     func person(userId: String) async throws -> PersonDetail
     /// `GET /users/{userId}/posts`: their visible posts, newest first, as
     /// the feed's cards.
     func personPosts(userId: String, cursor: String?) async throws -> FeedPage
-    /// `DELETE /friends/{userId}`: both sides. The same answer if they were
-    /// not friends.
-    func removeFriend(userId: String) async throws
-    /// `PUT /blocks/{userId}`: the block, and the end of the friendship.
-    /// Twice is once.
+    /// `PUT /blocks/{userId}`: the block, both ways. Twice is once.
     func block(userId: String) async throws
     /// `GET /blocks`: the people the member blocked, newest first (never
     /// who blocked the member).
     func blocks() async throws -> [Person]
-    /// `DELETE /blocks/{userId}`: the block goes. They are not friends
-    /// again: that takes a new invite.
+    /// `DELETE /blocks/{userId}`: the block goes, both ways.
     func unblock(userId: String) async throws
-    /// `POST /invites/{code}/accept`: the member and the code's owner are
-    /// friends; the owner as a person. The same answer when they were
-    /// already. `gone` for a code nobody has (or a block between them),
-    /// `own_invite` (409) for the member's own, `rate_limited` past 30 a
-    /// day. Needs the terms.
-    func acceptInvite(code: String) async throws -> Person
 
     /// `GET /achievements`: the member's points, level, counters, badges
     /// and the rules. Read each time the page opens, and by Profile's row.
@@ -487,8 +481,8 @@ final class LiveBackend: Backend {
         _ = try await call("DELETE", "/posts/\(Auth.encode(postId))", as: "delete post")
     }
 
-    func friends(period: FriendsPeriod) async throws -> [Friend] {
-        Read.friends(try await call("GET", "/friends?period=\(period.rawValue)", as: "friends"))
+    func top() async throws -> Top {
+        Read.top(try await call("GET", "/top", as: "top"))
     }
 
     func person(userId: String) async throws -> PersonDetail {
@@ -503,10 +497,6 @@ final class LiveBackend: Backend {
         Read.page(try await call("GET", "/users/\(Auth.encode(userId))/posts", cursor: cursor, as: "person posts"))
     }
 
-    func removeFriend(userId: String) async throws {
-        _ = try await call("DELETE", "/friends/\(Auth.encode(userId))", as: "remove friend")
-    }
-
     func block(userId: String) async throws {
         _ = try await call("PUT", "/blocks/\(Auth.encode(userId))", as: "block")
     }
@@ -517,14 +507,6 @@ final class LiveBackend: Backend {
 
     func unblock(userId: String) async throws {
         _ = try await call("DELETE", "/blocks/\(Auth.encode(userId))", as: "unblock")
-    }
-
-    func acceptInvite(code: String) async throws -> Person {
-        let json = try await call("POST", "/invites/\(Auth.encode(code))/accept", body: [:], as: "invite accept")
-        guard let body = json["person"] as? [String: Any], body["userId"] is String else {
-            throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
-        }
-        return Read.person(body)
     }
 
     func achievements() async throws -> Achievements {
@@ -854,6 +836,10 @@ final class LiveBackend: Backend {
         Read.page(try await call("GET", "/cats/\(Auth.encode(id))/posts", cursor: cursor, as: "cat posts"))
     }
 
+    func meCats() async throws -> [String: Met] {
+        Read.meCats(try await call("GET", "/me/cats", as: "my cats"))
+    }
+
     func names(catId: String) async throws -> Poll {
         try LiveBackend.poll(try await call("GET", "/cats/\(Auth.encode(catId))/names", as: "names"))
     }
@@ -1024,6 +1010,9 @@ final class StandInBackend: Backend {
     private var answeredNotReady = false
     /// "-achievementsFail": `GET /achievements` answers 503, every time.
     private let achievementsFail: Bool
+    /// "-topBelow": the global top as read holds the first two alone, and
+    /// the member's own row comes below it, with their rank.
+    private let topBelow: Bool
     /// "-feedingOff": the account's `feeding` flag is off.
     private let feedingOff: Bool
     /// "-noProposals": the member has proposed no new cat before this run.
@@ -1095,9 +1084,8 @@ final class StandInBackend: Backend {
     private var avatarPending = false
     private var avatars: [String: Int] = [:]
     private var avatarBytes: [Int: Data] = [:]
-    /// The member's friends as removing and blocking left them, and whom
-    /// they blocked (and in what order, newest first, for `blocks`).
-    private var friendIds: Set<String> = Set(StandInBackend.madeUpFriends.map(\.person.userId))
+    /// Whom the member blocked (and in what order, newest first, for
+    /// `blocks`).
     private var blocked: Set<String> = []
     private var blockedOrder: [String] = []
 
@@ -1111,6 +1099,7 @@ final class StandInBackend: Backend {
         offline: Bool = false,
         notReadyOnce: Bool = false,
         achievementsFail: Bool = false,
+        topBelow: Bool = false,
         feedingOff: Bool = false,
         noProposals: Bool = false,
         casesOff: Bool = false,
@@ -1120,6 +1109,7 @@ final class StandInBackend: Backend {
         noOpenCases: Bool = false
     ) {
         self.start = start
+        self.topBelow = topBelow
         self.admin = admin
         self.noOpenCases = noOpenCases
         self.casesOff = casesOff
@@ -1158,50 +1148,32 @@ final class StandInBackend: Backend {
         ),
     ]
 
-    /// A made-up friend: no real name, cats found this month and in all,
-    /// how many days they have been friends, and friends in common.
-    private struct MadeUpFriend {
+    /// A made-up member: no real name, the cats they found in all, and
+    /// their points on the global top.
+    private struct MadeUpPerson {
         let person: Person
-        let month: Int
-        let all: Int
-        let days: Double
-        let mutual: Int
+        let found: Int
+        let points: Int
     }
 
-    /// Four friends, the first two the authors of the feed's other posts.
-    /// With the member (4 this month, 7 in all) the podium is First
-    /// Tester, the member and Second Tester this month, and Second Tester,
-    /// First Tester and the member in all.
-    private static let madeUpFriends = [
-        MadeUpFriend(person: Person(userId: "u-a", username: "first.tester", displayName: "First Tester", avatar: nil), month: 6, all: 9, days: 240, mutual: 2),
-        MadeUpFriend(person: Person(userId: "u-b", username: "second.tester", displayName: "Second Tester", avatar: nil), month: 2, all: 14, days: 60, mutual: 1),
-        MadeUpFriend(person: Person(userId: "u-c", username: "third.tester", displayName: "Third Tester", avatar: nil), month: 0, all: 3, days: 20, mutual: 0),
-        MadeUpFriend(person: Person(userId: "u-d", username: "fourth.tester", displayName: "Fourth Tester", avatar: nil), month: 1, all: 1, days: 10, mutual: 0),
+    /// Four members besides the made-up one, the first two the authors of
+    /// the feed's other posts. With the member's 120 points (their
+    /// achievements' own) the top is Second Tester, First Tester, then the
+    /// member and Third Tester sharing third place, and Fourth Tester
+    /// fifth.
+    private static let madeUpPeople = [
+        MadeUpPerson(person: Person(userId: "u-a", username: "first.tester", displayName: "First Tester", avatar: nil), found: 9, points: 265),
+        MadeUpPerson(person: Person(userId: "u-b", username: "second.tester", displayName: "Second Tester", avatar: nil), found: 14, points: 410),
+        MadeUpPerson(person: Person(userId: "u-c", username: "third.tester", displayName: "Third Tester", avatar: nil), found: 3, points: 120),
+        MadeUpPerson(person: Person(userId: "u-d", username: "fourth.tester", displayName: "Fourth Tester", avatar: nil), found: 1, points: 40),
     ]
 
-    /// The friend whose account went between the list and a tap on them:
+    /// The member whose account went between the top and a tap on them:
     /// their page answers `gone`.
     private static let leaving = "u-d"
 
-    /// Whoever's link the member pastes (`goodCode`): not a friend until
-    /// then. No real name.
-    private static let invitedFriend = MadeUpFriend(
-        person: Person(userId: "u-e", username: "fifth.tester", displayName: "Fifth Tester", avatar: nil),
-        month: 0, all: 2, days: 0, mutual: 0
-    )
-
-    /// The invite codes the stand-in knows, shaped as the server makes
-    /// them (ten of `INVITE_ALPHABET`): the member's own, one whose owner
-    /// becomes a friend, and one that is gone. Any other is gone too, as
-    /// on the server.
-    static let ownCode = "mykey23456"
-    static let goodCode = "newmate234"
-    static let goneCode = "deadkey234"
-
-    /// Everyone who can be a friend: the four, and the one invited.
-    private static var everyone: [MadeUpFriend] {
-        madeUpFriends + [invitedFriend]
-    }
+    /// The member's points on the top: their achievements' own.
+    private static let memberPoints = 120
 
     /// The member as others see them. Called under the lock.
     private var memberPerson: Person {
@@ -1213,43 +1185,43 @@ final class StandInBackend: Backend {
         )
     }
 
-    /// As `_get_friends`: most found first, then by name, then by id.
-    func friends(period: FriendsPeriod) async throws -> [Friend] {
+    /// Recorded as "top". As `_get_top`: most points first, the same points
+    /// in one place (the later id first, as the index sorts them), a rank
+    /// one more than the people above; nobody the member blocked; and the
+    /// member's own row, among them or (`-topBelow`) under the first two.
+    func top() async throws -> Top {
         try await reach()
-        return lock.withLock { () -> [Friend] in
-            let member = Friend(person: memberPerson, found: period == .month ? 4 : 7, me: true)
-            let rows = StandInBackend.everyone
-                .filter { friendIds.contains($0.person.userId) }
-                .map { Friend(person: $0.person, found: period == .month ? $0.month : $0.all, me: false) }
-            return ([member] + rows).sorted { first, second in
-                (first.found, second.person.displayName.lowercased(), second.person.userId)
-                    > (second.found, first.person.displayName.lowercased(), first.person.userId)
+        return lock.withLock { () -> Top in
+            kept.append("top")
+            let others = StandInBackend.madeUpPeople
+                .filter { !blocked.contains($0.person.userId) }
+                .map { (person: $0.person, points: $0.points) }
+            let rows = (others + [(person: memberPerson, points: StandInBackend.memberPoints)])
+                .sorted { ($0.points, $0.person.userId) > ($1.points, $1.person.userId) }
+            var ranked: [TopEntry] = []
+            for (place, row) in rows.enumerated() {
+                let shared = ranked.last.flatMap { $0.points == row.points ? $0.rank : nil }
+                ranked.append(TopEntry(person: row.person, points: row.points, rank: shared ?? place + 1, me: row.person.userId == "u-test"))
             }
+            let mine = ranked.first { $0.me }
+            return Top(people: topBelow ? Array(ranked.filter { !$0.me }.prefix(2)) : ranked, me: mine)
         }
     }
 
-    /// As `_get_user`: the member's own page, a friend's, or `gone` for the
-    /// one who left and for anyone blocked.
+    /// As `_get_user`: the member's own page, another member's, or `gone`
+    /// for the one who left and for anyone blocked.
     func person(userId: String) async throws -> PersonDetail {
         try await reach()
         return try lock.withLock { () -> PersonDetail in
             if userId == "u-test" {
-                return PersonDetail(person: memberPerson, found: 7, me: true, friend: false, friendSince: nil, mutual: nil)
+                return PersonDetail(person: memberPerson, found: 7, me: true)
             }
-            guard let made = StandInBackend.everyone.first(where: { $0.person.userId == userId }),
+            guard let made = StandInBackend.madeUpPeople.first(where: { $0.person.userId == userId }),
                   userId != StandInBackend.leaving, !blocked.contains(userId)
             else {
                 throw ApiError(status: 404, code: "gone", message: "no such person")
             }
-            let friend = friendIds.contains(userId)
-            return PersonDetail(
-                person: made.person,
-                found: made.all,
-                me: false,
-                friend: friend,
-                friendSince: friend ? start.addingTimeInterval(-made.days * 86400) : nil,
-                mutual: made.mutual
-            )
+            return PersonDetail(person: made.person, found: made.found, me: false)
         }
     }
 
@@ -1266,17 +1238,8 @@ final class StandInBackend: Backend {
         return FeedPage(posts: theirs, cursor: nil)
     }
 
-    /// Recorded as "unfriend u-c": a made-up id, never a name.
-    func removeFriend(userId: String) async throws {
-        try await reach()
-        lock.withLock {
-            kept.append("unfriend \(userId)")
-            _ = friendIds.remove(userId)
-        }
-    }
-
-    /// Recorded as "block u-b". The friendship ends with it, and their
-    /// posts leave the feed and a cat's posts, as on the server.
+    /// Recorded as "block u-b". Their posts leave the feed and a cat's
+    /// posts, and they leave the top, as on the server.
     func block(userId: String) async throws {
         try await reach()
         lock.withLock {
@@ -1284,7 +1247,6 @@ final class StandInBackend: Backend {
             blocked.insert(userId)
             blockedOrder.removeAll { $0 == userId }
             blockedOrder.insert(userId, at: 0)
-            _ = friendIds.remove(userId)
         }
     }
 
@@ -1295,40 +1257,19 @@ final class StandInBackend: Backend {
         return lock.withLock { () -> [Person] in
             kept.append("list blocks")
             return blockedOrder.compactMap { id in
-                StandInBackend.everyone.first { $0.person.userId == id }?.person
+                StandInBackend.madeUpPeople.first { $0.person.userId == id }?.person
             }
         }
     }
 
     /// Recorded as "unblock u-b". Both sides of the block go, and nothing
-    /// else: they are not friends again, as on the server.
+    /// else, as on the server.
     func unblock(userId: String) async throws {
         try await reach()
         lock.withLock {
             kept.append("unblock \(userId)")
             _ = blocked.remove(userId)
             blockedOrder.removeAll { $0 == userId }
-        }
-    }
-
-    /// Recorded as "invite accept <code>": the made-up code as it was sent,
-    /// so a test sees a whole link and a bare code send the same one. As
-    /// `_accept_invite`: the terms first, `own_invite` for the member's
-    /// own, `gone` for any code but the good one, and the same answer when
-    /// they are friends already.
-    func acceptInvite(code: String) async throws -> Person {
-        try await reach()
-        try termsFirst()
-        keep("invite accept \(code)")
-        switch code {
-        case StandInBackend.ownCode:
-            throw ApiError(status: 409, code: "own_invite", message: "this is your own invite")
-        case StandInBackend.goodCode:
-            let made = StandInBackend.invitedFriend.person
-            lock.withLock { _ = friendIds.insert(made.userId) }
-            return made
-        default:
-            throw ApiError(status: 404, code: "gone", message: "this invite does not work")
         }
     }
 
@@ -1725,8 +1666,8 @@ final class StandInBackend: Backend {
         if userId == StandInBackend.memberId {
             return ["userId": userId, "displayName": displayName]
         }
-        guard let friend = StandInBackend.madeUpFriends.first(where: { $0.person.userId == userId }) else { return nil }
-        return ["userId": userId, "displayName": friend.person.displayName]
+        guard let made = StandInBackend.madeUpPeople.first(where: { $0.person.userId == userId }) else { return nil }
+        return ["userId": userId, "displayName": made.person.displayName]
     }
 
     /// A case as `case_view` writes it now, for every member: what was
@@ -2001,8 +1942,8 @@ final class StandInBackend: Backend {
     /// Mitzi's poll: her name leading, a second name behind it, and the
     /// member's own suggestion still being checked, which they voted for
     /// and have since taken the vote off. Shachor's: the admins' name in
-    /// the lead, and two names friends chose (`friendVotes`), which the
-    /// feed's vote card is about. The cat with no name: no option yet.
+    /// the lead and two names behind it. The cat with no name: no option
+    /// yet.
     private static let madeUpPolls: [String: [Option]] = [
         "c1": [
             Option(key: "mitzi", name: "Mitzi", votes: 5, pending: false, order: 0),
@@ -2016,44 +1957,6 @@ final class StandInBackend: Backend {
         ],
         "c3": [],
     ]
-
-    /// The friends' votes on Shachor's name, newest first: three on Laila,
-    /// the newest of all First Tester's, and one on Kafe. The other votes
-    /// are strangers'.
-    private static let friendVotes: [(userId: String, key: String)] = [
-        ("u-a", "laila"), ("u-b", "laila"), ("u-d", "kafe"), ("u-c", "laila"),
-    ]
-
-    /// The feed's card of friends' votes on Shachor's name, as `_vote_card`
-    /// builds it: from the poll as it is now, with the friends who chose
-    /// each name; none when no friend's vote is left (removed or blocked).
-    /// Called under the lock.
-    private func voteCard() -> NameVote? {
-        let theirs = StandInBackend.friendVotes.filter { friendIds.contains($0.userId) && !blocked.contains($0.userId) }
-        guard let newest = theirs.first else { return nil }
-        let people = Dictionary(uniqueKeysWithValues: StandInBackend.everyone.map { ($0.person.userId, $0.person) })
-        let poll = pollView("c2")
-        var friends: [String: [Person]] = [:]
-        for vote in theirs {
-            if let person = people[vote.userId] {
-                friends[vote.key, default: []].append(person)
-            }
-        }
-        guard let chosen = poll.options.first(where: { $0.nameKey == newest.key }) else { return nil }
-        let voters = friends[chosen.nameKey] ?? []
-        return NameVote(
-            id: "vote-c2",
-            createdAt: start.addingTimeInterval(-5 * 3600),
-            catId: "c2",
-            catName: poll.name,
-            cover: URL(string: "standin://photo/cat-shachor"),
-            name: chosen.name,
-            voters: voters,
-            friendsVoted: theirs.count,
-            poll: poll,
-            friends: friends
-        )
-    }
 
     /// The poll as `_names_view` answers it. Called under the lock.
     private func pollView(_ catId: String) -> Poll {
@@ -2498,6 +2401,15 @@ final class StandInBackend: Backend {
         return FeedPage(posts: shown, cursor: nil)
     }
 
+    /// As `GET /me/cats`: the member met Mitzi twice, as her page says;
+    /// Shachor and the cat with no name are still to be met, so the
+    /// collection shows a slot of each kind.
+    func meCats() async throws -> [String: Met] {
+        try await reach()
+        let day = { (back: Double) in self.start.addingTimeInterval(-back * 86400) }
+        return ["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]
+    }
+
     func me() async throws -> Me {
         lock.withLock {
             Me(
@@ -2512,7 +2424,6 @@ final class StandInBackend: Backend {
                 termsCurrent: "draft",
                 namePending: namePending,
                 avatarPending: avatarPending,
-                inviteCode: StandInBackend.ownCode,
                 achievements: true,
                 feeding: !feedingOff,
                 casesOpen: !casesOff,
@@ -2680,17 +2591,12 @@ final class StandInBackend: Backend {
         return try await me()
     }
 
-    /// The posts made, the made-up ones, and friends' votes on Shachor's
-    /// name among them by time, as the server mixes them.
+    /// The posts made and the made-up ones, newest first, as the server
+    /// sends them.
     func feed(cursor: String?) async throws -> FeedPage {
-        let (made, apart, vote) = lock.withLock { (posted, blocked, voteCard()) }
+        let (made, apart) = lock.withLock { (posted, blocked) }
         let posts = (made + madeUp).filter { !deleted.contains($0.id) && !apart.contains($0.author.userId) }
-        var cards = posts.map(FeedCard.post)
-        if let vote, let at = vote.createdAt {
-            let place = cards.firstIndex { ($0.post?.createdAt ?? .distantFuture) < at } ?? cards.count
-            cards.insert(.vote(vote), at: place)
-        }
-        return FeedPage(cards: cards, cursor: nil)
+        return FeedPage(posts: posts, cursor: nil)
     }
 
     /// The three made-up posts, as the member's likes left them.

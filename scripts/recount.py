@@ -7,6 +7,9 @@ their feeding points from their feedings; a cat's popularity from what each
 person gives it; a cat's "last fed" from its feedings. This reads the whole
 table once, works each sum out with the Lambda's own functions, and prints
 one line for every stored number that is not what the items add up to.
+It also says where a person's place on the global top (`GET /top`) is not
+where their stored points and their account put it; for those,
+scripts/place_on_top.py puts them right.
 
 **It only reads.** A difference is put right by the Lambda itself the next
 time one of that person's items changes; if one ever needs correcting by
@@ -53,9 +56,12 @@ def differences(items):
         pk, sk = item["PK"], item["SK"]
         if pk.startswith("USER#"):
             mine = people.setdefault(
-                pk, {"enc": [], "fed": [], "met": {}, "metm": {}, "badges": set(), "all": {}}
+                pk,
+                {"enc": [], "fed": [], "met": {}, "metm": {}, "badges": set(), "all": {}, "profile": None},
             )
-            if sk.startswith("ENC#"):
+            if sk == "PROFILE":
+                mine["profile"] = item
+            elif sk.startswith("ENC#"):
                 mine["enc"].append(item)
             elif sk.startswith("FED#"):
                 mine["fed"].append(item)
@@ -93,6 +99,11 @@ def differences(items):
             stored = _number(mine["all"].get(field))
             if stored != value:
                 out.append(f"{pk} STATS#ALL {field}: stored {stored}, counted {value}")
+        if mine["all"]:
+            place = events.top_entry(mine["all"], mine["profile"])
+            if not events.top_is(mine["all"], place):
+                on = mine["all"].get("GSI2SK") if mine["all"].get("GSI2PK") == events.TOP_PK else None
+                out.append(f"{pk} STATS#ALL top: stored {on}, counted {place}")
         if set(mine["met"]) != set(met):
             out.append(f"{pk} MET#: stored {sorted(mine['met'])}, counted {sorted(met)}")
         for cat, entry in met.items():

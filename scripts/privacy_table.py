@@ -121,7 +121,10 @@ KINDS = {
         (
             "What the app counts from a person's activity: cats met, points, "
             "badges, and short-lived counters that limit how often an action can "
-            "be repeated."
+            "be repeated. A person's points and their place among everyone are "
+            "shown to every member on the global top, beside their display name, "
+            "username and profile photo (since 2026-12-02), except to anyone a "
+            "block keeps apart from them."
         ),
     ),
     DIAGNOSTICS: (
@@ -208,8 +211,9 @@ KEYS = {
     "DEVICE": ((DEVICE_ID,), "a phone's address for notifications"),
     "PUSHED#": ((USAGE,), "how many notifications a person was sent today; removed by itself"),
     "PUSHED": ((USAGE,), "how many notifications a person was sent today; removed by itself"),
-    "STATS#": ((USAGE,), "a person's counters"),
-    "STATS": ((USAGE,), "a person's counters"),
+    "STATS#": ((USAGE,), "a person's counters; their points are shown to every member on the global top"),
+    "STATS": ((USAGE,), "a person's counters; their points are shown to every member on the global top"),
+    "TOP#": ((USAGE, USER_ID), "an index: the global top, each person's points by their account's id"),
     "MET#": ((USAGE,), "a cat a person met"),
     "MET": ((USAGE,), "a cat a person met"),
     "METM#": ((USAGE,), "what a person adds to a cat's popularity in a month"),

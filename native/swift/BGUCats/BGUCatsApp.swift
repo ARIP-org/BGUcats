@@ -94,6 +94,8 @@ struct World {
             // "-postNotReadyOnce": the first post is answered `not_ready`.
             // "-flowBroken": Scan a cat's kept flow is not whole.
             // "-achievementsFail": achievements answer 503, every time.
+            // "-topBelow": the global top holds the first two alone, and
+            // the member's own row comes under it.
             // "-feedingOff": the account's `feeding` flag is off.
             // "-noProposals": the member has proposed no new cat yet.
             // "-casesOff": the account's `cases` flag is off (`cases.open`).
@@ -119,6 +121,7 @@ struct World {
                 notReadyOnce: arguments.contains("-postNotReadyOnce"),
                 flowBroken: arguments.contains("-flowBroken"),
                 achievementsFail: arguments.contains("-achievementsFail"),
+                topBelow: arguments.contains("-topBelow"),
                 feedingOff: arguments.contains("-feedingOff"),
                 noProposals: arguments.contains("-noProposals"),
                 casesOff: arguments.contains("-casesOff"),
@@ -173,6 +176,7 @@ struct World {
         notReadyOnce: Bool = false,
         flowBroken: Bool = false,
         achievementsFail: Bool = false,
+        topBelow: Bool = false,
         feedingOff: Bool = false,
         noProposals: Bool = false,
         casesOff: Bool = false,
@@ -202,6 +206,7 @@ struct World {
             offline: offline,
             notReadyOnce: notReadyOnce,
             achievementsFail: achievementsFail,
+            topBelow: topBelow,
             feedingOff: feedingOff,
             noProposals: noProposals,
             casesOff: casesOff,

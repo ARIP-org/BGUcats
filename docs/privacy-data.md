@@ -23,9 +23,9 @@ Functionality** only.
 | Contacts | **Contacts** | Whom a person blocked in the app. Apple's kind includes a social graph. The phone's address book is not read. The app has no friends since 2026-12-02. | `BLOCK`, `BLOCKEDBY`, `FRIEND` |
 | User Content | **Photos or Videos** | The photos of cats a person takes, which are also the dataset the recognition model is measured on, and their profile photo. | `CASE`, `PHOTO`, `POST`, `PROFILE`, `REPORT`, The media bucket, `raw/` and `derived/`, The media bucket, `avatars/` |
 | User Content | **Other User Content** | What a person writes or chooses: posts, name ideas and votes, likes, feedings, new-cat proposals, reports, cases for a cat that is hurt or sick with the messages on them, and which cat they said they met. | `BY`, `CASE`, `ENC`, `FED`, `FEDCAT`, `LIKE`, `MSG`, `NAME`, `PICK`, `POST`, `PROPOSAL`, `REPORT`, `VOTE` |
-| Identifiers | **User ID** | The account's id, the username, and the sign-in service's id for the Google account. | `AUTHOR`, `CASEMSGBY`, `CASESBY`, `IDENTITY`, `INVITE`, `PROFILE`, `PROPOSER`, `SUBMITTER`, `USER`, `USERNAME`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
+| Identifiers | **User ID** | The account's id, the username, and the sign-in service's id for the Google account. | `AUTHOR`, `CASEMSGBY`, `CASESBY`, `IDENTITY`, `INVITE`, `PROFILE`, `PROPOSER`, `SUBMITTER`, `TOP`, `USER`, `USERNAME`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
 | Identifiers | **Device ID** | The phone's address for Apple's notifications and the id the app gives the phone. Only once notifications are turned on (N2). | `DEVICE` |
-| Usage Data | **Other Usage Data** | What the app counts from a person's activity: cats met, points, badges, and short-lived counters that limit how often an action can be repeated. | `BADGE`, `MET`, `METM`, `PUSHED`, `RATE`, `STATS` |
+| Usage Data | **Other Usage Data** | What the app counts from a person's activity: cats met, points, badges, and short-lived counters that limit how often an action can be repeated. A person's points and their place among everyone are shown to every member on the global top, beside their display name, username and profile photo (since 2026-12-02), except to anyone a block keeps apart from them. | `BADGE`, `MET`, `METM`, `PUSHED`, `RATE`, `STATS`, `TOP` |
 | Diagnostics | **Other Diagnostic Data** | The servers' logs, which name account ids, and for an admin's actions email addresses. | The servers' logs (CloudWatch) |
 
 ## Not collected
@@ -146,11 +146,12 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `SETTINGS#` | the account's number to call for cases and the admin who set it, by email; the number may be someone's phone, not the app user's (see Phone Number) | Email Address |
 | `SHA#` | a photo's checksum | Nothing |
 | `SPEND#` | the day's use of the moderation service (not written yet) | Nothing |
-| `STATS` | a person's counters | Other Usage Data |
-| `STATS#` | a person's counters | Other Usage Data |
+| `STATS` | a person's counters; their points are shown to every member on the global top | Other Usage Data |
+| `STATS#` | a person's counters; their points are shown to every member on the global top | Other Usage Data |
 | `STATUS#` | an index: the labeling queue | Nothing |
 | `SUBMITTER#` | a contributor, by a hash of their chat id (salted) or of their email address (not salted) | User ID |
 | `TGMSG#` | a Telegram message, once (the bot, not the app) | Nothing |
+| `TOP#` | an index: the global top, each person's points by their account's id | Other Usage Data, User ID |
 | `TRAFFIC#` | the landing page's daily counts, with no visitor in them | Nothing |
 | `USER#` | everything of one account, under its id | User ID |
 | `USERNAME#` | from a username to its account | User ID |

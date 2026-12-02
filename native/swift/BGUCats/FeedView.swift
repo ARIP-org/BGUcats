@@ -2,10 +2,10 @@ import SwiftUI
 
 /// Feed (docs/ui-v4-spec.md, §4, §5): no title, a pinned row of glass
 /// (the gallery, "Search", "+"), and under it two tabs, Feed and Help
-/// needed. Feed is the posts and friends' votes on a cat's name, newest
-/// first, in the server's order, a page at a time; Help needed the open
-/// cases (`HelpModel`). A post's author opens their page, its cat and a
-/// vote card's cat the cat's page, a case its page, all on Feed's stack.
+/// needed. Feed is the posts, newest first, in the server's order, a page
+/// at a time; Help needed the open cases (`HelpModel`). A post's author
+/// opens their page, its cat the cat's page, a case its page, all on
+/// Feed's stack.
 /// Scrolling down folds the row: the search pill becomes a magnifier
 /// joined to "+", and the tabs fade up.
 struct FeedView: View {
@@ -19,8 +19,8 @@ struct FeedView: View {
     /// The person whose page is open, from a post's author.
     @State private var author: Person?
     /// Feed's stack, by value: the cats' gallery (the leading circle, the
-    /// design's `square.grid.2x2.fill`), the cats opened from it, from a
-    /// post or from a vote card, a case, and "Report missing". A page
+    /// design's `square.grid.2x2.fill`), the cats opened from it or from a
+    /// post, a case, and "Report missing". A page
     /// pushed by `isPresented` stays above every page pushed by value, so
     /// a cat opened from a gallery pushed that way went under it (the
     /// walk, 2026-12-01).
@@ -377,8 +377,7 @@ struct FeedView: View {
         world.photos.prefetch(next.compactMap { $0.medium ?? $0.thumb })
     }
 
-    /// The cards the search leaves: a post by its cat or its words, a vote
-    /// card by its cat or the name voted for.
+    /// The cards the search leaves: a post by its cat or its words.
     private var found: [FeedCard] {
         let wanted = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wanted.isEmpty else { return model.cards }
@@ -388,7 +387,6 @@ struct FeedView: View {
         return model.cards.filter { card in
             switch card {
             case .post(let post): has(post.catName) || has(post.text)
-            case .vote(let vote): has(vote.catName) || has(vote.name)
             }
         }
     }
@@ -433,8 +431,6 @@ struct FeedView: View {
                                         world.trail.mark("feed: opened a cat")
                                         path.append(CatRoute(id: catId))
                                     }
-                                case .vote(let vote):
-                                    VoteCard(vote: vote, world: world, model: model)
                                 }
                             }
                             // The next posts' photos are fetched to the
@@ -570,9 +566,8 @@ struct PostActions: ViewModifier {
             .sheet(item: $model.reporting) { post in
                 ReportView(post: post, world: world)
             }
-            // Someone blocked, from a friend's menu or their page: their
-            // posts leave the list already on screen (`keptApart` in the
-            // web app's feed).
+            // Someone blocked, from their page: their posts leave the list
+            // already on screen (`keptApart` in the web app's feed).
             .onReceive(NotificationCenter.default.publisher(for: People.changed)) { note in
                 if let change = People.read(note), change.kind == .blocked {
                     model.keepApart(change.userId)
@@ -669,8 +664,7 @@ final class FeedModel: ObservableObject {
         case person(String)
     }
 
-    /// In the server's order: posts, and on the feed friends' votes on a
-    /// cat's name.
+    /// In the server's order.
     @Published private(set) var cards: [FeedCard] = []
     @Published private(set) var phase: Phase = .loading
     @Published private(set) var hasMore = false
@@ -680,8 +674,6 @@ final class FeedModel: ObservableObject {
     @Published var toDelete: Post?
     /// Someone else's post being reported, while its sheet is up.
     @Published var reporting: Post?
-    /// The vote cards whose vote is on its way: their names wait for it.
-    @Published private(set) var voting: Set<String> = []
 
     private let world: World
     /// Whose terms come first (`Session.termsFirst`).
@@ -717,15 +709,10 @@ final class FeedModel: ObservableObject {
         cards[at] = .post(post)
     }
 
-    /// What the trail says a page held: "3 posts", and the vote cards when
-    /// there are any, never whose or which cat.
+    /// What the trail says a page held: "3 posts", never whose or which
+    /// cat.
     private static func counted(_ page: FeedPage, _ more: Bool) -> String {
-        let votes = page.cards.count - page.posts.count
-        var words = more ? "\(page.posts.count) more" : "\(page.posts.count) posts"
-        if votes > 0 {
-            words += votes == 1 ? ", 1 vote card" : ", \(votes) vote cards"
-        }
-        return words
+        more ? "\(page.posts.count) more" : "\(page.posts.count) posts"
     }
 
     /// What the trail calls this list: "feed" or "cat", never which cat.
@@ -904,34 +891,6 @@ final class FeedModel: ObservableObject {
         }
     }
 
-    /// A tap on a name on a vote card: the member's vote moves to it, or,
-    /// on their own choice, is taken back, through the cat page's own code
-    /// (`PollModel`): the terms first, the same refusals in the same
-    /// words. The card is drawn again from the server's answer, keeping
-    /// which friends chose what; a vote that fails changes nothing on
-    /// screen and says why. The trail says what happened, never which cat
-    /// or which name.
-    func choose(_ vote: NameVote, _ option: Poll.Option) async {
-        guard !voting.contains(vote.id) else { return }
-        voting.insert(vote.id)
-        defer { voting.remove(vote.id) }
-        let taking = option.mine
-        let poll = PollModel(world: world, session: session, catId: vote.catId)
-        let went = await poll.choose(option)
-        guard went, let answer = poll.poll else {
-            if let why = poll.note {
-                world.trail.mark("\(kind): a vote failed")
-                note = why
-            }
-            return
-        }
-        world.trail.mark(taking ? "\(kind): vote taken back" : "\(kind): voted")
-        guard let at = cards.firstIndex(where: { $0.id == FeedCard.vote(vote).id }), case .vote(var now) = cards[at] else { return }
-        now.poll = answer
-        now.catName = answer.name
-        cards[at] = .vote(now)
-    }
-
     /// The sign-in is over: the server refused the token, or the account
     /// is being deleted (`gone`, 403). The session puts the sign-in screen
     /// up and says which; a screen says nothing of its own over it.
@@ -970,6 +929,12 @@ struct PostCard: View {
         delete = { model.toDelete = post }
         report = { model.reporting = post }
         self.openAuthor = openAuthor
+    }
+
+    /// "Open Mitzi": what the cat's name on a card says to VoiceOver (the
+    /// web app's `gallery.open`).
+    static func opening(_ cat: String) -> String {
+        "Open \(cat)"
     }
 
     /// The same card, its cat's name a button to the cat's page.
@@ -1077,7 +1042,7 @@ struct PostCard: View {
                     catName(cat)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(VoteWords.open(cat))
+                .accessibilityLabel(PostCard.opening(cat))
                 .accessibilityIdentifier("post.cat.\(post.id)")
             } else {
                 catName(cat)

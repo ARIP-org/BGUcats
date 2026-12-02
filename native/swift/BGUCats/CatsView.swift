@@ -11,12 +11,17 @@ import SwiftUI
 /// today's cat of the day (the owner, 2026-12-02: it is back), while
 /// nothing is searched. A photo opens the cat's page on the same stack,
 /// and coming back finds the gallery as it was left. No map here: it opens
-/// from a cat's page.
+/// from a cat's page. At the top, the system's segmented control switches
+/// to the member's collection (`CollectionGrid`): every cat as a slot,
+/// filled once met, in a fixed order, so the sort is hidden there.
 struct CatsView: View {
     let world: World
     let session: Session
     @StateObject private var model: CatsModel
+    @StateObject private var collection: CollectionModel
     @State private var search = ""
+    /// All cats, or the member's collection.
+    @State private var showing: CatsShowing = .all
     /// Nil until chosen: the first of `offered`, "Most met".
     @State private var sort: CatSort?
     @FocusState private var searching: Bool
@@ -30,6 +35,7 @@ struct CatsView: View {
         self.session = session
         self.embedded = embedded
         _model = StateObject(wrappedValue: CatsModel(world: world))
+        _collection = StateObject(wrappedValue: CollectionModel(world: world))
     }
 
     var body: some View {
@@ -55,8 +61,11 @@ struct CatsView: View {
                 ToolbarItem(placement: .principal) {
                     searchPill
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    sortMenu
+                // The collection keeps its slots in place: nothing to sort.
+                if showing == .all {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        sortMenu
+                    }
                 }
             }
             .task {
@@ -102,21 +111,31 @@ struct CatsView: View {
             let shown = CatSort.sorted(model.cats, by: chosenSort, search: words)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    // The cat of the day while nothing is searched: a
-                    // search is for one cat, and this is not it.
-                    if words.isEmpty, let today = model.catOfTheDay {
-                        CatOfTheDay(cat: today, photos: world.photos)
-                    }
-                    Masonry(columns: 2, spacing: 12) {
-                        ForEach(shown) { cat in
-                            NavigationLink(value: CatRoute(id: cat.id)) {
-                                CatTile(cat: cat, photos: world.photos)
+                    showingPicker
+                    if showing == .collected {
+                        // Read each time it shows: back from a cat's page,
+                        // from Scan's camera, or from another tab.
+                        CollectionGrid(world: world, cats: model.cats, search: words, collection: collection)
+                            .task {
+                                await readCollection()
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("gallery.\(cat.id)")
+                    } else {
+                        // The cat of the day while nothing is searched: a
+                        // search is for one cat, and this is not it.
+                        if words.isEmpty, let today = model.catOfTheDay {
+                            CatOfTheDay(cat: today, photos: world.photos)
                         }
+                        Masonry(columns: 2, spacing: 12) {
+                            ForEach(shown) { cat in
+                                NavigationLink(value: CatRoute(id: cat.id)) {
+                                    CatTile(cat: cat, photos: world.photos)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityIdentifier("gallery.\(cat.id)")
+                            }
+                        }
+                        .animation(motion, value: shown.map(\.id))
                     }
-                    .animation(motion, value: shown.map(\.id))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
@@ -138,7 +157,30 @@ struct CatsView: View {
             }
             .refreshable {
                 await model.refresh()
+                if showing == .collected {
+                    await collection.refresh()
+                }
             }
+        }
+    }
+
+    /// All cats or the collection: the system's segmented control.
+    private var showingPicker: some View {
+        Picker(CollectionWords.showing, selection: $showing) {
+            ForEach(CatsShowing.allCases) { option in
+                Text(option.words).tag(option)
+            }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityIdentifier("cats.showing")
+    }
+
+    /// The member's cats met; and the list again when they met one it does
+    /// not hold yet (a new cat approved since it was read).
+    private func readCollection() async {
+        await collection.refresh()
+        if let met = collection.met, CatCollection.newer(met, than: model.cats) {
+            await model.refresh()
         }
     }
 

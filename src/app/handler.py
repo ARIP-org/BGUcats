@@ -10,7 +10,8 @@ keep the write order of spec §10.
 Since milestone F4: who you are (`GET /me`, which makes your account on
 the first call) and accepting the terms. Since B2: the cats. Since B3a:
 posts, likes and the feed. Since B3b: what a person met, on `/me` and on
-each cat. Since B6: new-cat proposals, and posts held until an admin
+each cat (and since 2026-12-02 every cat at once, `/me/cats`, the app's
+collection). Since B6: new-cat proposals, and posts held until an admin
 decides one. Each later milestone adds its routes to ROUTES.
 
 With the `social` flag off (production until the app opens), every route
@@ -898,12 +899,46 @@ def _met(user, cat_id):
     item = tables.get_one(social_table, user["PK"], f"MET#{cat_id}")
     if item is None:
         return None
+    return _met_counts(item)
+
+
+def _met_counts(item):
+    """A `MET#` item as the app reads it, on a cat's page and in the
+    collection alike."""
     return {
         "encounters": _number(item.get("encounters")),
         "days": _number(item.get("days")),
         "firstDay": item.get("firstDay"),
         "lastDay": item.get("lastDay"),
     }
+
+
+def _my_cats(user, **_):
+    """`GET /me/cats`: every cat the caller met, the one met last first, each
+    `{catId, encounters, days, firstDay, lastDay}`: the app's collection.
+
+    The caller's `MET#` items, which the events Lambda keeps from their
+    encounters (the label, else their own pick or post's claim; nothing for
+    a rejected one), in one Query. A cat that is gone (deleted, or merged
+    into another) is left out: its item goes a moment after the label
+    moves, and a slot for no cat would never fill. Every cat listed is
+    public (`GET /cats` lists them all). Names and covers are `GET /cats`',
+    which the phone already holds for the gallery, and which is also every
+    slot of the collection, met or not; so nothing here signs a photo."""
+    met = tables.query_all(
+        social_table,
+        KeyConditionExpression=Key("PK").eq(user["PK"])
+        & Key("SK").begins_with("MET#"),
+    )
+    there = {
+        cat["catId"]
+        for cat in _batch_get(
+            data_table, [{"PK": f"CAT#{m['catId']}", "SK": "META"} for m in met]
+        )
+    }
+    met = [m for m in met if m["catId"] in there]
+    met.sort(key=lambda m: (m.get("lastDay") or "", m["catId"]), reverse=True)
+    return {"cats": [{"catId": m["catId"], **_met_counts(m)} for m in met]}
 
 
 # --------------------------------------------------------------------------
@@ -1247,6 +1282,130 @@ def _get_achievements(user, **_):
             {"id": "post", "points": rules["points"]["post"]},
         ],
     }
+
+
+# --------------------------------------------------------------------------
+# The global top (the owner's word of 2026-12-02)
+# --------------------------------------------------------------------------
+#
+# Every member with points, most first: Social's list in the iPhone app.
+# The events Lambda keeps each person's `STATS#ALL` item on GSI2 as
+# `TOP#ALL` / `{points, ten digits}#{userId}` (`place_on_top` in
+# src/events/handler.py), so the first of them are one Query, highest
+# first. Nobody with no points, and nobody banned, is on it.
+
+TOP_PK = "TOP#ALL"
+TOP_SIZE = 50
+# Entries read at a time: more than the top holds, for the people a block
+# or an account going away leaves out of it.
+TOP_READ = 100
+
+
+def _top_points(key):
+    """The points in an entry's sort key."""
+    return int(key.split("#", 1)[0])
+
+
+def _ranked(entries):
+    """Ranks as a race's: one more than the people above, so people with
+    the same points share a place (1, 2, 2, 4)."""
+    rank, last = 0, None
+    for place, entry in enumerate(entries, 1):
+        if entry["points"] != last:
+            rank, last = place, entry["points"]
+        entry["rank"] = rank
+    return entries
+
+
+def _top_row(profile, points, me):
+    """A person on the top: what others see of them (`_person_brief`); the
+    caller's own row as they see themselves elsewhere (`GET /me`)."""
+    row = {**_person_brief(profile), "points": points, "me": profile["userId"] == me}
+    if row["me"]:
+        row["displayName"] = profile.get("pendingName") or profile["displayName"]
+        row["avatar"] = _avatar_url(
+            profile.get("pendingAvatarKey") or profile.get("avatarKey")
+        )
+    return row
+
+
+def _get_top(user, **_):
+    """`GET /top`: the first fifty members by points, each with their rank,
+    and the caller's own row (`me`), with their rank wherever they are;
+    `rank` is null while they have no points. Never anyone a block keeps
+    apart from the caller, either way, and never an account that is not
+    active: they are left out, and the ranks are counted among the people
+    shown, so a gap never says that someone was left out."""
+    me = user["userId"]
+    hidden = _hidden(me)
+    shown, start = [], None
+    while len(shown) < TOP_SIZE:
+        page = social_table.query(
+            IndexName="GSI2",
+            KeyConditionExpression=Key("GSI2PK").eq(TOP_PK),
+            ScanIndexForward=False,
+            Limit=TOP_READ,
+            **({"ExclusiveStartKey": start} if start else {}),
+        )
+        entries = [
+            (i["PK"].removeprefix("USER#"), _top_points(i["GSI2SK"]))
+            for i in page["Items"]
+        ]
+        wanted = [user_id for user_id, _ in entries if user_id not in hidden]
+        profiles = {
+            p["userId"]: p
+            for p in _batch_get(
+                social_table, [{"PK": f"USER#{i}", "SK": "PROFILE"} for i in wanted]
+            )
+        }
+        for user_id, points in entries:
+            profile = profiles.get(user_id)
+            if profile and profile.get("status") == "active":
+                shown.append(_top_row(profile, points, me))
+        start = page.get("LastEvaluatedKey")
+        if not start:
+            break
+    _ranked(shown)
+    people = shown[:TOP_SIZE]
+    mine = next((row for row in shown if row["me"]), None)
+    if mine is None:
+        mine = _my_place(user, hidden)
+    return {"people": people, "me": mine}
+
+
+def _my_place(user, hidden):
+    """The caller's row when the top as read does not reach them: their
+    points, and one more than the people above them on the whole top, less
+    those a block keeps apart. (An account in the minute its deletion takes
+    may still be counted above.)"""
+    stats = tables.get_one(social_table, user["PK"], "STATS#ALL") or {}
+    points = _number(stats.get("points")) + _number(stats.get("fedPoints"))
+    row = {**_top_row(user, points, user["userId"]), "rank": None}
+    if points <= 0:
+        return row
+    above = 0
+    kwargs = {
+        "IndexName": "GSI2",
+        "KeyConditionExpression": Key("GSI2PK").eq(TOP_PK)
+        & Key("GSI2SK").gte(f"{points + 1:010d}"),
+        "Select": "COUNT",
+    }
+    while True:
+        page = social_table.query(**kwargs)
+        above += page["Count"]
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    theirs = _batch_get(
+        social_table, [{"PK": f"USER#{i}", "SK": "STATS#ALL"} for i in sorted(hidden)]
+    )
+    above -= sum(
+        1
+        for i in theirs
+        if i.get("GSI2PK") == TOP_PK and _top_points(i["GSI2SK"]) > points
+    )
+    row["rank"] = above + 1
+    return row
 
 
 # --------------------------------------------------------------------------
@@ -3244,7 +3403,9 @@ ROUTES = (
     ("PUT", rf"^/api/v1/posts/(?P<post_id>{ID})/like$", _like, "user"),
     ("DELETE", rf"^/api/v1/posts/(?P<post_id>{ID})/like$", _unlike, "user"),
     ("GET", r"^/api/v1/me/posts$", _my_posts, "user"),
+    ("GET", r"^/api/v1/me/cats$", _my_cats, "user"),
     ("GET", r"^/api/v1/achievements$", _get_achievements, "user"),
+    ("GET", r"^/api/v1/top$", _get_top, "user"),
     ("POST", r"^/api/v1/reports$", _report, "user"),
     ("GET", r"^/api/v1/blocks$", _get_blocks, "user"),
     ("PUT", rf"^/api/v1/blocks/(?P<user_id>{ID})$", _block, "user"),

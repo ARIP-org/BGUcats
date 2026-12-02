@@ -1,19 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// A person's page (`GET /users/{userId}`; the web app's `PersonPage` in
-/// web/social/friends.js, and its words), opened from the friends page,
-/// Social's podium or a post's author: Profile's layout without the
-/// settings (docs/ui-v4-spec.md, §16a): their face, 104 pt, their name as a
-/// large title and "@username"; a card of the cats they found, since when
-/// the two are friends and the friends in common; "This is you" on one's
-/// own; and their posts (`GET /users/{userId}/posts`) on the feed's own
-/// card. The same menu as a friend's row is the bar's `ellipsis`, Remove
-/// only while they are friends; blocked, their page goes and the page it
-/// came from is back. A person who is not here any more says so.
+/// A person's page (`GET /users/{userId}`; the web app's `PersonPage` and
+/// its words), opened from a row of Social's global top or a post's
+/// author: Profile's layout without the settings (docs/ui-v4-spec.md,
+/// §16a): their face, 104 pt, their name as a large title and "@username";
+/// a card of the cats they found; "This is you" on one's own; and their
+/// posts (`GET /users/{userId}/posts`) on the feed's own card. The bar's
+/// `ellipsis` has Block and Report; blocked, their page goes and the page
+/// it came from is back. A person who is not here any more says so.
 struct PersonView: View {
     let world: World
-    /// As the friends page had them: the bar's title until the page is read.
+    /// As the page it came from had them: the bar's title until the page
+    /// is read.
     let person: Person
     @StateObject private var model: PersonModel
     @StateObject private var posts: FeedModel
@@ -39,12 +38,10 @@ struct PersonView: View {
             }
             .postActions(posts, world: world)
             .personDialogs(
-                toRemove: $model.toRemove,
                 toBlock: $model.toBlock,
                 reporting: $model.reporting,
                 note: $model.note,
                 world: world,
-                remove: { person in Task { await model.remove(person) } },
                 block: { person in Task { await model.block(person) } }
             )
             // Blocked: their page is gone, back to where one came from.
@@ -73,14 +70,14 @@ struct PersonView: View {
             ContentUnavailableView {
                 Label(person.shownName, systemImage: "person.crop.circle.badge.xmark")
             } description: {
-                Text(FriendsWords.gone)
+                Text(PeopleWords.gone)
                     .accessibilityIdentifier("person.gone")
             }
         case .failed(let why):
             ContentUnavailableView {
                 Label(person.shownName, systemImage: "wifi.exclamationmark")
             } description: {
-                Text(FriendsWords.failure(why))
+                Text(PeopleWords.failure(why))
             } actions: {
                 Button("Try again") {
                     Task {
@@ -106,7 +103,7 @@ struct PersonView: View {
         }
     }
 
-    /// The face, the names, and the counters the server's answer earns.
+    /// The face, the names, and the cats they found.
     private func header(_ detail: PersonDetail) -> some View {
         VStack(spacing: 14) {
             AvatarView(person: detail.person, photos: world.photos, size: 104)
@@ -123,7 +120,7 @@ struct PersonView: View {
                 }
             }
             if detail.me {
-                Text(FriendsWords.thisIsYou)
+                Text(PeopleWords.thisIsYou)
                     .font(.subheadline.weight(.medium))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -134,27 +131,9 @@ struct PersonView: View {
                 counter(
                     "\(detail.found)",
                     PersonWords.cats,
-                    said: FriendsWords.plural(FriendsWords.personFoundOne, FriendsWords.personFoundOther, detail.found),
+                    said: PeopleWords.plural(PeopleWords.foundOne, PeopleWords.foundOther, detail.found),
                     id: "found"
                 )
-                if detail.friend, let since = detail.friendSince {
-                    Divider()
-                    counter(
-                        PersonView.monthYear(since),
-                        PersonWords.since,
-                        said: FriendsWords.fill(FriendsWords.friendsSince, ["date": PersonView.monthYear(since)]),
-                        id: "since"
-                    )
-                }
-                if let mutual = detail.mutual, mutual > 0 {
-                    Divider()
-                    counter(
-                        "\(mutual)",
-                        PersonWords.inCommon,
-                        said: FriendsWords.plural(FriendsWords.mutualOne, FriendsWords.mutualOther, mutual),
-                        id: "mutual"
-                    )
-                }
             }
             .padding(.vertical, 12)
             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
@@ -185,7 +164,7 @@ struct PersonView: View {
     /// Their posts, newest first, on the feed's card.
     @ViewBuilder private func postsSection(_ detail: PersonDetail) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(FriendsWords.posts)
+            Text(PeopleWords.posts)
                 .font(.headline)
                 .padding(.horizontal)
             switch posts.phase {
@@ -204,7 +183,7 @@ struct PersonView: View {
                 .padding(.horizontal)
             case .loaded:
                 if posts.posts.isEmpty {
-                    Text(FriendsWords.fill(FriendsWords.noPosts, ["name": detail.person.shownName]))
+                    Text(PeopleWords.fill(PeopleWords.noPosts, ["name": detail.person.shownName]))
                         .foregroundStyle(.secondary)
                         .padding(.horizontal)
                         .accessibilityIdentifier("person.no-posts")
@@ -226,31 +205,20 @@ struct PersonView: View {
         }
     }
 
-    /// The friend's menu, in the bar: Remove while they are friends,
-    /// Block, and Report last and red.
+    /// The person's menu, in the bar: Block, and Report last and red.
     private func menu(_ detail: PersonDetail) -> some View {
         Menu {
-            if detail.friend {
-                Button(FriendsWords.remove, systemImage: "person.badge.minus") {
-                    model.toRemove = detail.person
-                }
-            }
-            Button(FriendsWords.block, systemImage: "hand.raised") {
+            Button(PeopleWords.block, systemImage: "hand.raised") {
                 model.toBlock = detail.person
             }
-            Button(FriendsWords.report, systemImage: "flag", role: .destructive) {
+            Button(PeopleWords.report, systemImage: "flag", role: .destructive) {
                 model.reporting = detail.person
             }
         } label: {
             Image(systemName: "ellipsis")
         }
-        .accessibilityLabel(FriendsWords.fill(FriendsWords.optionsFor, ["name": detail.person.shownName]))
+        .accessibilityLabel(PeopleWords.fill(PeopleWords.optionsFor, ["name": detail.person.shownName]))
         .accessibilityIdentifier("person.menu")
-    }
-
-    /// "Mar 2026", as the web app's `monthYear`.
-    static func monthYear(_ date: Date) -> String {
-        date.formatted(.dateTime.month(.abbreviated).year())
     }
 }
 
@@ -266,7 +234,6 @@ final class PersonModel: ObservableObject {
     }
 
     @Published private(set) var phase: Phase = .loading
-    @Published var toRemove: Person?
     @Published var toBlock: Person?
     @Published var reporting: Person?
     @Published var note: String?
@@ -303,25 +270,6 @@ final class PersonModel: ObservableObject {
         }
     }
 
-    /// "Remove from friends", confirmed: the page stays, no longer a friend's.
-    func remove(_ person: Person) async {
-        toRemove = nil
-        do {
-            try await world.backend.removeFriend(userId: person.userId)
-            world.trail.mark("friends: removed")
-            if var now = detail {
-                now.friend = false
-                now.friendSince = nil
-                phase = .loaded(now)
-            }
-            People.post(person.userId, .unfriended)
-        } catch {
-            world.trail.mark("friends: remove failed (\((error as? ApiError)?.status ?? 0))")
-            if FeedModel.signInEnded(error) { return }
-            note = FriendsWords.failure((error as? ApiError)?.message ?? "Try again.")
-        }
-    }
-
     /// "Block", confirmed: their posts leave the lists on screen and the
     /// page goes.
     func block(_ person: Person) async {
@@ -334,15 +282,13 @@ final class PersonModel: ObservableObject {
         } catch {
             world.trail.mark("block: failed (\((error as? ApiError)?.status ?? 0))")
             if FeedModel.signInEnded(error) { return }
-            note = FriendsWords.failure((error as? ApiError)?.message ?? "Try again.")
+            note = PeopleWords.failure((error as? ApiError)?.message ?? "Try again.")
         }
     }
 }
 
 /// The design's words for the card on a person's page (docs/ui-v4-spec.md,
-/// §16a), which the web app does not have: each column's name.
+/// §16a), which the web app does not have: its column's name.
 enum PersonWords {
     static let cats = "Cats"
-    static let since = "Friends since"
-    static let inCommon = "In common"
 }

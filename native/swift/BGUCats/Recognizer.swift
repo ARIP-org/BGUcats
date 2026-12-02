@@ -4,7 +4,9 @@ import Foundation
 /// the background when Scan opens, it looks at an encounter's photos as
 /// they are sent and ranks the cats for "Which cat?". It only ranks: the
 /// member says which cat it was, and their answer, with what was shown,
-/// is how the model is scored.
+/// is how the model is scored. While the camera is on a cat it also looks
+/// at the live view (`glance`, `rank`; Live.swift), for a guess the member
+/// confirms.
 ///
 /// It matches against the labeled photos' vectors for its own version,
 /// which every phone downloads (`GET /api/recognition/vectors`): numbers,
@@ -201,6 +203,28 @@ final class Recognizer: ObservableObject {
         let reading = times.isEmpty ? 0 : times.map { $0.read }.reduce(0, +) / times.count
         trail.mark("model: guessed from \(query.count) photos in \(SiteModel.ms(since: began)) ms; a photo took \(each) ms, \(reading) of them reading it")
         return Guess(version: engine.version, ranked: Array(ranked.prefix(Guess.keep)), photoCount: query.count)
+    }
+
+    /// Live recognition (Live.swift): the vector of one live frame's cat,
+    /// made as a photo's is, with the same model and the same pixels. Only
+    /// with a model ready: it never waits for one, and keeps nothing.
+    func glance(_ frame: LiveFrame) async -> [Float]? {
+        guard let engine else { return nil }
+        let size = engine.inputSize
+        let pixels = await Task.detached(priority: .utility) { Pixels.of(frame.crop, size: size) }.value
+        guard let pixels else { return nil }
+        return try? await engine.embed(pixels)
+    }
+
+    /// Live recognition: the ranking for the vectors of a cat in view, over
+    /// the cats listed, as `guess` ranks an encounter's photos; nil with no
+    /// model, nothing learned or no cat listed. It ranks and decides
+    /// nothing: no score is compared with anything here.
+    func rank(_ vectors: [[Float]], cats: Set<String>) -> Guess? {
+        guard let engine, !templates.isEmpty, !vectors.isEmpty else { return nil }
+        let ranked = Ranking.rank(vectors, templates: templates).filter { cats.contains($0.catId) }
+        guard !ranked.isEmpty else { return nil }
+        return Guess(version: engine.version, ranked: Array(ranked.prefix(Guess.keep)), photoCount: vectors.count)
     }
 
     /// One line for App info.
