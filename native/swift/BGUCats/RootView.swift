@@ -83,18 +83,27 @@ struct TabsView: View {
     let me: Me
     @State private var tab: AppTab = .feed
     @State private var scanning = false
+    /// Scan opened by "Report emergency": in its case mode.
+    @State private var scanAsCase = false
 
     var body: some View {
         TabView(selection: Binding(get: { tab }, set: { chosen in
             if chosen == .scan {
                 scanning = true
+                scanAsCase = false
                 world.trail.mark("tab: scan")
             } else {
                 tab = chosen
             }
         })) {
             Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed) {
-                FeedView(world: world, session: session)
+                // Its "+" opens Scan too: until the composer is reached
+                // from there, a new post starts with the camera.
+                FeedView(world: world, session: session, me: me) { asCase in
+                    scanAsCase = asCase
+                    scanning = true
+                    world.trail.mark(asCase ? "feed: report emergency" : "feed: new post")
+                }
             }
             Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {
                 Color.clear
@@ -108,7 +117,7 @@ struct TabsView: View {
         .fullScreenCover(isPresented: $scanning) {
             // The terms are asked over the camera too: a dialog of the
             // tabs' cannot show while the cover is up.
-            ScanView(world: world, session: session)
+            ScanView(world: world, session: session, asCase: scanAsCase)
                 .termsDialog(session)
         }
         .onChange(of: tab) { _, opened in
