@@ -1586,6 +1586,30 @@ What landed before the list below is in the roadmap.
   Pictured in a simulator only (`cats`, `cats-sort`, `cat`,
   `cat-about`, `cat-poll`, `cat-scrolled`, `cat-post`, `map`,
   `map-other`, `map-every-cat`): not tried on a phone yet.
+- **Cases for every member: Help needed, the Emergency case page and
+  the volunteers' switch** (H7 of `09-cases.md`, #245, built 2026-12-02;
+  `docs/ui-v4-spec.md`, §5 and §9, on the Swift app, against H6's
+  routes). What is shown follows `GET /me`'s `cases.open`, for every
+  member; `cases.member` and `cases.responder` decide nothing any more.
+  Help needed lists every open case (`GET /cases`) in the server's
+  order as the design's emergency card: "Your case" on one's own, "{n}
+  on the way", "I can help" (`PUT`/`DELETE …/going`, "I'm going" once
+  said), Share, the map only with a place, "No one needs help right
+  now." One Emergency case page for everyone replaces the reporter's and
+  the responder's: Share, Report a problem (`targetType: "case"`), the
+  reporter's Delete my case; the map with a red pin only when the case
+  carries a place; the updates and the messages; pinned, "I can help"
+  and "The cat is OK" (`PUT`/`DELETE …/ok`, two people close it), or on
+  one's own case where it stands and, when overdue, the number to call;
+  an admin's "Close…", "The cat is OK" first. Profile keeps "My cases"
+  as one row; "Cases to look at" and its closed list are gone; the
+  switch "Tell me about cats that need help" writes `PATCH /me
+  {caseAlerts}`. Left out: the design's distance, camera button and
+  helpers' photos (no route), and push on the phone (N2). No change to
+  the API or the project. Pictured in a simulator only when the walk is
+  on (`home-help`, `home-help-going`, `case-page`, `case-going`,
+  `case-ok-closed`, `case-delete-ask`, `case-place`, `case-no-place`,
+  `case-close-ask`, `profile-case-alerts`): not tried on a phone yet.
 
 ---
 
