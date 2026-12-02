@@ -774,7 +774,7 @@ struct NewPostScreen: View {
                     .padding(.top, 16)
                     .accessibilityIdentifier("post.region")
                     // Never the exact spot: a campus place, rounded.
-                    Text(shareRegion ? "Friends see roughly where, never the exact spot" : "Off: the spot stays with you")
+                    Text(shareRegion ? "Only you see roughly where, never the exact spot" : "Off: the spot stays with you")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -953,7 +953,7 @@ struct ComposeScreen: View {
                     .padding(.horizontal, 16)
                     .padding(.top, 16)
                     .accessibilityIdentifier("compose.region")
-                    Text(shareRegion ? "Friends see roughly where, never the exact spot" : "Off: the spot stays with you")
+                    Text(shareRegion ? "Only you see roughly where, never the exact spot" : "Off: the spot stays with you")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
