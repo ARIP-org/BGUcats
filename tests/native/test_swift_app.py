@@ -1250,7 +1250,10 @@ def test_the_post_pages_use_the_web_apps_words():
     # ("Which cat is it?", "Browse all", "Location") those.
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     page = sources()["ScanScreens.swift"]
-    for key in ("scan.locationOn", "scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
+    # Not scan.locationOn since friends were removed (2026-12-02): the web
+    # app's words say only the author sees the area; the Swift app's still
+    # say friends do, until it changes them.
+    for key in ("scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
         assert f'"{words[key]}"' in page, key
     for design in ('"Which cat is it?"', '"Browse all"', '"Location"', '"Add cat"', '"Done"', '"\\(verb) \\($0.shownName)"', 'var verb = "Meet"'):
         assert design in page, design
@@ -2359,22 +2362,18 @@ def test_friends_go_by_the_routes_of_the_api():
         'call("PUT", "/blocks/\\(Auth.encode(userId))", as: "block")',
     ):
         assert call in live, call
+    # The server's friends' routes were removed on 2026-12-02.
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     for route in (
-        '("GET", r"^/api/v1/friends$", _get_friends, "user")',
         '("PUT", rf"^/api/v1/blocks/(?P<user_id>{ID})$", _block, "user")',
-        '("DELETE", rf"^/api/v1/friends/(?P<user_id>{ID})$", _remove_friend, "user")',
         '("GET", rf"^/api/v1/users/(?P<user_id>{ID})$", _get_user, "user")',
         '("GET", rf"^/api/v1/users/(?P<user_id>{ID})/posts$", _user_posts, "user")',
     ):
         assert route in handler, route
-    assert 'PERIODS = ("month", "all")' in handler
     api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
     for row in (
-        "| `GET /friends?period=month\\|all` |",
         "| `GET /users/{userId}` |",
         "| `GET /users/{userId}/posts` |",
-        "| `DELETE /friends/{userId}` |",
         "| `PUT /blocks/{userId}`,",
     ):
         assert row in api, row
@@ -2386,10 +2385,9 @@ def test_friends_go_by_the_routes_of_the_api():
 def test_a_person_is_read_field_by_field_as_the_server_writes_them():
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     person = python_function(handler, "person")
-    for key in ('"userId"', '"username"', '"displayName"', '"avatar"', '"friend": "yes" if friendship else "no"', '"friendSince"', '"me"'):
+    for key in ('"userId"', '"username"', '"displayName"', '"avatar"', '"me"'):
         assert key in person, key
-    assert 'row["found"] = ' in handler and '"mutual": mutual,' in handler
-    assert 'return {"period": period, "people": people, "requests": 0}' in handler
+    assert '"found": _found(user_id),' in handler
     models = sources()["Models.swift"]
     for read in (
         'json["people"] as? [[String: Any]]',
@@ -2404,45 +2402,24 @@ def test_a_person_is_read_field_by_field_as_the_server_writes_them():
     # A name to show: the display name, or the username (the web app's
     # `displayName || username`).
     assert 'displayName.isEmpty ? (username ?? "") : displayName' in models
-    assert "person.displayName || person.username" in (REPO / "web" / "social" / "friends.js").read_text()
+    assert "person.displayName || person.username" in (REPO / "web" / "social" / "people.js").read_text()
 
 
 def test_friends_use_the_web_apps_words():
+    # Only the words the web app still has: its friends' strings went with
+    # friends on 2026-12-02, and "Block?"'s body no longer says that a
+    # block ends a friendship.
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     friends = sources()["FriendsView.swift"]
     for name, key in (
-        ("title", "home.friends"),
-        ("you", "home.you"),
-        ("period", "friends.period"),
-        ("month", "friends.period.month"),
-        ("allTime", "friends.period.all"),
-        ("catsOne", ("friends.cats", "one")),
-        ("catsOther", ("friends.cats", "other")),
-        ("foundOne", ("home.found", "one")),
-        ("foundOther", ("home.found", "other")),
-        ("search", "friends.search"),
-        ("all", "friends.all"),
-        ("countOne", ("friends.count", "one")),
-        ("countOther", ("friends.count", "other")),
-        ("noMatch", "friends.noMatch"),
-        ("empty", "friends.empty"),
-        ("failed", "friends.failed"),
-        ("optionsFor", "friends.optionsFor"),
-        ("remove", "friends.remove"),
-        ("removeTitle", "friends.removeTitle"),
-        ("removeBody", "friends.removeBody"),
-        ("removeButton", "friends.removeButton"),
+        ("optionsFor", "person.optionsFor"),
         ("block", "block.block"),
         ("blockTitle", "block.title"),
-        ("blockBody", "block.body"),
         ("blockButton", "block.button"),
         ("report", "report.report"),
         ("generic", "error.generic"),
         ("personFoundOne", ("person.found", "one")),
         ("personFoundOther", ("person.found", "other")),
-        ("friendsSince", "person.friendsSince"),
-        ("mutualOne", ("person.mutual", "one")),
-        ("mutualOther", ("person.mutual", "other")),
         ("thisIsYou", "person.you"),
         ("posts", "person.posts"),
         ("noPosts", "person.noPosts"),
@@ -2516,8 +2493,7 @@ def test_removing_and_blocking_take_a_person_off_at_once_and_ask_no_terms():
     assert "change.kind == .blocked" in feed and "model.keepApart(change.userId)" in feed
     # The server needs no terms for either.
     handler = (REPO / "src" / "app" / "handler.py").read_text()
-    for name in ("def _remove_friend(", "def _block("):
-        assert "require_terms" not in handler.split(name)[1].split("\ndef ")[0], name
+    assert "require_terms" not in handler.split("def _block(")[1].split("\ndef ")[0]
     # The stand-in plays both, and the feed leaves the blocked out.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     assert 'kept.append("unfriend \\(userId)")' in stand_in and 'kept.append("block \\(userId)")' in stand_in
@@ -2711,7 +2687,7 @@ def test_blocked_people_use_the_web_apps_words():
         ("failed", "block.failed"),
     ):
         assert f'static let {name} = "{words[key]}"' in blocked, name
-    web = (REPO / "web" / "social" / "friends.js").read_text().split("export function Blocked()")[1]
+    web = (REPO / "web" / "social" / "people.js").read_text().split("export function Blocked()")[1]
     for key in ("block.listTitle", "block.listLead", "block.unblock", "block.lifted", "block.none", "block.failed"):
         assert f't("{key}"' in web, key
     # "{name} is unblocked", with the name a screen shows.
@@ -2820,17 +2796,16 @@ def test_the_invite_link_and_code_are_the_web_apps():
     # The link is built on the phone as the web app builds it, and a pasted
     # link or code is read by `codeIn`'s rule: the same patterns, word for
     # word, and the same answers to the same text.
-    web = (REPO / "web" / "social" / "friends.js").read_text()
+    # As web/social/friends.js had them until friends were removed on
+    # 2026-12-02.
     invite = sources()["InviteView.swift"]
-    code_rule = re.search(r"const CODE = /(.+)/;", web).group(1)
-    in_link = re.search(r"const fromLink = /(.+)/\.exec\(pasted\)", web).group(1)
+    code_rule = "^[a-z0-9]{1,32}$"
+    in_link = "[?&]invite=([a-z0-9]+)"
     assert f'static let codeRule = "{code_rule}"' in invite
     assert f'static let inLink = "{in_link}"' in invite
-    assert "return `${base}/app.html?invite=${code}`;" in web
     assert 'URL(string: Site.origin.absoluteString + "/app.html?invite=" + code)' in invite
     # codeIn's steps: trimmed, the link's code or else the text lowercased,
     # then the rule.
-    assert "const code = fromLink || pasted.toLowerCase();" in web
     body = invite.split("static func code(in text: String) -> String? {")[1].split("\n    }\n")[0]
     assert "var code = pasted.lowercased()" in body and "code = String(pasted[found])" in body
     assert "code.range(of: codeRule, options: .regularExpression) != nil ? code : nil" in body
@@ -2844,13 +2819,8 @@ def test_the_invite_link_and_code_are_the_web_apps():
     assert code_in("https://example.org/app.html?invite=newmate234") == "newmate234"
     assert code_in("  NEWMATE234 ") == "newmate234"
     assert code_in("not a link!") is None
-    # The server takes the same codes it makes.
-    handler = (REPO / "src" / "app" / "handler.py").read_text()
-    assert '("POST", r"^/api/v1/invites/(?P<code>[a-z0-9]{1,32})/accept$", _accept_invite, "user")' in handler
-    assert code_rule == "^[a-z0-9]{1,32}$"
-    # The stand-in's codes are shaped as the server makes them.
-    alphabet = re.search(r'INVITE_ALPHABET = "(\w+)"', handler).group(1)
-    length = int(re.search(r"INVITE_LENGTH = (\d+)", handler).group(1))
+    # The stand-in's codes are shaped as the server made them.
+    alphabet, length = "abcdefghjkmnpqrstuvwxyz23456789", 10
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
     codes = re.findall(r'static let (?:own|good|gone)Code = "(\w+)"', stand_in)
     assert len(codes) == 3 and len(set(codes)) == 3
@@ -2863,15 +2833,10 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
     live = code["Backend.swift"].split("final class StandInBackend")[0]
     assert 'call("POST", "/invites/\\(Auth.encode(code))/accept", body: [:], as: "invite accept")' in live
     assert 'json["person"] as? [String: Any]' in live.split("func acceptInvite(code: String) async throws -> Person {")[1].split("\n    }\n")[0]
-    api = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
-    assert "| `POST /invites/{code}/accept` |" in api and "| `GET /me/invite` |" in api
-    # The code is the one `GET /me` carries.
-    handler = (REPO / "src" / "app" / "handler.py").read_text()
-    assert '"inviteCode": user["inviteCode"],' in handler
+    # The code is the one `GET /me` carried until 2026-12-02.
     assert 'inviteCode: text(json["inviteCode"])' in code["Models.swift"]
-    # The terms first, as the API needs them; asked again once when it
-    # refuses for them all the same.
-    assert "require_terms(user)" in handler.split("def _accept_invite(")[1].split("\ndef ")[0]
+    # The terms first; asked again once when the API refuses for them all
+    # the same.
     invite = code["InviteView.swift"]
     accept = invite.split("func accept() async -> Person? {")[1].split("\n    }\n}")[0]
     assert accept.index("Invite.code(in: pasted)") < accept.index("session.termsFirst(changed: changed)")
@@ -2880,11 +2845,9 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
     # Text that is neither a link nor a code sends nothing.
     refused = accept.split("guard let code = Invite.code(in: pasted) else {")[1].split("}")[0]
     assert "said = InviteWords.linkGone" in refused and "return nil" in refused
-    # A refusal in the web app's words, never its code (`REFUSED`).
-    web = (REPO / "web" / "social" / "friends.js").read_text()
+    # A refusal in words, never its code.
     for refusal, key in (("gone", "linkGone"), ("own_invite", "linkOwn"), ("rate_limited", "slowDown")):
         assert f'case "{refusal}":\n                    said = InviteWords.{key}' in accept, refusal
-    assert 'gone: "friends.linkGone",\n  own_invite: "friends.linkOwn",\n  rate_limited: "poll.slowDown",' in web
     # Add friends is a page pushed on the tab's stack, not a sheet
     # (docs/ui-v4-spec.md, §16c): the root's dialog comes up over it, so it
     # has none of its own, and one dialog alone holds the question.
@@ -2925,26 +2888,17 @@ def test_the_pasteboard_is_written_on_copy_link_and_never_read():
     for name, text in code.items():
         for use in re.findall(r"UIPasteboard\.general\.\w+(?:\s*=)?", text):
             assert use.endswith("="), (name, use)
-    # "Copied" for two seconds, as the web app.
-    assert "setTimeout(() => setCopied(false), 2000);" in (REPO / "web" / "social" / "friends.js").read_text()
+    # "Copied" for two seconds, as the web app's was.
     assert "try? await Task.sleep(for: .seconds(2))" in copy
 
 
 def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
+    # Only the words the web app still has: its friends' strings went with
+    # friends on 2026-12-02.
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     invite = sources()["InviteView.swift"]
     for name, key in (
         ("appName", "app.name"),
-        ("note", "friends.inviteNote"),
-        ("copy", "friends.copy"),
-        ("copied", "friends.copied"),
-        ("shareText", "friends.shareText"),
-        ("haveLink", "friends.haveLink"),
-        ("pasteHere", "friends.pasteHere"),
-        ("add", "friends.add"),
-        ("added", "friends.added"),
-        ("linkGone", "friends.linkGone"),
-        ("linkOwn", "friends.linkOwn"),
         ("slowDown", "poll.slowDown"),
     ):
         assert f'static let {name} = "{words[key]}"' in invite, name
@@ -2963,7 +2917,6 @@ def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
     card = invite.split("private var card: some View {")[1].split("\n    }\n")[0]
     assert card.index("InviteWords.cardTitle") < card.index("InviteWords.cardBody") < card.index("ShareLink(")
     assert ".buttonStyle(.glassProminent)\n                .tint(.orange)" in card
-    assert 'text: t("friends.shareText"), url: link' in (REPO / "web" / "social" / "friends.js").read_text()
     for control in ("List {", "TextField(InviteWords.pasteHere", ".textInputAutocapitalization(.never)", ".autocorrectionDisabled()"):
         assert control in invite, control
     assert ".navigationTitle(InviteWords.pageTitle)" in invite
@@ -3221,50 +3174,29 @@ def test_the_vote_cards_sentences_are_the_web_apps_word_for_word():
             template = template.replace("{" + key + "}", "\\(" + name + ")")
         return '"' + template + '"'
 
-    assert words["vote.one"] == "{a} voted to call {cat} “{name}”"
-    assert swift(words["vote.one"], a="a", cat="cat", name="name") in vote
-    assert swift(words["vote.two"], a="a", b="b", cat="cat", name="name") in vote
-    for form in ("one", "other"):
-        said = swift(words["vote.many"][form], a="a", b="b", count="count", cat="cat", name="name")
-        assert said in vote, form
-    assert f'static let thisCat = {json.dumps(words["vote.thisCat"])}' in vote
-    assert f'static let allNames = {json.dumps(words["vote.allNames"])}' in vote
-    assert swift(words["vote.percent"], percent="percent") in vote
-    assert swift(words["vote.label"], name="name") in vote
+    # The web app's vote card and its `vote.*` words went with friends on
+    # 2026-12-02; what it still has is held here.
     assert swift(words["gallery.open"], name="name") in vote
-    for key in ("vote.friendsVoted", "vote.youAndFriends"):
-        for form in ("one", "other"):
-            assert swift(words[key][form], count="count") in vote, (key, form)
     # One, two, or two and how many more; the cat by its name unless the
-    # name it goes by is the one voted for, as `VoteCard` in feed.js.
+    # name it goes by is the one voted for, as `VoteCard` in feed.js was.
     sentence = vote.split("static func sentence(")[1]
     assert "case 1:" in sentence and "case 2:" in sentence and "count: vote.voters.count - 2" in sentence
     assert "vote.catName.flatMap { $0 != vote.name ? $0 : nil } ?? thisCat" in sentence
-    web = (REPO / "web" / "social" / "feed.js").read_text()
-    assert 'cat.name && cat.name !== card.name ? cat.name : t("vote.thisCat")' in web
-    assert 'voters.length > 2 ? "vote.many" : voters.length === 2 ? "vote.two" : "vote.one"' in web
     # The foot: the poll's votes, then "You and" when the member voted.
     card = sources()["VoteCard.swift"]
     assert 'PollWords.votes(vote.poll.total ?? 0) + " · " + others' in card
-    assert 't("poll.votes", { count: poll.total })} · ${t(poll.myVote ? "vote.youAndFriends" : "vote.friendsVoted", others)}' in web
 
 
 def test_a_vote_card_is_read_field_by_field_as_the_server_writes_it():
-    import ast
-
-    handler = (REPO / "src" / "app" / "handler.py").read_text()
-    tree = ast.parse(handler)
-    card = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "_vote_card")
-    sent = {k.value for n in ast.walk(card) if isinstance(n, ast.Dict) for k in n.keys if isinstance(k, ast.Constant)}
+    # As `_vote_card` in src/app/handler.py wrote it until friends were
+    # removed on 2026-12-02; the server sends no vote card since.
     models = sources()["Models.swift"]
     reader = models.split("static func vote(_ json")[1].split("static func page(")[0]
     for key in ("type", "cardId", "createdAt", "cat", "name", "voters", "friendsVoted", "poll"):
-        assert key in sent, key
         assert f'json["{key}"]' in reader, key
     for key in ("catId", "name", "cover"):
         assert f'cat["{key}"]' in reader, key
-    # Each option's friends, which the server adds to the poll.
-    assert 'option["friends"] = [' in handler.split("def _vote_card(")[1].split("\ndef ")[0]
+    # Each option's friends, which the server added to the poll.
     assert 'option["friends"]' in reader and "Read.poll(pollJson)" in reader
     # A card with a field left out is skipped, never drawn half: no id, no
     # cat, no name, no poll, no voter, no live name.
@@ -3284,7 +3216,6 @@ def test_a_vote_card_is_read_field_by_field_as_the_server_writes_it():
     assert "cards = Posts.kept(page.cards)" in feed
     # The share is a whole percent as JavaScript's Math.round makes it.
     assert "Int((Double(option.votes) / Double(total) * 100).rounded())" in models
-    assert "Math.round((o.votes / poll.total) * 100)" in (REPO / "web" / "social" / "feed.js").read_text()
 
 
 def test_a_vote_from_the_feed_goes_through_the_cat_pages_code():
