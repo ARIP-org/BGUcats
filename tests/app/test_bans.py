@@ -44,8 +44,6 @@ def test_the_desk_lists_everyone_who_has_opened_the_app(world):  # noqa: F811
         "createdAt",
         "bannedAt",
         "bannedBy",
-        "casesMember",
-        "casesResponder",
         "casesStopped",
     }
     assert (one["status"], one["bannedAt"]) == ("active", None)
