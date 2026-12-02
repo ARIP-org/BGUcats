@@ -3832,15 +3832,25 @@ def test_a_case_rides_the_queue_behind_its_photos_with_an_id_made_once():
 
 
 def test_cases_show_for_every_member_while_the_account_has_them():
-    # H7: `cases.open` decides what is shown; `cases.member` and
-    # `cases.responder` are read nowhere.
+    # H7: `cases.open` decides what is shown; `cases.responder` is read
+    # nowhere. The ways to open a case follow `cases.member` (may open:
+    # not stopped for false reports, CA8), as the server refuses a
+    # stopped member's case: they are never sent to take its photos.
     code = sources()
     for name, text in code.items():
         assert "casesMember" not in text and "casesResponder" not in text, name
+    models = code["Models.swift"]
+    assert '(json["cases"] as? [String: Any])?["member"] as? Bool) ?? false' in models
+    assert '(json["cases"] as? [String: Any])?["open"] as? Bool) ?? false' in models
+    assert "if me.mayOpenCase {\n                    Button(HelpWords.reportEmergency" in code["FeedView.swift"]
+    scan = code["ScanView.swift"]
+    assert "asCase && session.me?.mayOpenCase == true" in scan
+    assert "private var caseMember: Bool {\n        session.me?.mayOpenCase == true" in scan
+    assert "mayOpenCase: !casesOff" in code["Backend.swift"]
     met = code["ScanScreens.swift"].split("struct MetScreen")[1].split("struct NewPostScreen")[0]
-    assert "if session.me?.casesOpen == true, outbox.flow != nil {" in met
+    assert "if session.me?.mayOpenCase == true, outbox.flow != nil {" in met
     # A line, not a question: no alert, no badge.
-    line = met.split("if session.me?.casesOpen == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
+    line = met.split("if session.me?.mayOpenCase == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
     assert "CasesWords.line" in line and ".alert" not in line and ".badge" not in line
     profile = code["ProfileView.swift"]
     assert "if me.casesOpen {\n                    NavigationLink {\n                        MyCasesView(world: world, session: session)" in profile
@@ -4259,7 +4269,7 @@ def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
     scan = code["ScanView.swift"]
     start = scan.split("if caseMember && !alone && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
     assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in scan
-    assert "session.me?.casesOpen == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
+    assert "session.me?.mayOpenCase == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
     # Through the same queue, then straight to the form.
     send = scan.split("private func sendForCase() async {")[1].split("\n    }\n")[0]
     assert "world.outbox.send(photos, lateFix: world.places.fix, alone: true)" in send
@@ -4614,10 +4624,10 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     view = feed_view()
     plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
     assert "if tab == .help {\n            Menu {" in plus
-    # Report emergency for every member while the account has cases (H7):
-    # Scan in its case mode. Report missing: a placeholder page titled
+    # Report emergency for every member who may open a case (H7;
+    # `cases.member`, false when stopped): Scan in its case mode. Report missing: a placeholder page titled
     # with its name.
-    assert "if me.casesOpen {\n                    Button(HelpWords.reportEmergency" in plus
+    assert "if me.mayOpenCase {\n                    Button(HelpWords.reportEmergency" in plus
     assert "scan(true)" in plus and "scan(false)" in plus
     assert "path.append(MissingRoute())" in plus
     help = sources()["HelpNeeded.swift"]
@@ -4633,7 +4643,7 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     assert "@State private var scanning: ScanOpening?" in root and "isPresented: $scanning" not in root
     assert "scanAsCase" not in root
     scan = sources()["ScanView.swift"]
-    assert "_alone = State(initialValue: asCase && session.me?.casesOpen == true)" in scan
+    assert "_alone = State(initialValue: asCase && session.me?.mayOpenCase == true)" in scan
 
 
 def test_the_bar_folds_as_the_design_says():
