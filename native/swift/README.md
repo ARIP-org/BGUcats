@@ -17,9 +17,11 @@ Help needed (the open cases the member may see, as emergency cards), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
-with "Done" or "Post", and the post), Cats (the
-gallery and a cat's page with its name poll and "I fed this cat"; the
-map, Apple's, with each place's cats), Profile (the photo, the
+with "Done" or "Post", and the post), Cats (v4: the
+gallery in two columns of masonry with its sort menu, and a cat's page:
+the cover, likes and GPA pills, About, "I fed this cat", the name poll
+and Met by; the map, Apple's, opened on a cat, its habitats glowing and
+the cats as photos), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
 blocked people with Unblock, achievements, signing out and deleting the account), and "App info";
 and, for the small circle, a case for a cat that is hurt or sick, opened
@@ -112,8 +114,11 @@ defined, one iOS version, nothing that signs.
   So a screen's look stays in its view, apart from what it loads and
   does, and the walk's pictures of every screen, light and dark, are the
   "before" to compare with.
-- **The map is Apple's** (the owner, 2026-11-30): MapKit, the regions as
-  circles, never the phone's own place. A map of the app's own design,
+- **The map is Apple's** (the owner, 2026-11-30): MapKit, a cat's
+  places as soft glows at the regions' middles, never a point and never
+  a name; the phone's own place (the system's blue dot) only once the
+  member taps locate-me (the v4 design, §9a, #231), and nothing of it
+  kept or sent. A map of the app's own design,
   on real places, replaces it later (`docs/app-plan/08-milestones.md`,
   E5), so its data stays apart from its drawing: `CampusMap.swift`
   imports no MapKit, and `MapView.swift` alone is replaced.
@@ -490,50 +495,64 @@ defined, one iOS version, nothing that signs.
   cat chosen, a new cat's answer the server would not take) is dropped,
   the trail says so, and Scan opens on an empty camera.
 
-- **Cats** (`CatsView.swift`, `CatView.swift`; the web app's
-  `web/social/gallery.js` and `cat.js`, and their words). The gallery is
-  every cat of `GET /cats` in a `LazyVGrid` of two columns: cover, shown
-  name (or "A cat with no name yet"), its area; above them the cat of
-  the day, while nothing is searched. `.searchable` filters by name and a
-  system `Menu` sorts, both on the phone: the web app's five sorts in its
-  order and words, "Highest GPA" first and only when some cat has a
-  grade (the server sends none with the `gpa` flag off), a tie going to
-  the cat seen last. Pull to refresh. Each state says what it is:
-  loading, "No cats yet.", "No cat called “…”.", and "The cats could
-  not be loaded." with Try again. A cat opens on the tab's
-  `NavigationStack`, so Back finds the gallery as it was left. **A cat's
-  page** (`GET /cats/{catId}`): its photos in a `TabView` of the page
-  style, the name and what named it (the poll's summary as words: by
-  vote, by the people who look after the cats, no name yet), "Usually
-  near" its area, its coat, the description, the numbers in a
-  `GroupBox` (posts, likes, last seen, first seen, and the GPA only when
-  there is one), "You met" from `met` (how often, on how many days, the
-  first and last day) and nothing when it is null; then its posts (`GET
+- **Cats** (`CatsView.swift`, `CatView.swift`; the v4 design,
+  `docs/ui-v4-spec.md` §6 and §7, #231). **The gallery** is pushed from
+  Feed's leading circle, the tab bar under it: every cat of `GET /cats`
+  in two columns of masonry (`Masonry`, a `Layout` that puts each tile
+  in the shortest column), each its photo at radius 20, of one of four
+  shapes that is the cat's own (the API sends no photo's size), and its
+  name alone: no place, no counter, no cat of the day (§1). The system's
+  bar holds the back circle, the "Search" pill (regular glass, filtering
+  by name on the phone) and a circle that is the sort, the system's
+  `Menu` with an inline `Picker`: **Most met** (the first; the cat's
+  posts, the meetings people shared, as the API sends no other count of
+  its meetings), **Recently seen**, **Highest GPA** (only when some cat
+  has a grade: the server sends none with the `gpa` flag off) and
+  **Name**, the chosen one checked; a tie goes to the cat seen last, and
+  a new sort re-flows the columns with the design's spring (a 0.2 s
+  cross-fade with Reduce Motion). Pull to refresh. Each state says what
+  it is: loading, "No cats yet.", "No cat called “…”.", and "The cats
+  could not be loaded." with Try again. The map is not here: it opens
+  from a cat's page. **A cat's page** (`GET /cats/{catId}`) is pushed on
+  the same stack: the cover across the top, under the bar's glass
+  circles (back, and the map on this cat), fading into the page, the
+  name over it (the poll's answer once read), and two glass pills, the
+  cat's likes (a count: the API has no like of a cat itself) and "GPA
+  3.9", which opens nothing yet (grading is #234); **About**, the bio
+  with two numbers, Posts and Last seen; the feeding card; the name
+  poll; and **Met by**, one row a person, their newest post of the cat,
+  at most three (their photo, name, how long ago and the post's
+  picture, opening their page), and "See all", the cat's posts (`GET
   /cats/{catId}/posts`) on Home's `PostCard`, through the same
   `FeedModel` (its `Source` says which list) and `postActions` (the
   delete confirmation, the report sheet, a failure's words), so a like
-  there asks for the terms as on Home. **A field the server left out, or
-  sent as null, is left out of the page**: `Cat`'s added fields are
-  optional, and no zero or dash stands in for one. `Cat` is what "Which
-  cat?" reads: its new fields have defaults, so that page is as it was.
-  The trail says "api: cats 200 in … ms", "api: cat 200 in … ms",
-  "cats: 3 listed", "cats: opened a cat", "cat: 1 posts", never a cat's
-  id, a name or a search word.
+  there asks for the terms as on Home. No place name, coat or "You met"
+  any more (§1). **A field the server left out, or sent as null, is left
+  out of the page**: `Cat`'s added fields are optional, and no zero or
+  dash stands in for one. `Cat` is what "Which cat?" reads: its new
+  fields have defaults, so that page is as it was. The trail says "api:
+  cats 200 in … ms", "api: cat 200 in … ms", "cats: 3 listed", "cats:
+  opened a cat", "cat: all posts", "cat: opened an author", never a
+  cat's id, a name or a search word.
 - **The name poll on a cat's page** (`NamePoll.swift`, the web app's
-  `web/social/poll.js` and its `poll.*` words), between the cat's
-  numbers and its posts: `GET /cats/{catId}/names`, the count of votes,
-  the lead (or, when an admin set the name, the web app's sentence for
-  that, and the poll still open below it), the options as rows in a
-  `GroupBox` (most votes first, the leader marked "LEADING", the
-  member's choice checked, their own name not checked yet "Being
-  checked"), and a `TextField` with "Suggest" (24 characters as the
-  server counts them). A tap on an option moves the member's vote (`PUT
-  …/vote`), a tap on their choice takes it back (`DELETE …/vote`), and
-  "Suggest" sends the name with runs of spaces made one (`POST
-  …/names`); **each answer is the poll as it now is, and only that is
-  drawn**: nothing is counted on the phone first. The poll's answer is
-  also the newest word on the cat's name and on "Named by vote · 5 of
-  8" above it, as in the web app. The terms come first for a vote or a
+  `web/social/poll.js` and its `poll.*` words; drawn to the v4 design,
+  §7, #231), under the feeding card: `GET /cats/{catId}/names`, "Name
+  poll" and the count of votes, the options as 48 pt rows, most votes
+  first, the member's choice orange with a check, the others grey, each
+  with its share of the votes only once the member has a vote in the
+  poll (no share before, so the count does not sway the vote, and none
+  for their own name "Being checked"), and "Suggest a name", a large
+  glass button that asks for the name in the system's alert (24
+  characters as the server counts them; the name is sent half a second
+  after the alert is down, so the terms' dialog that may follow is
+  shown). VoiceOver still hears each option's votes and "LEADING". **The
+  poll is hidden once the cat has its final name**, the one the people
+  who look after the cats set (`locked`). A tap on an option moves the
+  member's vote (`PUT …/vote`), a tap on their choice takes it back
+  (`DELETE …/vote`), and "Suggest" sends the name with runs of spaces
+  made one (`POST …/names`); **each answer is the poll as it now is, and
+  only that is drawn**: nothing is counted on the phone first. The poll's answer is
+  also the newest word on the cat's name, as in the web app. The terms come first for a vote or a
   suggestion, as for a like ("Cancel" sends nothing, `terms_required`
   asks once more); taking a vote back asks nothing, as the API. A
   refusal is said in the web app's words, never its code: `not_accepted`
@@ -789,7 +808,10 @@ defined, one iOS version, nothing that signs.
   of the cat and before the name poll, as in the web app: "Last fed
   {when}" from the cat's `lastFedAt` ("Last fed just now" in the first
   minute, "No feeding logged yet" with none), "Logged by people using
-  the app" under a time, and the button "I fed this cat". With the flag
+  the app" under a time, and the button "I fed this cat". It is the
+  app's own, not in the v4 design (the owner: what the app has and the
+  design lacks is added), so it sits under About drawn as the design's
+  content is: solid, with a large glass button (#231). With the flag
   off there is nothing of it at all. **The sheet** is the system's own
   (`Form`, Cancel and "Log feeding" in its toolbar), titled "You fed
   {name}?", with the lead and "Where? · optional": the campus's feeding
@@ -857,46 +879,49 @@ defined, one iOS version, nothing that signs.
   ms", never a name idea, a place or an id. The page reads what the
   member already sent: the privacy manifest gains no line.
 - **The map** (`CampusMap.swift`, `MapView.swift`; #188, the owner's
-  answer in #181). Apple's map (MapKit), pushed on the stack it is
-  opened from: "Show on map" in a cat's page's toolbar opens it on the
-  cat's place with its sheet up (a cat with no place, or a place this
-  app does not know, opens the whole campus), and the map button in the
-  Cats tab's toolbar ("Campus map") on the whole campus. It first shows
-  every place of `Campus.regions` (the copy of `web/regions.json`, held
-  to its `lat`, `lon`, `radiusM` and `placeholder` by a Linux test) in
-  view, each a circle of its radius at its middle, with its name and up
-  to three of its cats' covers (`CampusMap.pins`; a cat with no cover is
-  not a pin). Which cats live where is each cat's `regionId` from `GET
-  /cats`, read when the map opens: the Cats tab's call, no new one; a
-  cat whose place is none of the copy's is in no habitat. **The sheet**
-  is a panel of the system's material below the map, as the web app's
-  `map-sheet`: with nothing chosen, "Tap a place to see who lives there"
-  and each place as a button (the same as a tap on the map, and what
-  the walk taps: a simulator may draw the map blank); a place chosen,
-  "Habitat", its name, "{count} cat(s) live(s) here" or "No named cats
-  here yet. Spotted one? Scan it.", and its cats, the highest grade
-  first then by name (`living` in `web/social/map.js`), each with its
-  photo, name and "GPA …" when the server sent one, opening its page;
-  a close button goes back to the whole campus. While the cats load it
-  says "Loading…", and a failure "The cats could not be loaded." with
-  why and Try again. One quiet line, "These places are stand-ins until
-  the real ones are set." (the planner's draft), while `Campus.
-  placeholder`. A cat's page opened from the map has no "Show on map":
-  the map is in the stack already, as the web app's `openMap` refuses a
-  second. The system map's own gestures and its compass and scale; no
-  points of interest. **It never shows where the phone is**: no
-  location dot, no location button, no permission asked, nothing in the
-  privacy manifest or `Info.plist`; a Linux test holds both files to
-  it. The words are the web app's (`map.*`, `cat.showOnMap`) where it
-  has them, all in `MapWords`. The walk, a launch after the feeding's
-  in the Blocked pair (`mapLaunch`), pictures the campus (`map`), the
-  library with Mitzi (`map-habitat`), the Student Union with nobody
-  (`map-empty-habitat`), opens Shachor from the engineering building,
-  and Mitzi's "Show on map"; the every-screen walk's `cat` has the
-  button. It asserts on the sheet and the words, never on the tiles,
-  and the map's pictures are held to their look a little more loosely
-  (a blank map is grey). The trail says "map: opened", "map: a
-  habitat" and "map: opened a cat", never which place or cat.
+  answer in #181; the v4 design, §9a, #231). Apple's map (MapKit),
+  pushed on the stack of a cat's page from its map circle (or, in Scan,
+  from the cat met), with that cat chosen: muted, no points of interest
+  and none of its controls (`.mapControlVisibility(.hidden)`; its
+  attribution and Legal link stay). **Habitats**: each place of
+  `Campus.regions` (the copy of `web/regions.json`, held to its `lat`,
+  `lon`, `radiusM` and `placeholder` by a Linux test) where a cat lives
+  glows at its middle, three `MapCircle`s of 45, 30 and 16 m and
+  falling strength, strong for the chosen cat's, faint for the rest;
+  never a point of a cat's own, never a place's name. **Markers**: each
+  cat with a cover is its photo in a circle, alone at its place's middle
+  or with the others of its place on a ring of 22 m around it; the
+  chosen one 58 pt with a 3 pt orange ring, the others 34 pt with a
+  white ring, at 70 % while another is chosen. The map's own selection
+  (`Map(selection:)`, the markers tagged): a marker tapped chooses its
+  cat, the empty map tapped chooses none. Which cats live where is each
+  cat's `regionId` from `GET /cats`, read when the map opens: the
+  gallery's call, no new one; a cat whose place is none of the copy's
+  has no marker. **The bar**: back, the filter pill "🐱 Mitzi ✕" while
+  a cat is chosen (✕ shows every cat alike) and the locate-me circle
+  (`location.fill`), which asks for the phone's place (when in use, the
+  sentence Scan already asks with; nothing new in the project or the
+  privacy manifest) only when tapped, and then shows the system's blue
+  dot and moves the map to it: nothing of it is kept or sent. **The
+  card**, glass, at the bottom while a cat is chosen: its photo, its
+  name, "Seen 2 hr. ago" when the server sent a time, and a chevron;
+  it opens the cat's page, which has no map circle (the map is in the
+  stack already); another marker swaps it with the design's spring.
+  While the cats load, a spinner; a failure, "The cats could not be
+  loaded." with why and Try again. One quiet line, "These places are
+  stand-ins until the real ones are set." (the planner's draft), while
+  `Campus.placeholder`. The words are the web app's (`map.title`,
+  `cat.showOnMap`) where it has them, all in `MapWords`. The walk, a
+  launch after the feeding's in the Blocked pair (`mapLaunch`), opens
+  the map from Mitzi's page and pictures her chosen (`map`), Shachor's
+  marker swapping the card (`map-other`) and every cat after ✕
+  (`map-every-cat`), then opens Mitzi from her card; it does not tap
+  locate-me, whose system question would stay over the walk. It
+  asserts on what the app draws over the map, never on the tiles, and
+  the map's pictures are held to their look a little more loosely (a
+  blank map is grey). The trail says "map: opened", "map: a cat",
+  "map: every cat", "map: located" and "map: opened a cat", never which
+  place or cat.
 
 - **Cases, the reporter's side** (`Cases.swift`; #201, H2 of
   `docs/app-plan/09-cases.md`, against the routes of
