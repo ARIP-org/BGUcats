@@ -1783,7 +1783,8 @@ final class StandInBackend: Backend {
             let by = (step["byId"] as? String) ?? (index == 0 ? found.reporter : stepper)
             plain["byId"] = nil
             // Who made a step is an admin's to read.
-            plain["by"] = self.admin ? (self.named(by) ?? NSNull()) : nil
+            let shownBy: Any? = self.admin ? (self.named(by).map { $0 as Any } ?? NSNull()) : nil
+            plain["by"] = shownBy
             return plain
         }
         made["history"] = steps
