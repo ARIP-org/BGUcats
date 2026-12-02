@@ -50,7 +50,8 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - **As little text as possible.** Every label must earn its place. If an icon, a position or a color already says it, drop the words.
 - **No place names anywhere.** Campus spots have no names. Location is stored as coordinates and shown only on a map. No "Library · met 37×", no "near Building 96".
 - **No counters for their own sake** ("met 42×", character counters, "from 3 photos").
-- Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting, "cat of the day".
+- Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting.
+- "Cat of the day" was on that list; the owner asked for it back on 2026-12-02, at the top of the gallery (§6).
 
 ## 2. Global rules
 
@@ -79,6 +80,8 @@ TabView(selection: Binding(
 .fullScreenCover(isPresented: $showScan) { ScanFlow() }
 ```
 
+**The bar grows again as soon as a page scrolls up** (the owner, on TestFlight, 2026-12-02: `.onScrollDown` alone grew it back only at the very top). The pages tell the tabs which way they scroll, and the tabs hold the bar open (`.never`) after more than 24 pt up, giving it back to `.onScrollDown` after more than 24 pt down or at the top (§4's thresholds).
+
 **The tab bar is on every screen you navigate to** — Feed, Help needed, Gallery, Cat profile, Emergency case, Social. Pushed screens keep it (the iOS default, so don't hide it).
 
 It is covered only by **modal tasks**: the Scan flow and New post. Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave.
@@ -95,6 +98,8 @@ Top rows are pinned with `.safeAreaInset(edge: .top)` and built only from regula
 | Gallery (pushed) | circle `chevron.left` | search pill | circle `arrow.up.arrow.down` → sort menu (§6) |
 | Social | **profile pill** (52 pt): avatar 40 + "Test Member" + "18 cats met" + chevron → Profile (§16a) | — (no search on Social) | circle `person.crop.circle.badge.plus` → Add friends (§16c) |
 | Pushed detail screens (Profile, Friends, Add friends, Emergency case) | circle `chevron.left` | centered `.headline` title | one optional circle |
+
+On Social, scrolling down folds the profile pill to the avatar alone, and scrolling up opens it again, by the same thresholds (the owner, 2026-12-02).
 
 On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a magnifier and merges with the trailing circle (`GlassEffectContainer` + `.glassEffectID` + `.glassEffectUnion`), and the tabs fade up 20 pt. Header background: solid at rest, `.scrollEdgeEffectStyle(.soft, for: .top)` when collapsed.
 
@@ -138,6 +143,7 @@ On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a 
 ## 6. Cats gallery — `50:318`
 
 - Pushed from Feed. Top bar per §4. Tab bar visible.
+- **Cat of the day** at the top, above the masonry, while nothing is searched: its photo and name, which open its profile; no place (§1). Back by the owner's word, 2026-12-02.
 - Two-column masonry (custom `Layout`, shortest column first). Tiles: photo, radius 20, **name only**.
 - Also used as a picker (New post "Cat" row).
 - **Sort** (`57:1230`): a small native menu, nothing custom. On iOS 26 `Menu` is glass.
@@ -234,7 +240,7 @@ How the map works:
   - trophy + "1,240 points";
   - "Level 4" + progress bar;
   - row of earned badges.
-  - A soft orange glow sits behind it so the glass has something to refract.
+  - Nothing behind it: the soft orange glow was taken out (the owner, 2026-12-02).
 - **Friends:**
   - "This month";
   - podium of avatar + name + count, block heights by rank;
