@@ -641,10 +641,14 @@ final class Outbox: ObservableObject {
             if let target = started.target {
                 step = "storage"
                 let id = item.id
-                let status = try await backend.upload(file(item.id), to: target) { [weak self] value in
+                let began = Date()
+                let stored = try await backend.upload(file(item.id), to: target) { [weak self] value in
                     Task { @MainActor in self?.progressed(id, value) }
                 }
-                trail.mark("upload: storage \(status)")
+                // How much went and how long it took: a slow link, or a
+                // photo kept at full size, reads plainly in App info.
+                let seconds = String(format: "%.1f", Date().timeIntervalSince(began))
+                trail.mark("upload: storage \(stored.status), \(Outbox.megabytes(stored.bytes))\(stored.smaller ? " made smaller" : "") in \(seconds) s")
             }
             step = "complete"
             let status = try await backend.complete(photoId: item.id)
@@ -682,12 +686,18 @@ final class Outbox: ObservableObject {
             let words = kind == "timed out"
                 ? "The upload took too long. Trying again."
                 : "The server could not be reached. Trying again when it can."
-            return Outcome(again: true, words: words, line: "upload: retry, \(kind)")
+            // Which step: on 2026-12-02 every retry was storage's, and the
+            // line did not say so.
+            return Outcome(again: true, words: words, line: "upload: retry, \(step), \(kind)")
         case 401:
             return Outcome(again: true, words: "Your sign-in ended. It goes on once you sign in again.", line: "upload: retry, \(step) 401")
         case 409 where step == "complete":
             // Storage has not shown the file to the server yet.
             return Outcome(again: true, words: "Storage has not confirmed it yet. Trying again.", line: "upload: retry, \(step) 409")
+        case 403 where step == "storage":
+            // The storage slot ran out (an hour) while the upload waited:
+            // the next pass asks for a new one. Never a photo lost for it.
+            return Outcome(again: true, words: "The upload waited too long. Trying again.", line: "upload: retry, storage 403")
         case 429 where step == "proposal":
             // Ten new cats a day: trying again within the day only fails.
             return Outcome(again: false, words: failure.message, line: "upload: failed, \(step) 429")
@@ -704,6 +714,11 @@ final class Outbox: ObservableObject {
 
     private var indexFile: URL {
         folder.appendingPathComponent("index.json")
+    }
+
+    /// "0.8 MB": what App info says an upload weighed.
+    nonisolated static func megabytes(_ bytes: Int) -> String {
+        String(format: "%.1f MB", Double(bytes) / 1_048_576)
     }
 
     nonisolated static func fileName(_ photoId: String) -> String {
