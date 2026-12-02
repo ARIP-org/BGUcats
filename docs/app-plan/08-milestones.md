@@ -1605,6 +1605,26 @@ with its milestones: **cases** for a cat that is hurt or sick
   `cases` flag once that is deployed.
   What needs a clock (the 30-minute reminder, the reporter's push at two
   hours) is a question to the owner.
+  **H6, first piece (#235, built 2026-12-02): open to every member,** in
+  the member API. No circle and no responders: with the `cases` flag on,
+  every member opens a case, lists the open and closed ones and reads
+  any, with who is going and who said the cat is OK by their names, but
+  not who reported it, who changed it or the place (an admin reads all
+  of it). The first other member to read a `sent` case makes it `seen`.
+  "I'm going" (`PUT`/`DELETE /cases/{id}/going`) moves it to `going`;
+  "The cat is OK" (`PUT`/`DELETE /cases/{id}/ok`) from two people other
+  than the reporter closes it as `ok`, place rounded, in the one write;
+  an admin closes alone with any outcome (`/status`, now admins only).
+  Every member writes on a case; the reporter's messages name nobody.
+  The reporter deletes their case (`DELETE /cases/{id}`): a tombstone
+  off every list, its place erased, its messages deleted, still one of
+  the day's three. `GET /me`'s `cases` keeps `member` and `responder`
+  for the iPhone app until H7, and says `open`. The desk's People screen
+  lost its two switches; `casesMember`, `casesResponder` and the
+  responders' pointer are retired. A new case is told to the admins
+  until the volunteers' switch comes. Next in H6: the exact place to
+  every member (the owner's lane, `CLAUDE.md`'s rule), then the
+  volunteers' switch and Report on a case. H7 is the iPhone app's.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.
