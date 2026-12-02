@@ -1,35 +1,68 @@
 import SwiftUI
 
-/// Home: the feed. Posts and friends' votes on a cat's name, newest first,
-/// in the server's order, a page at a time. A post's author opens their
-/// page, a vote card's cat its page, on Home's own stack.
+/// Feed (docs/ui-v4-spec.md, §4, §5): no title, a pinned row of glass
+/// (the gallery, "Search", "+"), and under it two tabs, Feed and Help
+/// needed. Feed is the posts and friends' votes on a cat's name, newest
+/// first, in the server's order, a page at a time; Help needed the open
+/// cases (`HelpModel`). A post's author opens their page, its cat and a
+/// vote card's cat the cat's page, a case its page, all on Feed's stack.
+/// Scrolling down folds the row: the search pill becomes a magnifier
+/// joined to "+", and the tabs fade up.
 struct FeedView: View {
     let world: World
     let session: Session
+    let me: Me
+    /// Opens Scan over the tabs; `true` in its case mode.
+    let scan: (Bool) -> Void
     @StateObject private var model: FeedModel
+    @StateObject private var help: HelpModel
     /// The person whose page is open, from a post's author.
     @State private var author: Person?
-    /// Home's stack, by value: the cats' gallery (the leading circle, the
-    /// design's `square.grid.2x2.fill`) and the cats opened from it or from
-    /// a vote card. A page pushed by `isPresented` stays above every page
-    /// pushed by value, so a cat opened from a gallery pushed that way went
-    /// under it (the walk, 2026-12-01).
+    /// Feed's stack, by value: the cats' gallery (the leading circle, the
+    /// design's `square.grid.2x2.fill`), the cats opened from it, from a
+    /// post or from a vote card, a case, and "Report missing". A page
+    /// pushed by `isPresented` stays above every page pushed by value, so
+    /// a cat opened from a gallery pushed that way went under it (the
+    /// walk, 2026-12-01).
     @State private var path = NavigationPath()
     /// A post made in Scan a cat reaches the server: the feed reads itself
     /// again, so the member finds it first when they come Home.
     @ObservedObject private var outbox: Outbox
+    /// Feed or Help needed.
+    @State private var tab: FeedTab = .feed
+    /// What the search pill filters by, on the phone.
+    @State private var search = ""
+    @FocusState private var searching: Bool
+    /// The row folded by scrolling down.
+    @State private var folded = false
+    @State private var fold = BarFold()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var glass
+    @Namespace private var underline
 
-    init(world: World, session: Session) {
+    enum FeedTab: String {
+        case feed
+        case help
+    }
+
+    init(world: World, session: Session, me: Me, scan: @escaping (Bool) -> Void) {
         self.world = world
         self.session = session
+        self.me = me
+        self.scan = scan
         _model = StateObject(wrappedValue: FeedModel(world: world, session: session))
+        _help = StateObject(wrappedValue: HelpModel(world: world))
         _outbox = ObservedObject(wrappedValue: world.outbox)
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            content
-                .navigationTitle("Home")
+            page
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    header
+                }
+                .toolbar(.hidden, for: .navigationBar)
                 .postActions(model, world: world)
                 .navigationDestination(item: $author) { person in
                     PersonView(world: world, session: session, person: person)
@@ -40,18 +73,19 @@ struct FeedView: View {
                 .navigationDestination(for: GalleryRoute.self) { _ in
                     CatsView(world: world, session: session, embedded: true)
                 }
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Cats", systemImage: "square.grid.2x2.fill") {
-                            world.trail.mark("feed: gallery")
-                            path.append(GalleryRoute())
-                        }
-                        .accessibilityIdentifier("feed.gallery")
-                    }
+                .navigationDestination(for: CaseRoute.self) { route in
+                    CaseView(world: world, session: session, caseId: route.id, asResponder: me.casesResponder)
+                }
+                .navigationDestination(for: MissingRoute.self) { _ in
+                    ReportMissingView()
                 }
         }
         .task {
             await model.open()
+        }
+        // The red dot after "Help needed" needs the cases from the start.
+        .task {
+            await help.open(me)
         }
         // While Home is open, and when it is opened again: a tab out of
         // sight may not hear the change.
@@ -62,6 +96,262 @@ struct FeedView: View {
             Task {
                 await model.catchUp(outbox.postsSent)
                 await model.catchUpUnblocks()
+            }
+        }
+    }
+
+    /// The design's spring, or a short cross-fade with Reduce Motion.
+    private var motion: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
+    /// Whether Help needed is there at all: only for whoever may see cases.
+    private var helpShown: Bool {
+        HelpModel.reads(me)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch tab {
+        case .feed:
+            content
+        case .help:
+            helpContent
+        }
+    }
+
+    // MARK: The top bar
+
+    /// The row and the tabs under it: solid at rest; folded, the row alone
+    /// floats over the posts, which go soft under it.
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            row
+            tabs
+                .opacity(folded ? 0 : 1)
+                .offset(y: folded && !reduceMotion ? -20 : 0)
+                .allowsHitTesting(!folded)
+                .accessibilityHidden(folded)
+        }
+        .padding(.horizontal)
+        .padding(.top, 4)
+        .background {
+            Color(.systemBackground)
+                .opacity(folded ? 0 : 1)
+                .ignoresSafeArea(edges: .top)
+        }
+    }
+
+    /// Leading the gallery, in the middle the search pill, trailing "+".
+    /// Folded, the pill is a magnifier joined to "+" in one piece of glass.
+    private var row: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    world.trail.mark("feed: gallery")
+                    path.append(GalleryRoute())
+                } label: {
+                    glyph("square.grid.2x2.fill")
+                }
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Cats")
+                .accessibilityIdentifier("feed.gallery")
+
+                if folded {
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(motion) {
+                            folded = false
+                        }
+                        searching = true
+                    } label: {
+                        glyph("magnifyingglass")
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .glassEffectID("search", in: glass)
+                    .glassEffectUnion(id: "tools", namespace: glass)
+                    .accessibilityLabel(HelpWords.search)
+                    .accessibilityIdentifier("feed.search.open")
+                    newButton
+                        .glassEffectID("new", in: glass)
+                        .glassEffectUnion(id: "tools", namespace: glass)
+                } else {
+                    searchPill
+                        .glassEffectID("search", in: glass)
+                    newButton
+                        .glassEffectID("new", in: glass)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chrome.top")
+    }
+
+    /// "Search": filters the cards on screen by cat and words, on the phone.
+    private var searchPill: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField(HelpWords.search, text: $search)
+                .focused($searching)
+                .submitLabel(.search)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .accessibilityIdentifier("feed.search")
+            if !search.isEmpty {
+                Button {
+                    search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(HelpWords.clear)
+                .accessibilityIdentifier("feed.search.clear")
+            }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, search.isEmpty ? 14 : 6)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
+    /// "+": on Feed a new post, which starts with the camera until the
+    /// composer is reached from here; on Help needed a menu, "Report
+    /// emergency" (Scan in its case mode, for whoever may open a case)
+    /// and "Report missing" (not designed yet).
+    @ViewBuilder private var newButton: some View {
+        if tab == .help {
+            Menu {
+                if me.casesMember {
+                    Button(HelpWords.reportEmergency, systemImage: "cross.case.fill") {
+                        scan(true)
+                    }
+                    .accessibilityIdentifier("feed.report-emergency")
+                }
+                Button(HelpWords.reportMissing, systemImage: "magnifyingglass") {
+                    world.trail.mark("feed: report missing")
+                    path.append(MissingRoute())
+                }
+                .accessibilityIdentifier("feed.report-missing")
+            } label: {
+                glyph("plus")
+            }
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel(HelpWords.newReport)
+            .accessibilityIdentifier("feed.new")
+        } else {
+            Button {
+                scan(false)
+            } label: {
+                glyph("plus")
+            }
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel(HelpWords.newPost)
+            .accessibilityIdentifier("feed.new")
+        }
+    }
+
+    /// A 44 pt circle's symbol.
+    private func glyph(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.body.weight(.semibold))
+            .foregroundStyle(.primary)
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+    }
+
+    /// Feed · Help needed, leading; the chosen one primary with a line as
+    /// wide as its word, which slides to the other; a red dot after Help
+    /// needed while a case is open.
+    private var tabs: some View {
+        HStack(spacing: 20) {
+            tabButton(.feed, HelpWords.feed, dot: false)
+            if helpShown {
+                tabButton(.help, HelpWords.helpNeeded, dot: help.anyOpen)
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("feed.switch")
+    }
+
+    private func tabButton(_ which: FeedTab, _ title: String, dot: Bool) -> some View {
+        let chosen = tab == which
+        return Button {
+            choose(which)
+        } label: {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(chosen ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary)
+                    .padding(.vertical, 8)
+                    .overlay(alignment: .bottom) {
+                        if chosen {
+                            Capsule()
+                                .fill(Color.primary)
+                                .frame(height: 3)
+                                .matchedGeometryEffect(id: "underline", in: underline)
+                        }
+                    }
+                if dot {
+                    Circle()
+                        .fill(Color.red)
+                        .frame(width: 8, height: 8)
+                        .accessibilityIdentifier("feed.help.dot")
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(dot ? HelpWords.casesOpen : title)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .accessibilityIdentifier("feed.tab.\(which.rawValue)")
+    }
+
+    private func choose(_ which: FeedTab) {
+        guard which != tab else { return }
+        world.trail.mark(which == .help ? "feed: help needed" : "feed: feed")
+        withAnimation(motion) {
+            tab = which
+            folded = false
+        }
+        fold.reset()
+        if which == .help {
+            Task { await help.refresh(me) }
+        }
+    }
+
+    /// Follows a page's scrolling: the row folds and opens with the
+    /// design's spring, and nothing is drawn while it stays as it is.
+    private func scrolled(to offset: CGFloat) {
+        let next = fold.follow(offset, folded: folded)
+        guard next != folded else { return }
+        if next {
+            searching = false
+        }
+        withAnimation(motion) {
+            folded = next
+        }
+    }
+
+    // MARK: Feed
+
+    /// The cards the search leaves: a post by its cat or its words, a vote
+    /// card by its cat or the name voted for.
+    private var found: [FeedCard] {
+        let wanted = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return model.cards }
+        let has = { (text: String?) -> Bool in
+            text?.range(of: wanted, options: [.caseInsensitive, .diacriticInsensitive]) != nil
+        }
+        return model.cards.filter { card in
+            switch card {
+            case .post(let post): has(post.catName) || has(post.text)
+            case .vote(let vote): has(vote.catName) || has(vote.name)
             }
         }
     }
@@ -89,21 +379,29 @@ struct FeedView: View {
                     systemImage: "cat",
                     description: Text("When someone posts a cat they met, it shows here.")
                 )
+            } else if found.isEmpty {
+                ContentUnavailableView.search(text: search)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 28) {
-                        ForEach(model.cards) { card in
+                        ForEach(found) { card in
                             switch card {
                             case .post(let post):
                                 PostCard(post: post, world: world, model: model) { person in
                                     world.trail.mark("feed: opened an author")
                                     author = person
                                 }
+                                .opensCat { catId in
+                                    world.trail.mark("feed: opened a cat")
+                                    path.append(CatRoute(id: catId))
+                                }
                             case .vote(let vote):
                                 VoteCard(vote: vote, world: world, model: model)
                             }
                         }
-                        if model.hasMore {
+                        // More pages while the whole feed is shown: a
+                        // search filters what is here.
+                        if model.hasMore && search.isEmpty {
                             ProgressView()
                                 .padding()
                                 .task {
@@ -116,6 +414,73 @@ struct FeedView: View {
                 .refreshable {
                     await model.refresh()
                 }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top
+                } action: { _, offset in
+                    scrolled(to: offset)
+                }
+                .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
+            }
+        }
+    }
+
+    // MARK: Help needed
+
+    @ViewBuilder private var helpContent: some View {
+        switch help.phase {
+        case .loading:
+            ProgressView(CasesWords.loading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .accessibilityIdentifier("help.loading")
+        case .failed:
+            ContentUnavailableView {
+                Label(CasesWords.casesFailed, systemImage: "wifi.exclamationmark")
+            } actions: {
+                Button(CasesWords.tryAgain) {
+                    Task { await help.refresh(me) }
+                }
+                .buttonStyle(.glassProminent)
+                .accessibilityIdentifier("help.retry")
+            }
+        case .loaded:
+            let shown = help.cases.filter { HelpWords.matches($0, search) }
+            if help.cases.isEmpty {
+                ContentUnavailableView {
+                    Label(CasesWords.noneOpen, systemImage: "heart")
+                }
+                .accessibilityIdentifier("help.none")
+            } else if shown.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 16) {
+                        ForEach(shown) { open in
+                            EmergencyCard(
+                                shown: open,
+                                world: world,
+                                responder: me.casesResponder,
+                                open: {
+                                    world.trail.mark("help: opened a case")
+                                    path.append(CaseRoute(id: open.id))
+                                },
+                                openCat: { catId in
+                                    world.trail.mark("help: opened a cat")
+                                    path.append(CatRoute(id: catId))
+                                }
+                            )
+                        }
+                    }
+                    .padding()
+                }
+                .refreshable {
+                    await help.refresh(me)
+                }
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentOffset.y + geometry.contentInsets.top
+                } action: { _, offset in
+                    scrolled(to: offset)
+                }
+                .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
             }
         }
     }
@@ -460,10 +825,14 @@ final class FeedModel: ObservableObject {
     }
 }
 
-/// One post: who, the photos, the like, which cat, the words; and its
-/// menu: Delete on the member's own, Report on anyone else's. Its author,
+/// One post, as the design's encounter card (docs/ui-v4-spec.md, §5,
+/// `26:248`): the author's photo, "{name} met {cat}" with the cat in
+/// orange, the time alone (never a place: §1), the menu; the photos, 4:5
+/// with the cat's name on a glass chip; the like; the words. The menu has
+/// Delete on the member's own post, Report on anyone else's. Its author,
 /// photo and name, opens their page where the list says so (`openAuthor`
-/// in web/social/feed.js); one's own opens one's own page, as there.
+/// in web/social/feed.js); one's own opens one's own page, as there. Its
+/// cat opens the cat's page where the list says so (`opensCat`).
 struct PostCard: View {
     let post: Post
     let world: World
@@ -473,6 +842,8 @@ struct PostCard: View {
     /// Nil where the author's page is the one open, or is not a page to go
     /// to: a person's page, My posts.
     let openAuthor: ((Person) -> Void)?
+    /// Nil where the cat's page is the one open, or is not on the stack.
+    private var openCat: ((String) -> Void)?
 
     /// A card whose like, delete and report go to the list it is in
     /// (`FeedModel`), with `postActions` on a view around it.
@@ -485,11 +856,18 @@ struct PostCard: View {
         self.openAuthor = openAuthor
     }
 
+    /// The same card, its cat's name a button to the cat's page.
+    func opensCat(_ open: @escaping (String) -> Void) -> PostCard {
+        var card = self
+        card.openCat = open
+        return card
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 author
-                Spacer()
+                Spacer(minLength: 0)
                 menu
             }
             .padding(.horizontal)
@@ -507,10 +885,6 @@ struct PostCard: View {
                 .accessibilityLabel("Like, \(post.likes)")
                 .accessibilityValue(post.liked ? "liked" : "not liked")
 
-                if let cat = post.catName {
-                    Label(cat, systemImage: "cat")
-                        .font(.subheadline.weight(.medium))
-                }
                 Spacer()
                 // Its author's alone: why others do not see it (yet).
                 if let words = post.stateWords {
@@ -534,9 +908,9 @@ struct PostCard: View {
         }
     }
 
-    /// The photo, the name, and "@name · when". Where there is a page to
+    /// The photo, "{name} met {cat}", and when. Where there is a page to
     /// open, the photo and the name are each a button to it, as on the web
-    /// (`post-author` and `post-name`); "@name · when" stays text.
+    /// (`post-author` and `post-name`); when stays text.
     private var author: some View {
         HStack(spacing: 10) {
             if let openAuthor {
@@ -553,53 +927,70 @@ struct PostCard: View {
                 AvatarView(person: post.author, photos: world.photos)
             }
             VStack(alignment: .leading, spacing: 1) {
-                if let openAuthor {
-                    Button {
-                        openAuthor(post.author)
-                    } label: {
+                HStack(spacing: 4) {
+                    if let openAuthor {
+                        Button {
+                            openAuthor(post.author)
+                        } label: {
+                            name
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("author.name.\(post.id)")
+                    } else {
                         name
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("author.name.\(post.id)")
-                } else {
-                    name
+                    met
                 }
                 when
             }
         }
     }
 
-    /// "@name · when", then the area it was met in, when the post has one
-    /// this app knows: the system's pin and the place's name, as the web
-    /// card's `post-place`. Text, not a button: there is no map here yet.
-    /// One element to VoiceOver, read as one phrase (`spoken`).
-    private var when: some View {
-        HStack(spacing: 6) {
-            Text(under)
+    /// "met {cat}", the cat in orange: a button to its page where there is
+    /// one to go to. A post that names no cat says only who.
+    @ViewBuilder private var met: some View {
+        if let cat = post.catName {
+            Text("met")
+                .font(.subheadline)
+                .lineLimit(1)
                 .layoutPriority(1)
-            if let area = post.area {
-                Label(area, systemImage: "mappin.and.ellipse")
-                    .labelStyle(PlaceLabelStyle())
+            if let openCat, let catId = post.catId, !post.heldForNewCat {
+                Button {
+                    openCat(catId)
+                } label: {
+                    catName(cat)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(VoteWords.open(cat))
+                .accessibilityIdentifier("post.cat.\(post.id)")
+            } else {
+                catName(cat)
             }
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(under: under, area: post.area))
-        .accessibilityIdentifier("post.when.\(post.id)")
     }
 
-    /// What VoiceOver reads for the line under the name: "@name · 2 hr.
-    /// ago, at Aranne Library", or without the place when there is none.
-    static func spoken(under: String, area: String?) -> String {
-        guard let area else { return under }
-        return under.isEmpty ? "At \(area)" : "\(under), at \(area)"
+    private func catName(_ cat: String) -> some View {
+        Text(cat)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.orange)
+            .lineLimit(1)
+    }
+
+    /// The time alone: "2 hr. ago", "Just now". No place, ever (the
+    /// design's §1): the area the server may send is not shown.
+    private var when: some View {
+        Text(under)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .accessibilityIdentifier("post.when.\(post.id)")
     }
 
     private var name: some View {
         Text(post.author.displayName)
             .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .layoutPriority(2)
     }
 
     /// The system's menu on an ellipsis.
@@ -614,7 +1005,7 @@ struct PostCard: View {
             }
         } label: {
             Image(systemName: "ellipsis")
-                .frame(width: 32, height: 32)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .foregroundStyle(.secondary)
@@ -622,16 +1013,10 @@ struct PostCard: View {
         .accessibilityIdentifier("menu.\(post.id)")
     }
 
-    /// "@name · 2 hr. ago", with whichever of the two there is.
+    /// How old the post is, or nothing when the server sent no time.
     private var under: String {
-        var parts: [String] = []
-        if let username = post.author.username {
-            parts.append("@\(username)")
-        }
-        if let at = post.createdAt {
-            parts.append(Self.age(of: at, now: world.now()))
-        }
-        return parts.joined(separator: " · ")
+        guard let at = post.createdAt else { return "" }
+        return Self.age(of: at, now: world.now())
     }
 
     /// How old a post is, as the web app says it (`ago` in
@@ -647,13 +1032,15 @@ struct PostCard: View {
         return ago.localizedString(for: at, relativeTo: now)
     }
 
-    /// The photos, square, one at a time; more than one can be swiped.
+    /// The photos, 4:5 with round corners, one at a time; more than one
+    /// can be swiped. The cat's name on a glass chip over them (the header
+    /// says it to VoiceOver already).
     @ViewBuilder private var pictures: some View {
         if post.photos.isEmpty {
             EmptyView()
         } else {
             Color.clear
-                .aspectRatio(1, contentMode: .fit)
+                .aspectRatio(4.0 / 5.0, contentMode: .fit)
                 .overlay {
                     if post.photos.count == 1 {
                         PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos)
@@ -666,21 +1053,23 @@ struct PostCard: View {
                         .tabViewStyle(.page)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 18))
+                .clipShape(RoundedRectangle(cornerRadius: 28))
+                .overlay(alignment: .topLeading) {
+                    if let cat = post.catName {
+                        Text(cat)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .glassEffect(.regular, in: .capsule)
+                            .padding(12)
+                            .accessibilityHidden(true)
+                    }
+                }
                 .padding(.horizontal)
         }
     }
 }
 
-/// A place on a post's card: the pin close to its name.
-private struct PlaceLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 2) {
-            configuration.icon
-            configuration.title
-        }
-    }
-}
-
-/// The cats' gallery on Home's stack.
+/// The cats' gallery on Feed's stack.
 struct GalleryRoute: Hashable {}
