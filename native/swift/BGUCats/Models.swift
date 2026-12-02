@@ -34,13 +34,19 @@ struct Me: Equatable {
     var feeding: Bool = false
     /// The account has cases for every member (`GET /me`'s `cases.open`,
     /// the `cases` flag; H7, docs/app-plan/09-cases.md): Help needed, its
-    /// red dot, "Report emergency", the line after an encounter, My cases
-    /// and the volunteers' switch. False, the app shows nothing of cases.
-    /// Since H7 `cases.member` and `cases.responder` decide nothing here.
+    /// red dot, My cases and the volunteers' switch. False, the app shows
+    /// nothing of cases. `cases.responder` decides nothing here.
     var casesOpen: Bool = false
     /// The member turned on "Tell me about cats that need help"
     /// (`cases.alerts`, CA13): a volunteer.
     var caseAlerts: Bool = false
+    /// May open a case now (`GET /me`'s `cases.member`): the flag is on
+    /// and the member's cases are not stopped for false reports (CA8).
+    /// The ways to open one ("Report emergency", the line after an
+    /// encounter, Scan's case mode) follow it, so a stopped member is
+    /// never sent to take photos for a case the server refuses; they
+    /// still read and help with every case.
+    var mayOpenCase: Bool = false
 
     /// An admin closes a case alone, with any outcome (CA12).
     var isAdmin: Bool {
@@ -699,7 +705,8 @@ enum Read {
             achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false,
             feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false,
             casesOpen: ((json["cases"] as? [String: Any])?["open"] as? Bool) ?? false,
-            caseAlerts: ((json["cases"] as? [String: Any])?["alerts"] as? Bool) ?? false
+            caseAlerts: ((json["cases"] as? [String: Any])?["alerts"] as? Bool) ?? false,
+            mayOpenCase: ((json["cases"] as? [String: Any])?["member"] as? Bool) ?? false
         )
     }
 
