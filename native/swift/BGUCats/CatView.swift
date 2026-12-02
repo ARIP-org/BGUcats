@@ -141,6 +141,7 @@ struct CatView: View {
             }
             // The cover runs under the bar, to the top of the screen.
             .ignoresSafeArea(edges: .top)
+            .scrollMovesTabBar()
             .refreshable {
                 await load()
                 await poll.read()
@@ -269,8 +270,10 @@ private struct CatHero: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 440)
                 .overlay {
+                    // The small cover first, often read already from
+                    // the gallery, and the larger one over it.
                     if let cover {
-                        PhotoView(url: cover, photos: photos)
+                        PhotoView(url: cover, photos: photos, preview: cat.cover)
                     }
                 }
                 .clipped()
