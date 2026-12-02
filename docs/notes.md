@@ -65,8 +65,19 @@ an hour that a sentence would have saved.
   `casesResponder`; no role may Scan to find them otherwise, and a
   responder marked before #214 was not on it until the mark was set
   again. H6 retired the mark and the entry; the volunteers' switch
-  (CA13) will be such a list again. For any "everyone with X" list built
-  this way, say how the people already marked get on it.
+  (CA13, #239) is such a list again (`GSI1` `CASEALERTS`), and nobody is
+  missing from it because the switch and the entry were born together.
+  For any "everyone with X" list built this way, say how the people
+  already marked get on it, and remove the entry in every write that
+  takes X away (here: the switch, `DELETE /me`, a ban).
+- **A role that cannot reach an item can still act on it through the
+  events Lambda.** The desk's role reaches no `CASE#` item (#239), so an
+  admin's "False report" marks the reports, which the desk may write,
+  and the events Lambda, which reaches the whole table, closes the case
+  from that change; the desk reads the case from a copy on the report
+  that the events Lambda keeps current. The same shape as hiding a post
+  (`modAction`, B8b). Widening the role was the other way, and is the
+  owner's lane (`infra/`).
 - **Mocks are always consistent.** moto answers every read with the latest
   write, so none of the above can fail in a unit test. They were found by
   running real calls against a real table.
