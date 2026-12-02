@@ -17,7 +17,7 @@ struct Fix: Codable, Equatable {
 
 /// Where the phone is, as a case carries it (docs/app-plan/09-cases.md,
 /// CA3): as exact as the phone gives it, never rounded here. The server
-/// keeps it for responders while the case is open and rounds it when the
+/// keeps it for admins while the case is open and rounds it when the
 /// case closes. It goes in no trail line and nowhere else in the app.
 struct ExactPlace: Codable, Equatable {
     let lat: Double

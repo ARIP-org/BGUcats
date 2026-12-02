@@ -3731,13 +3731,12 @@ def test_a_case_sends_only_what_the_server_takes():
     # Each has words, and one this app does not know has none: never the
     # raw word.
     words = sources()["Cases.swift"].split("enum CasesWords {")[1]
-    for func, server_name in (("kind", "KINDS"), ("urgency", "URGENCIES"), ("stay", "STAYS"), ("status", "STATUSES")):
+    for func, server_name in (
+        ("kind", "KINDS"), ("urgency", "URGENCIES"), ("stay", "STAYS"), ("status", "STATUSES"), ("outcome", "OUTCOMES"),
+    ):
         body = words.split(f"static func {func}(")[1].split("\n    }\n")[0]
         assert re.findall(r'case "(\w+)": "', body) == server_tuple(server_name), func
         assert "default: nil" in body, func
-    outcome = words.split("static func outcome(")[1].split("\n    }\n")[0]
-    assert re.findall(r'case "(\w+)": "', outcome) == ["vet", "treated", "not_found", "cared_for", "not_needed", "false_report"]
-    assert "default: nil" in outcome
     # The body is the route's (src/app/handler.py, `_create_case`).
     body = sources()["Backend.swift"].split("struct CaseBody:")[1].split("\n}\n")[0]
     handler = (REPO / "src" / "app" / "handler.py").read_text().split("def _create_case(")[1].split("\ndef ")[0]
@@ -3776,12 +3775,27 @@ def test_cases_use_the_planners_words_in_one_place():
         "Already being cared for",
         "No help was needed",
         "Closed as a false report",
+        # H7 (#245): the Emergency case page and the volunteers' switch.
+        "Emergency case",
+        "I'm going",
+        "The cat is OK",
+        "You said the cat is OK",
+        "The reporter",
+        "Report a problem",
+        "Delete my case",
+        "Delete this case? It leaves everyone's list.",
+        "This case is closed.",
+        "This case was deleted.",
+        "Tell me about cats that need help",
+        "One notification for each new case. Notifications on this phone are not set up yet.",
     ):
         assert f'"{said}"' in words, said
         # Said once in the app, in that enum, so one edit changes it
-        # ("Something else" is a report's reason too, with its own words).
-        if said != "Something else":
-            assert sum(text.count(f'"{said}"') for text in code.values()) == 1, said
+        # ("Something else" is a report's reason too, with its own words;
+        # "The cat is OK" is both an outcome and the button).
+        if said not in ("Something else", "The cat is OK"):
+            spoken = [line for text in code.values() for line in text.splitlines() if not line.strip().startswith("//")]
+            assert sum(line.count(f'"{said}"') for line in spoken) == 1, said
     assert "This is not an emergency service." in words
     # Nothing the app says promises help.
     for text in code.values():
@@ -3806,12 +3820,13 @@ def test_cases_go_by_the_routes_of_the_api():
     for key in ("caseId", "status", "kinds", "text", "urgency", "canStay", "cat", "photos", "createdAt", "history", "outcome", "call"):
         assert f'"{key}":' in view, key
     # Read field by field: one with no id is skipped, anything else left
-    # out is drawn as nothing; and `GET /me`'s `cases.member` decides.
+    # out is drawn as nothing; and `GET /me`'s `cases.open` decides (H7).
     models = sources()["Models.swift"]
     read = models.split("static func catCase(_ json: [String: Any]) -> CatCase? {")[1].split("\n    }\n")[0]
     assert 'guard let caseId = text(json["caseId"]) else { return nil }' in read
     assert "!" not in read.replace("!=", "")
-    assert '((json["cases"] as? [String: Any])?["member"] as? Bool) ?? false' in models
+    assert '((json["cases"] as? [String: Any])?["open"] as? Bool) ?? false' in models
+    assert '((json["cases"] as? [String: Any])?["alerts"] as? Bool) ?? false' in models
     info = models.split("static func caseInfo(")[1].split("\n    }\n")[0]
     assert '(json["ready"] as? Bool) == true && number != nil' in info
 
@@ -3842,19 +3857,42 @@ def test_a_case_rides_the_queue_behind_its_photos_with_an_id_made_once():
     assert 'URL(string: "tel:\\(digits)")' in cases and "openURL(address)" in cases
 
 
-def test_cases_show_only_for_the_circle():
+def test_cases_show_for_every_member_while_the_account_has_them():
+    # H7: `cases.open` decides what is shown; `cases.responder` is read
+    # nowhere. The ways to open a case follow `cases.member` (may open:
+    # not stopped for false reports, CA8), as the server refuses a
+    # stopped member's case: they are never sent to take its photos.
     code = sources()
+    for name, text in code.items():
+        assert "casesMember" not in text and "casesResponder" not in text, name
+    models = code["Models.swift"]
+    assert '(json["cases"] as? [String: Any])?["member"] as? Bool) ?? false' in models
+    assert '(json["cases"] as? [String: Any])?["open"] as? Bool) ?? false' in models
+    assert "if me.mayOpenCase {\n                    Button(HelpWords.reportEmergency" in code["FeedView.swift"]
+    scan = code["ScanView.swift"]
+    assert "asCase && session.me?.mayOpenCase == true" in scan
+    assert "private var caseMember: Bool {\n        session.me?.mayOpenCase == true" in scan
+    assert "mayOpenCase: !casesOff" in code["Backend.swift"]
     met = code["ScanScreens.swift"].split("struct MetScreen")[1].split("struct NewPostScreen")[0]
-    assert "if session.me?.casesMember == true, outbox.flow != nil {" in met
+    assert "if session.me?.mayOpenCase == true, outbox.flow != nil {" in met
     # A line, not a question: no alert, no badge.
-    line = met.split("if session.me?.casesMember == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
+    line = met.split("if session.me?.mayOpenCase == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
     assert "CasesWords.line" in line and ".alert" not in line and ".badge" not in line
     profile = code["ProfileView.swift"]
-    assert "if me.casesMember {\n                    NavigationLink {\n                        MyCasesView(world: world, session: session)" in profile
+    assert "if me.casesOpen {\n                    NavigationLink {\n                        MyCasesView(world: world, session: session)" in profile
     assert [name for name, text in code.items() if "MyCasesView(" in text and name != "Cases.swift"] == ["ProfileView.swift"]
-    # The stand-in member is in the circle unless told otherwise.
-    assert "casesMember: !casesOff" in code["Backend.swift"]
-    assert '"-casesOff"' in code["BGUCatsApp.swift"] and '"-casesNotReady"' in code["BGUCatsApp.swift"] and '"-noCases"' in code["BGUCatsApp.swift"]
+    # The responders' row and lists are gone: Help needed is that list.
+    assert "ResponderCasesView" not in "".join(code.values()) and "CasesResponders.swift" not in code
+    assert "row.responder-cases" not in profile
+    # An admin is still `role == admin`.
+    assert 'role == "admin"' in code["Models.swift"].split("var isAdmin: Bool {")[1].split("\n    }\n")[0]
+    # The stand-in has cases unless told otherwise, and an admin on "-admin".
+    assert "casesOpen: !casesOff" in code["Backend.swift"]
+    assert 'role: admin ? "admin" : "user"' in code["Backend.swift"]
+    app = code["BGUCatsApp.swift"]
+    for flag in ('"-casesOff"', '"-casesNotReady"', '"-noCases"', '"-admin"', '"-noOpenCases"'):
+        assert flag in app, flag
+    assert '"-responder"' not in app
 
 
 def test_the_trail_marks_cases_and_never_what_was_reported():
@@ -3880,11 +3918,12 @@ def test_the_walk_keeps_the_cases_pictures_in_both_looks():
     whole = tests.split("private func cases(look: String) {")[1].split("\n    /// Scan a cat (docs/ui-v4-spec.md")[0]
     for name in ("met-case-line", "case-form", "case-sent", "my-cases", "case-closed", "case-form-not-ready", "my-cases-none"):
         assert f'keep(app, "{name}-\\(look)")' in whole, name
-    # A case sent from an encounter, found in My cases; none for a member
-    # outside the circle.
+    # A case sent from an encounter, found in My cases; nothing of cases
+    # with the account's flag off: no Help needed, no dot, no switch.
     assert '"case 1 kinds hurt urgency now stay stay cat c1 photos 1 no-note"' in whole
-    assert 'XCTAssertFalse(find(app, "scan.case").exists' in whole
-    assert 'XCTAssertFalse(find(app, "row.my-cases").exists' in whole
+    off = whole.split("private func casesOff(look: String) {")[1].split("\n    }\n")[0]
+    for absent in ("scan.case", "row.my-cases", "feed.tab.help", "feed.help.dot", "profile.case-alerts"):
+        assert f'XCTAssertFalse(find(app, "{absent}").exists' in off, absent
     assert '["-uiTesting", "-look", look, "-casesOff"]' in whole
     assert '["-uiTesting", "-look", look, "-casesNotReady", "-noCases"]' in whole
     # The stand-in has a case in each status, the closed one with how it
@@ -3899,7 +3938,7 @@ def test_the_walk_keeps_the_cases_pictures_in_both_looks():
     assert "My cases" not in missing
 
 
-# ------------------------------------------------ cases, responders (#209)
+# ------------------------------------------ the Emergency case page (H7, #245)
 
 
 def server_number(name):
@@ -3909,174 +3948,254 @@ def server_number(name):
     return int(re.search(rf"\b{name}\s*=\s*(\d+)", server).group(1))
 
 
-def test_a_responder_sends_only_the_statuses_and_outcomes_the_server_takes():
-    # Matched loosely: the names of the server's tuples and their words,
-    # never a whole line, so a change to its code that keeps the values
-    # keeps this test.
+def test_the_outcomes_and_the_reports_target_are_the_servers():
+    # Matched loosely: the names of the server's tuples and numbers, never
+    # a whole line, so a change to its code that keeps the values keeps
+    # this test.
     models = sources()["Models.swift"]
     case = models.split("struct CatCase:")[1].split("\n}\n")[0]
     outcomes = re.findall(r'"(\w+)"', re.search(r"static let outcomes = \[([^\]]*)\]", case).group(1))
-    # Every outcome the app sends is one the server takes, in its order.
-    # Since H6 the server also has `ok` (two people, or an admin), which
-    # the app learns in H7.
-    server_outcomes = server_tuple("OUTCOMES")
-    assert outcomes == [o for o in server_outcomes if o in outcomes]
-    assert set(server_outcomes) - set(outcomes) <= {"ok"}
+    # Every outcome, in the server's order: "The cat is OK" first.
+    assert outcomes == server_tuple("OUTCOMES") and outcomes[0] == "ok"
+    assert int(re.search(r"static let oksToClose = (\d+)", case).group(1)) == server_number("OKS_TO_CLOSE")
     assert int(re.search(r"static let messageLimit = (\d+)", case).group(1)) == server_number("MESSAGE_MAX")
-    # A move is one of the statuses after `sent`, in the server's order,
-    # and only forward: what `moves_forward` takes.
-    statuses = server_tuple("STATUSES")
-    moves = case.split("var moves: [String] {")[1].split("\n    }\n")[0]
-    assert "CatCase.steps[(here + 1)...]" in moves and "isOpen" in moves
-    assert "def moves_forward(" in (REPO / "src" / "common" / "cases.py").read_text()
+    # A case is reported as the server takes it: `case` among its targets.
+    reports = (REPO / "src" / "common" / "reports.py").read_text()
+    targets = re.findall(r'"(\w+)"', re.search(r"^TARGETS = \(([^)]*)\)", reports, re.MULTILINE).group(1))
+    report = sources()["ReportView.swift"].split("init(caseId: String, world: World) {")[1].split("\n    }\n")[0]
+    sent = re.search(r'targetType = "(\w+)"', report).group(1)
+    assert sent == "case" and sent in targets
     words = sources()["Cases.swift"].split("enum CasesWords {")[1]
-    move = words.split("static func move(")[1].split("\n    }\n")[0]
-    assert re.findall(r'case "(\w+)": "', move) == statuses[1:-1]
-    # Every outcome has words to close with, "A false report" asked plainly.
     close = words.split("static func closeAs(")[1].split("\n    }\n")[0]
     assert '"false_report" ? "A false report"' in close and "self.outcome(outcome)" in close
     # The stand-in takes what the server takes, and nothing else.
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
-    move_case = stand_in.split("func moveCase(")[1].split("\n    }\n")[0]
-    assert "CatCase.steps.dropFirst().contains(status)" in move_case
-    assert "CatCase.outcomes.contains(outcome" in move_case
+    close_case = stand_in.split("func closeCase(")[1].split("\n    }\n")[0]
+    assert "CatCase.outcomes.contains(outcome)" in close_case and '"admins_only"' in close_case
+    ok = stand_in.split("func catIsOK(")[1].split("\n    }\n")[0]
+    assert "after.count >= CatCase.oksToClose" in ok and 'outcome: "ok"' in ok
 
 
-def test_the_responders_go_by_the_routes_of_the_api():
+def test_the_actions_on_a_case_go_by_the_routes_of_the_api():
     live = sources()["Backend.swift"].split("final class StandInBackend")[0]
-    assert 'call("GET", "/cases", as: "open cases")' in live
-    assert '"/cases?state=closed" + next' in live and '"&cursor=" + Auth.encode($0)' in live
-    assert 'exchange("PUT", "/cases/\\(Auth.encode(id))/status"' in live
+    assert 'Read.cases(try await call("GET", "/cases", as: "open cases"))' in live
+    assert 'exchange(on ? "PUT" : "DELETE", "/cases/\\(Auth.encode(caseId))/going"' in live
+    assert 'exchange(on ? "PUT" : "DELETE", "/cases/\\(Auth.encode(caseId))/ok"' in live
+    assert 'exchange("PUT", "/cases/\\(Auth.encode(id))/status"' in live and '["status": "closed", "outcome": outcome]' in live
+    assert 'exchange("DELETE", "/cases/\\(Auth.encode(id))"' in live
     assert '"POST", "/cases/\\(Auth.encode(caseId))/messages"' in live
     assert 'body: ["messageId": messageId, "text": text]' in live
+    assert 'call("PATCH", "/me", body: ["caseAlerts": on], as: "case alerts")' in live
+    # The trail lines the issue names, from the one `marked`.
+    for name in ("case going", "case ok", "case status", "case delete", "case message"):
+        assert f'marked("{name}")' in live, name
+    assert 'trail.mark("api: \\(name) \\(answer.status) in \\(Int(Date().timeIntervalSince(began) * 1000)) ms")' in live
     # A 409 carries the case as it is now.
     assert 'current: status == 409 ? (json["case"] as? [String: Any]).flatMap(Read.catCase) : nil' in live
     handler = (REPO / "src" / "app" / "handler.py").read_text()
-    for name in ("_list_cases", "_set_case_status", "_post_case_message"):
-        assert re.search(rf'\("(GET|PUT|POST)", r?f?"\^/api/v1/cases[^"]*", {name}, "user"\)', handler), name
-    assert '"/status$"' not in handler and "/status$" in handler and "/messages$" in handler
-    assert 'details={"case": case_view(' in handler
-    for field in ("reporter", "falseReports", "messages"):
-        assert f'"{field}"' in python_function(handler, "case_view"), field
-    view = python_function(handler, "_message_view")
+    for name in ("_list_cases", "_set_case_status", "_post_case_message", "_delete_case", "_set_going", "_unset_going", "_set_ok", "_unset_ok"):
+        assert re.search(rf'\("(GET|PUT|POST|DELETE)", r?f?"\^/api/v1/cases[^"]*", {name}, "user"\)', handler), name
+    assert '"caseAlerts"' in handler
+    view = python_function(handler, "case_view")
+    for field in ("going", "goingByMe", "ok", "okByMe", "mine", "messages"):
+        assert f'"{field}"' in view, field
     models = sources()["Models.swift"]
+    read = models.split("static func catCase(_ json: [String: Any]) -> CatCase? {")[1].split("\n    }\n")[0]
+    for field in ("going", "ok", "goingByMe", "okByMe", "mine"):
+        assert f'json["{field}"]' in read, field
+    message = python_function(handler, "_message_view")
     read = models.split("static func caseMessage(")[1].split("\n    }\n")[0]
     for key in ("messageId", "from", "name", "text", "at", "mine"):
-        assert f'"{key}"' in view, key
+        assert f'"{key}"' in message, key
         assert f'json["{key}"]' in read, key
-    assert '((json["cases"] as? [String: Any])?["responder"] as? Bool) ?? false' in models
-    assert 'text(json["cursor"])' in models
 
 
-def test_the_responders_side_shows_only_for_a_responder():
+def test_help_needed_lists_every_open_case_for_every_member():
+    help = sources()["HelpNeeded.swift"]
+    model = help.split("final class HelpModel")[1].split("\n}\n")[0]
+    assert "me.casesOpen" in model.split("static func reads(")[1].split("\n    }\n")[0]
+    assert "let read = try await world.backend.openCases()" in model and "myCases" not in model
+    # In the server's order: open ones kept, nothing sorted.
+    assert "read.filter(\\.isOpen)" in model and "sorted" not in model
+    # "I can help": the terms first, then `going`, on or off.
+    go = model.split("func help(_ shown: CatCase, session: Session) async {")[1].split("\n    }\n")[0]
+    assert "guard helping == nil, !shown.mine else { return }" in go
+    assert go.index("session.termsFirst(") < go.index("world.backend.going(caseId: shown.id, on: !shown.goingByMe)")
+    assert 'case "closed":' in go and "CasesWords.isClosed" in go
+    # The trail says how many, never which.
+    for mark in re.findall(r"trail\.mark\((.*)\)", help):
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken.startswith(("cases.count", "(error as? ApiError")), mark
+    assert '"cases: help needed"' in help
+
+
+def test_the_emergency_card_is_the_designs():
+    help = sources()["HelpNeeded.swift"]
+    card = help.split("struct EmergencyCard: View {")[1].split("\n}\n")[0]
+    assert 'static let emergency = "EMERGENCY"' in help and "Text(HelpWords.emergency)" in card
+    assert 'case "hurt": return "Injured cat"' in help
+    assert 'static let canHelp = "I can help"' in help
+    # "I can help", red prominent glass; "I'm going" once said; never on
+    # the member's own case, which says "Your case".
+    assert "if !shown.mine {\n                Button(action: help) {" in card
+    assert "shown.goingByMe ? CasesWords.imGoing : HelpWords.canHelp" in card
+    assert ".buttonStyle(.glassProminent)\n                .tint(.red)" in card
+    assert "if shown.mine {\n                    Text(HelpWords.yourCase)" in card
+    assert 'static let yourCase = "Your case"' in help
+    # How many are on the way, in green; the plain overdue mark.
+    assert "HelpWords.onTheWay(shown.going.count)" in card and ".foregroundStyle(.green)" in card
+    assert '"\\(count) on the way"' in help
+    assert "if shown.overdue {" in card and "CasesWords.waitingLong" in card
+    assert "ShareLink(item: HelpWords.share(shown))" in card
+    # The map only when the case carries a place.
+    assert "if let place = shown.place, let address = CaseView.maps(place) {" in card
+    assert "openCat(catId)" in card and 'static func possibly(_ name: String) -> String {\n        "Possibly \\(name)"' in help
+    assert ".onTapGesture(perform: open)" in card
+    assert '.accessibilityIdentifier("case.\\(shown.id)")' in card
+    # No photo, no place in words, no distance.
+    for absent in ("PhotoView", "place.lat", "accuracy", "distance"):
+        assert absent not in card, absent
+    share = help.split("static func share(_ shown: CatCase) -> String {")[1].split("\n    }\n")[0]
+    assert "place" not in share and "reporter" not in share
+    assert 'static let noneOpen = "No one needs help right now."' in help
+    # Its page, on Feed's stack; back from it, the list is read again.
+    view = feed_view()
+    assert "CaseView(world: world, session: session, caseId: route.id)" in view
+    assert "path.append(CaseRoute(id: open.id))" in view
+    assert "Task { await help.help(open, session: session) }" in view
+    assert "if now < before && now == 0 && tab == .help {" in view
+
+
+def test_the_emergency_case_page_is_one_page_for_everyone():
     code = sources()
-    profile = code["ProfileView.swift"]
-    assert "if me.casesResponder {\n                    NavigationLink {\n                        ResponderCasesView(world: world, session: session)" in profile
-    assert profile.index('"row.my-cases"') < profile.index('"row.responder-cases"')
-    assert [name for name, text in code.items() if "ResponderCasesView(" in text and name != "CasesResponders.swift"] == ["ProfileView.swift"]
-    # A responder's page only from the responders' lists.
-    assert [name for name, text in code.items() if "asResponder: true" in text] == ["CasesResponders.swift"]
-    assert "casesResponder: responder" in code["Backend.swift"]
-    assert '"-responder"' in code["BGUCatsApp.swift"] and '"-noOpenCases"' in code["BGUCatsApp.swift"]
-    # The number to call is the reporter's: never on a responder's page,
-    # quietly while nobody has looked yet, plainly once that is overdue.
-    assert 'if shown.status == "sent" && !asResponder && !shown.overdue {' in code["Cases.swift"]
-    assert "if !asResponder && shown.overdue {\n            OverdueSection(" in code["Cases.swift"]
-
-
-def test_a_case_moves_only_when_a_responder_says_so():
-    cases = sources()["Cases.swift"]
-    view = cases.split("struct CaseView: View {")[1].split("\nprivate struct CloseCaseSheet")[0]
-    # Opening the page reads it; only a tap moves it.
-    task = view.split(".task {")[1].split("\n        }\n")[0]
-    assert "moveCase" not in task and "await load()" in task
-    assert [name for name, text in sources().items() if "backend.moveCase(" in text] == ["Cases.swift"]
-    move = view.split("private func move(")[1].split("\n    }\n")[0]
-    assert move.index("termsFirst(") < move.index("backend.moveCase(")
-    # Someone else's move: the case as the answer carries it, and said.
-    assert 'refusal.code == "changed" || refusal.code == "closed"' in move
-    assert "phase = .loaded(current)" in move and "notice = CasesWords.someoneElse" in move
-    # A false report is asked about once more before it is sent.
-    sheet = cases.split("private struct CloseCaseSheet")[1].split("\n}\n")[0]
+    page = code["CaseView.swift"].split("struct CaseView: View {")[1].split("\nstruct CloseCaseSheet")[0]
+    assert ".navigationTitle(CasesWords.pageTitle)" in page
+    assert 'static let pageTitle = "Emergency case"' in code["Cases.swift"]
+    # The menu: Share, Report a problem, the reporter's Delete my case.
+    menu = page.split("private func menu(_ shown: CatCase) -> some View {")[1].split("\n    }\n")[0]
+    assert "ShareLink(item: HelpWords.share(shown))" in menu
+    assert "CasesWords.reportProblem" in menu and "if shown.mine {" in menu and "CasesWords.deleteMine" in menu
+    assert ".alert(CasesWords.deleteAsk, isPresented: $deleteAsked)" in page
+    assert "ReportView(caseId: caseId, world: world)" in page
+    # The map only with a place, and nothing without.
+    assert "if let place = shown.place {\n                map(place)\n            }" in page
+    assert "interactionModes: []" in code["MapView.swift"].split("struct CaseMap")[1]
+    # Pinned above the tab bar; neither action on one's own case.
+    assert ".safeAreaInset(edge: .bottom, spacing: 0) {" in page
+    bottom = page.split("@ViewBuilder private func bottom(_ shown: CatCase) -> some View {")[1].split("\n    }\n")[0]
+    assert "let others = shown.isOpen && !shown.mine" in bottom and "let closable = shown.isOpen && admin" in bottom
+    assert "shown.okByMe ? CasesWords.youSaidOK : CasesWords.catIsOK" in bottom
+    assert "CasesWords.okCount(shown.ok.count)" in bottom
+    standing = page.split("@ViewBuilder private func standing(_ shown: CatCase) -> some View {")[1].split("\n    }\n")[0]
+    assert "if shown.overdue {" in standing and "CasesWords.overdue" in standing and "CallButton(" in standing
+    # 409 closed reads the case again and says so; 404 says it was
+    # deleted, and goes back.
+    act = page.split("private func act(")[1].split("\n    }\n")[0]
+    assert act.index("termsFirst(") < act.index("try await send()")
+    assert 'case "closed":' in act and "await load()" in act and "notice = CasesWords.isClosed" in act
+    assert 'case "gone":\n                gone()' in act
+    assert "goneShown = true" in page and "dismiss()" in page.split(".alert(CasesWords.isDeleted")[1].split("}\n            }")[0]
+    load = page.split("private func load() async {")[1].split("\n    }\n")[0]
+    assert "status == 404" in load and "gone()" in load
+    # The updates, and the reporter's messages read "The reporter".
+    assert "CasesWords.onTheWay(helper.name)" in page and "CasesWords.saysOK(helper.name)" in page
+    assert 'message.from == "reporter" ? CasesWords.theReporter' in page
+    assert '"\\(count) of \\(CatCase.oksToClose) people say the cat is OK"' in code["Cases.swift"]
+    # An admin's Close…, "The cat is OK" first; a false report asked again.
+    sheet = code["CaseView.swift"].split("struct CloseCaseSheet")[1]
+    assert "ForEach(CatCase.outcomes, id: \\.self)" in sheet
     assert 'if outcome == "false_report" {\n                                falseAsked = true' in sheet
-    assert '.alert(CasesWords.falseAsk, isPresented: $falseAsked)' in sheet
-
-
-def test_the_stand_ins_my_cases_shows_a_responders_move():
-    # As `_my_cases` lists through `case_view`: a case a responder moved
-    # in this run says so in My cases, and in the reporter's view, never
-    # who moved it. Until #211 the stand-in listed them as first made.
-    server = (REPO / "src" / "app" / "handler.py").read_text()
-    mine = server.split("def _my_cases(")[1].split("\ndef ")[0]
-    assert "case_view(i, settings, user[\"userId\"]" in mine
-    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
-    listed = stand_in.split("func myCases()")[1].split("\n    }\n")[0]
-    assert "view($0, asReporter: true)" in listed
-    assert "madeUpCases" not in listed and "everyCase()" in listed
-    view = stand_in.split("private func view(")[1].split("\n    }\n")[0]
-    assert "guard responder && !asReporter else {" in view
-    assert 'plain["by"] = nil' in view
+    # Only the page moves a case; opening it is a read.
+    task = page.split(".task {")[1].split("\n            }\n")[0]
+    assert "await load()" in task and "going" not in task
+    for call in ("backend.going(", "backend.catIsOK(", "backend.closeCase(", "backend.deleteCase("):
+        users = sorted(name for name, text in code.items() if call in text)
+        assert users == (["CaseView.swift", "HelpNeeded.swift"] if call == "backend.going(" else ["CaseView.swift"]), call
 
 
 def test_a_message_has_one_id_until_the_server_has_it():
-    cases = sources()["Cases.swift"]
-    view = cases.split("struct CaseView: View {")[1].split("\nprivate struct CloseCaseSheet")[0]
-    assert "@State private var messageId = Ulid.make()" in view
-    send = view.split("private func sendMessage() async {")[1].split("\n    }\n")[0]
+    page = sources()["CaseView.swift"].split("struct CaseView: View {")[1].split("\nstruct CloseCaseSheet")[0]
+    assert "@State private var messageId = Ulid.make()" in page
+    send = page.split("private func sendMessage() async {")[1].split("\n    }\n")[0]
     assert send.index("termsFirst(") < send.index("backend.sendCaseMessage(") < send.index("messageId = Ulid.make()")
     # A failure leaves the words in the field: only a success empties it.
     assert send.count('draft = ""') == 1 and send.index('draft = ""') < send.index("} catch {")
     assert 'case "closed":\n                messagesClosed = true' in send
-    words = cases.split("enum CasesWords {")[1]
+    words = sources()["Cases.swift"].split("enum CasesWords {")[1]
     assert 'static let messagesLimit = "That is enough messages on this case for today."' in words
     assert 'case "rate_limited": messagesLimit' in words.split("static func messageRefused(")[1]
     # The field only while the case is open, up to the server's length.
-    assert "} else if shown.isOpen {" in view and "CatCase.messageLimit" in view
+    assert "} else if shown.isOpen {\n                field" in page and "CatCase.messageLimit" in page
 
 
-def test_the_trail_marks_the_responders_side_and_never_what_was_written():
+def test_the_trail_marks_a_case_and_never_who_or_what():
     code = sources()
-    marks = re.findall(r"trail\.mark\((.*)\)", code["Cases.swift"] + code["CasesResponders.swift"])
-    for line in ('"cases: list"', '"cases: closed list"', '"case: moved"', '"case: message sent"'):
+    marks = re.findall(r"trail\.mark\((.*)\)", code["CaseView.swift"] + code["HelpNeeded.swift"] + code["ReportView.swift"] + code["ProfileView.swift"])
+    for line in ('"cases: help needed"', '"case: deleted"', '"case: reported"', '"case: message sent"',
+                 'now.caseAlerts ? "profile: case alerts on" : "profile: case alerts off"'):
         assert line in marks, line
-    for mark in marks:
+    for mark in re.findall(r"trail\.mark\((.*)\)", code["CaseView.swift"] + code["HelpNeeded.swift"]):
         for taken in re.findall(r"\\\((.*?)\)", mark):
-            for word in ("text", "draft", "words", "name", "outcome", "status)", "caseId", "reporter", "message.", "sent."):
+            for word in ("text", "draft", "words", "name", "outcome", "caseId", "reporter", "message.", "sent.", "place", "lat"):
                 assert word not in taken, mark
-    live = code["Backend.swift"].split("final class StandInBackend")[0]
-    assert 'marked("case status")' in live and 'marked("case message")' in live
-    assert 'trail.mark("api: \\(name) \\(answer.status) in \\(Int(Date().timeIntervalSince(began) * 1000)) ms")' in live
-    assert 'trail.mark("api: \\(name) refused (\\(refusal.code ?? "\\(refusal.status)"))")' in live
 
 
-def test_the_walk_keeps_the_responders_pictures_in_both_looks():
+def test_the_volunteers_switch_reads_and_writes_case_alerts():
+    profile = sources()["ProfileView.swift"]
+    section = profile.split("// The volunteers' switch (CA13)")[1].split("// The settings (§16a)")[0]
+    assert "if me.casesOpen {" in section and "Toggle(isOn: alertsBinding)" in section
+    assert "CasesWords.alertsTitle" in section and "CasesWords.alertsNote" in section
+    assert '.accessibilityIdentifier("profile.case-alerts")' in section
+    assert "_alerts = State(initialValue: (session.me ?? me).caseAlerts)" in profile
+    set_alerts = profile.split("private func setAlerts(_ on: Bool) async {")[1].split("\n    }\n")[0]
+    assert "world.backend.setCaseAlerts(on)" in set_alerts and "session.update(now)" in set_alerts
+    # A failure puts the switch back and says so.
+    failed = set_alerts.split("} catch {")[1]
+    assert "alerts = !on" in failed and "alertsSaid = CasesWords.alertsFailed" in failed
+
+
+def test_the_stand_in_counts_two_different_people_and_keeps_the_admins_view():
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    # Second Tester already says CB2's cat is OK; the member's is the
+    # second. Second Tester is on the way to CA2.
+    assert 'private static let okBefore = ["CB2": ["u-b"]]' in stand_in
+    assert 'private static let goingBefore = ["CA2": ["u-b"]]' in stand_in
+    helpable = stand_in.split("private func helpable(")[1].split("\n    }\n")[0]
+    assert '"own_case"' in helpable and '"closed"' in helpable and "current: Read.catCase(view(found))" in helpable
+    # The first other reader of a sent case makes it seen.
+    page = stand_in.split("func catCase(id: String)")[1].split("\n    }\n")[0]
+    assert 'found.reporter != StandInBackend.memberId && status(of: found) == "sent"' in page
+    # Who reported it, who made each step and the place: an admin's alone.
+    view = stand_in.split("private func view(")[1].split("\n    }\n")[0]
+    assert "guard admin else {\n            made[\"place\"] = nil" in view
+    assert '"reporter" && !admin' in view
+    delete = stand_in.split("func deleteCase(id: String)")[1].split("\n    }\n")[0]
+    assert '"not_yours"' in delete and "casesDeleted.insert(id)" in delete
+
+
+def test_the_walk_keeps_the_emergency_case_pictures_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     for look in ("light", "dark"):
-        assert f'func testResponders{"In" + look.title()}() {{\n        responders(look: "{look}")' in tests, look
-    whole = tests.split("private func responders(look: String) {")[1].split("\n    /// Profile, then Cases to look at")[0]
+        assert f'func testEmergencyCase{"In" + look.title()}() {{\n        emergency(look: "{look}")' in tests, look
+    assert "testResponders" not in tests
+    whole = tests.split("private func emergency(look: String) {")[1].split("\n    /// Feed's Help needed tab.")[0]
     for name in (
-        "cases-open", "cases-none", "cases-closed", "case-responder",
-        "case-going", "case-close-ask", "case-closed-responder",
-        "case-messages", "case-messages-closed",
+        "case-page", "case-going", "case-ok-closed", "case-messages", "case-overdue-page", "case-delete-ask",
+        "case-place", "case-no-place", "case-close-ask", "case-closed-admin", "home-help-none", "profile-case-alerts",
     ):
         assert f'keep(app, "{name}-\\(look)")' in whole, name
-    # Sent to going to closed, found under Closed and on the reporter's page.
-    for line in ('"case status CA4 going"', '"case status CA4 closed vet"', '"closed cases 2"', '"case message CA3 from reporter"'):
+    # The issue's "Done when": going, a second OK closing, the reporter
+    # deleting theirs, a report sent, a page with and without a place, and
+    # the switch on after Profile is opened again.
+    for line in ('"case going CB3 on"', '"case ok CB2 closed"', '"case delete CA4"', '"report case spam"',
+                 '"case status CB2 closed vet"', '"case alerts on"'):
         assert line in whole, line
-    assert "openMyCases(app)" in whole and '"Someone else updated this case."' in whole
-    assert '["-uiTesting", "-look", look, "-responder", "-noOpenCases"]' in whole
-    # A member who is not a responder finds no row.
-    cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
-    assert cases.count('XCTAssertFalse(find(app, "row.responder-cases").exists') == 2
-    # The stand-in: a responder's account, cases in each status from other
-    # people, and a case with messages.
-    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
-    others = stand_in.split("private var othersCases")[1].split("\n    }\n")[0]
-    for status in ("sent", "seen", "closed"):
-        assert f'status: "{status}"' in others, status
-    assert 'case "CA3":' in stand_in.split("private func madeUpMessages(")[1].split("\n    }\n")[0]
+    assert 'XCTAssertEqual(mine.label, "Test Member is on the way")' in whole
+    assert 'expect(app, "case.state", "The cat is OK")' in whole
+    assert 'XCTAssertEqual(again.value as? String, "1"' in whole
+    assert '["-uiTesting", "-look", look, "-admin"]' in whole and '["-uiTesting", "-look", look, "-noOpenCases"]' in whole
     missing = (SWIFT / "README.md").read_text().split("## Not here yet")[1]
-    assert "Cases to look at" not in missing
+    assert "Emergency case" not in missing
 
 
 # ---------------------------- cases: where, nobody yet, on its own (#221)
@@ -4100,14 +4219,14 @@ def test_a_case_carries_the_phones_exact_place_as_the_server_takes_it():
     assert "var place: ExactPlace? = nil" in body
     assert 'body["place"] = ["lat": place.lat, "lon": place.lon, "accuracyM": place.accuracyM]' in body
     # The form reads it at "Send", and says before it whether it goes.
-    form = code["Cases.swift"].split("struct CaseForm")[1].split("private struct CallButton")[0]
+    form = code["Cases.swift"].split("struct CaseForm")[1].split("struct CallButton")[0]
     send = form.split("private func send()")[1].split("\n    }\n")[0]
     assert "let place = world.places.exact" in send and "place: place" in send
     assert 'world.trail.mark(place == nil ? "case: no place" : "case: place sent")' in send
     for words in ("CasesWords.placeSent", "CasesWords.noPlace"):
         assert words in form, words
     # Never in the trail: no mark of the cases' files holds a place.
-    for name in ("Cases.swift", "CasesResponders.swift", "ScanView.swift", "Places.swift"):
+    for name in ("Cases.swift", "CaseView.swift", "HelpNeeded.swift", "ScanView.swift", "Places.swift"):
         for mark in re.findall(r"trail\.mark\((.*)\)", code[name]):
             for taken in re.findall(r"\\\((.*?)\)", mark):
                 # Whether there is one may be said; never what it is.
@@ -4116,26 +4235,20 @@ def test_a_case_carries_the_phones_exact_place_as_the_server_takes_it():
                     assert word not in taken.lower(), (name, mark)
 
 
-def test_the_reporter_never_reads_a_cases_place():
+def test_a_cases_place_is_shown_only_when_the_server_sends_it():
     code = sources()
-    cases = code["Cases.swift"]
-    # The page reads `place` only in the responder's branch.
-    page = cases.split("struct CaseView")[1].split("private struct CloseCaseSheet")[0]
-    assert page.count(".place") == 1
-    assert "if asResponder {\n            reporter(shown)\n            // Where the cat is: the responder's page alone (CA3).\n            CasePlaceSection(world: world, place: shown.place" in page
     # My cases and the form never read a case's place.
+    cases = code["Cases.swift"]
     mine = cases.split("struct MyCasesView")[1].split("enum CasesWords")[0]
     assert "place" not in mine.lower()
     draft = cases.split("struct CaseDraft")[1].split("struct CaseSheet")[0]
     assert "place" not in draft.lower()
-    form = cases.split("struct CaseForm")[1].split("private struct CallButton")[0]
+    form = cases.split("struct CaseForm")[1].split("struct CallButton")[0]
     assert re.search(r"\.place\b(?!-)", form.replace("world.places", "")) is None
-    # The stand-in, as `case_view`: never a place in the reporter's view;
-    # a closed case's rounded with no accuracy.
+    # The stand-in, as `case_view` today: the place in an admin's view
+    # alone; a closed case's rounded with no accuracy.
     stand_in = code["Backend.swift"].split("final class StandInBackend")[1]
     view = stand_in.split("private func view(")[1].split("\n    }\n")[0]
-    reporter = view.split("guard responder && !asReporter else {")[1].split("return made")[0]
-    assert 'made["place"] = nil' in reporter
     assert '== "closed"' in view and "* 1000).rounded() / 1000" in view
     # It has a case with a place, one without, and a closed one with one.
     others = stand_in.split("private var othersCases")[1].split("\n    }\n")[0]
@@ -4143,17 +4256,14 @@ def test_the_reporter_never_reads_a_cases_place():
     assert others.split('"CB2"')[1].split("madeUpCase(")[0].count("place:") == 0
 
 
-def test_a_responder_sees_where_the_cat_is_and_can_open_maps():
+def test_the_case_page_opens_maps_and_draws_its_own_map():
     code = sources()
-    section = code["CasesResponders.swift"].split("struct CasePlaceSection")[1]
-    for words in ("placeTitle", "placeApproximate", "noPlaceSent", "openInMaps"):
-        assert f"CasesWords.{words}" in section, words
-    assert "closed || place.accuracyM == nil" in section
-    assert 'world.trail.mark("case: opened in Maps")' in section
-    assert 'URLComponents(string: "https://maps.apple.com/")' in section
+    page = code["CaseView.swift"]
+    assert 'URLComponents(string: "https://maps.apple.com/")' in page
+    assert 'world.trail.mark("case: opened in Maps")' in page and "CasesWords.openInMaps" in page
     # The map is drawn where MapKit is, and asks nothing of the phone.
     case_map = code["MapView.swift"].split("struct CaseMap")[1]
-    assert "MapCircle(center: point, radius: accuracyM)" in case_map and "Marker(" in case_map
+    assert "MapCircle(center: point, radius: accuracyM)" in case_map and "Marker(" in case_map and ".tint(.red)" in case_map
     for asking in ("UserAnnotation", "MapUserLocationButton", "world.places"):
         assert asking not in case_map
     read = code["Models.swift"].split("static func casePlace(")[1].split("\n    }\n")[0]
@@ -4173,14 +4283,9 @@ def test_nobody_having_looked_is_said_plainly_from_the_servers_waiting():
     words = cases.split("enum CasesWords {")[1]
     assert 'static let overdue = "No one has looked at this case yet."' in words
     assert 'static let waitingLong = "Waiting over two hours"' in words
-    # My cases says it above its list; the responders' rows mark it and
-    # keep the server's order.
+    # My cases says it above its list.
     mine = cases.split("struct MyCasesView")[1].split("enum CasesWords")[0]
     assert mine.index("OverdueSection(") < mine.index("ForEach(cases)")
-    row = code["CasesResponders.swift"].split("struct CaseRow")[1].split("\n}\n")[0]
-    assert "if shown.overdue {" in row and "CasesWords.waitingLong" in row
-    listed = code["CasesResponders.swift"].split("struct ResponderCasesView")[1].split("struct ClosedCasesView")[0]
-    assert "sorted" not in listed
     # Never a promise of help.
     assert "help is coming" not in words.lower()
 
@@ -4190,7 +4295,7 @@ def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
     scan = code["ScanView.swift"]
     start = scan.split("if caseMember && !alone && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
     assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in scan
-    assert "session.me?.casesMember == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
+    assert "session.me?.mayOpenCase == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
     # Through the same queue, then straight to the form.
     send = scan.split("private func sendForCase() async {")[1].split("\n    }\n")[0]
     assert "world.outbox.send(photos, lateFix: world.places.fix, alone: true)" in send
@@ -4211,9 +4316,9 @@ def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
 
 def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    # Launches of the cases' and the responders' tests: the step holds
-    # eighteen tests, and a pair of its own would be the nineteenth.
-    cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
+    # Launches of the cases' test: the step holds eighteen tests, and a
+    # pair of its own would be the nineteenth.
+    cases = tests.split("private func cases(look: String) {")[1].split("private func emergency(look: String) {")[0]
     assert "\n        caseAlone(look: look)\n" in cases.split("private func caseSent(")[0]
     alone = cases.split("private func caseAlone(look: String) {")[1]
     for name in ("camera-with-case-entry", "case-form-alone", "case-overdue"):
@@ -4223,16 +4328,6 @@ def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
     assert 'expect(app, "case.place-line", "Your exact location is sent' in cases
     assert 'keep(app, "case-form-\\(look)")' in cases
     assert 'XCTAssertFalse(find(app, "scan.case-start").exists' in cases
-    responders = tests.split("private func responders(look: String) {")[1].split("\n    /// Profile, then Cases to look at")[0]
-    assert "\n        casePlaces(look: look)\n" in responders.split("private func responderMoves(")[0]
-    for name in ("case-responder-no-place", "cases-open"):
-        assert f'keep(app, "{name}-\\(look)")' in responders, name
-    places = tests.split("private func casePlaces(look: String) {")[1].split("\n    }\n")[0]
-    assert '["-uiTesting", "-look", look, "-responder"]' in places
-    for name in ("case-responder-place", "case-closed-place"):
-        assert f'keep(app, "{name}-\\(look)")' in places, name
-    assert 'expect(app, "case.place.accuracy", "Within about 9 m")' in places
-    assert '"Waiting over two hours"' in responders
 
 
 # ------------------------------------------------------------ recognition
@@ -4654,9 +4749,10 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     view = feed_view()
     plus = view.split("@ViewBuilder private var newButton: some View {")[1].split("\n    }\n")[0]
     assert "if tab == .help {\n            Menu {" in plus
-    # Report emergency only for whoever may open a case: Scan in its case
-    # mode. Report missing: a placeholder page titled with its name.
-    assert "if me.casesMember {\n                    Button(HelpWords.reportEmergency" in plus
+    # Report emergency for every member who may open a case (H7;
+    # `cases.member`, false when stopped): Scan in its case mode. Report missing: a placeholder page titled
+    # with its name.
+    assert "if me.mayOpenCase {\n                    Button(HelpWords.reportEmergency" in plus
     assert "scan(true)" in plus and "scan(false)" in plus
     assert "path.append(MissingRoute())" in plus
     help = sources()["HelpNeeded.swift"]
@@ -4672,7 +4768,7 @@ def test_feeds_plus_opens_scan_and_on_help_needed_is_a_menu():
     assert "@State private var scanning: ScanOpening?" in root and "isPresented: $scanning" not in root
     assert "scanAsCase" not in root
     scan = sources()["ScanView.swift"]
-    assert "_alone = State(initialValue: asCase && session.me?.casesMember == true)" in scan
+    assert "_alone = State(initialValue: asCase && session.me?.mayOpenCase == true)" in scan
 
 
 def test_the_bar_folds_as_the_design_says():
@@ -4709,7 +4805,8 @@ def test_feed_and_help_needed_are_two_tabs_with_a_sliding_line():
     view = feed_view()
     tabs = view.split("private var tabs: some View {")[1].split("\n    }\n")[0]
     assert "tabButton(.feed, HelpWords.feed, dot: false)" in tabs
-    # Help needed only for whoever may see cases; its dot while one is open.
+    # Help needed for every member while the account has cases; its dot
+    # while one is open.
     assert "if helpShown {\n                tabButton(.help, HelpWords.helpNeeded, dot: help.anyOpen)" in tabs
     assert '.accessibilityIdentifier("feed.switch")' in tabs
     button = view.split("private func tabButton(")[1].split("\n    }\n")[0]
@@ -4719,51 +4816,7 @@ def test_feed_and_help_needed_are_two_tabs_with_a_sliding_line():
     assert ".fill(Color.red)" in button
     assert '.accessibilityIdentifier("feed.tab.\\(which.rawValue)")' in button
     help = sources()["HelpNeeded.swift"]
-    assert "me.casesMember || me.casesResponder" in help
-
-
-def test_help_needed_reads_what_the_member_may_and_shows_the_open_ones():
-    help = sources()["HelpNeeded.swift"]
-    model = help.split("final class HelpModel")[1].split("\n}\n")[0]
-    # A responder every open case; anyone else in the circle their own.
-    assert "if me.casesResponder {\n                read = try await world.backend.openCases()\n            } else {\n                read = try await world.backend.myCases()" in model
-    assert "guard HelpModel.reads(me), !reading else { return }" in model
-    # Open ones, newest first.
-    assert 'read.filter { CatCase.steps.dropLast().contains($0.status ?? "") }' in model
-    assert ".sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }" in model
-    # The trail says how many, never which.
-    for mark in re.findall(r"trail\.mark\((.*)\)", help):
-        for taken in re.findall(r"\\\((.*?)\)", mark):
-            assert taken.startswith(("cases.count", "(error as? ApiError")), mark
-    # The routes, unchanged (docs/app-plan/04-api.md, "Cases").
-    backend = sources()["Backend.swift"]
-    assert 'call("GET", "/cases/mine", as: "my cases")' in backend and "func openCases() async throws -> [CatCase]" in backend
-
-
-def test_the_emergency_card_is_the_designs_with_no_place():
-    help = sources()["HelpNeeded.swift"]
-    card = help.split("struct EmergencyCard: View {")[1].split("\n}\n")[0]
-    assert 'static let emergency = "EMERGENCY"' in help and "Text(HelpWords.emergency)" in card
-    assert 'case "hurt": return "Injured cat"' in help
-    assert 'static let canHelp = "I can help"' in help
-    assert "Button(HelpWords.canHelp, action: open)\n                    .buttonStyle(.glassProminent)\n                    .tint(.red)" in card
-    assert "if responder {" in card
-    assert "ShareLink(item: HelpWords.share(shown))" in card
-    # The map is the exact place: a responder's alone, as on the page.
-    assert "if responder, let place = shown.place, let address = CasePlaceSection.maps(place) {" in card
-    assert "openCat(catId)" in card and 'static func possibly(_ name: String) -> String {\n        "Possibly \\(name)"' in help
-    assert 'if shown.status == "going" {' in card and ".foregroundStyle(.green)" in card
-    assert ".onTapGesture(perform: open)" in card
-    assert '.accessibilityIdentifier("case.\\(shown.id)")' in card
-    # No photo, no place in words, no distance.
-    for absent in ("PhotoView", "place.lat", "accuracy", "distance"):
-        assert absent not in card, absent
-    share = help.split("static func share(_ shown: CatCase) -> String {")[1].split("\n    }\n")[0]
-    assert "place" not in share
-    # Its page, on Feed's stack, as the responder's when they are one.
-    view = feed_view()
-    assert "CaseView(world: world, session: session, caseId: route.id, asResponder: me.casesResponder)" in view
-    assert "path.append(CaseRoute(id: open.id))" in view
+    assert "static func reads(_ me: Me) -> Bool {\n        me.casesOpen\n    }" in help
 
 
 def test_the_post_card_is_the_designs_encounter():
@@ -4809,16 +4862,16 @@ def test_the_walk_holds_feeds_bar_tabs_and_cards():
     assert 'find(app, "chrome.top").exists' in tests
     cases = tests.split("private func cases(look: String) {")[1].split("\n    }\n")[0]
     assert "helpNeeded(look: look)" in cases
-    responders = tests.split("private func responders(look: String) {")[1].split("\n    }\n")[0]
-    assert "helpForResponders(look: look)" in responders
+    assert "helpForResponders" not in tests
     help = tests.split("private func helpNeeded(look: String) {")[1].split("\n    }\n")[0]
-    for name in ("home-search", "home-folded", "home-help", "home-help-menu"):
+    for name in ("home-search", "home-folded", "home-help", "home-help-going", "home-help-menu"):
         assert f'keep(app, "{name}-\\(look)")' in help, name
     for step in ('expect(app, "feed.tab.help", "Help needed, cases open")', 'find(app, "feed.search.open")', 'find(app, "post.cat.p1")',
-                 'app.navigationBars["Your case"]', 'app.navigationBars["Report missing"]', 'find(app, "scan.case-hint").exists'):
+                 'app.navigationBars["Emergency case"]', 'app.navigationBars["Report missing"]', 'find(app, "scan.case-hint").exists'):
         assert step in help, step
-    responder = tests.split("private func helpForResponders(look: String) {")[1].split("\n    }\n")[0]
-    assert 'keep(app, "home-help-responder-\\(look)")' in responder and 'app.navigationBars["Case"]' in responder
+    # H7's "Done when": another member's card, "I can help", "1 on the way".
+    assert 'expect(app, "case.going.01JC0000000000000000000CB3", "1 on the way")' in help
+    assert '"case going CB3 on"' in help
     # A flow's first call is still the encounter; Feed's read of the cases
     # at the start is passed over.
     assert tests.count('record.first { !ScreensUITests.feedReads.contains($0) }, "encounter place"') == 2

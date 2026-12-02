@@ -60,11 +60,11 @@ struct World {
             // "-achievementsFail": achievements answer 503, every time.
             // "-feedingOff": the account's `feeding` flag is off.
             // "-noProposals": the member has proposed no new cat yet.
-            // "-casesOff": the member may not open a case (`cases.member`).
+            // "-casesOff": the account's `cases` flag is off (`cases.open`).
             // "-casesNotReady": no number to call is set: no case opens.
             // "-noCases": the member has opened no case yet.
-            // "-responder": the member is a responder too (`cases.responder`).
-            // "-noOpenCases": no case is open for the responders.
+            // "-admin": the member is an admin (`role`), who closes cases.
+            // "-noOpenCases": no case is open.
             // "-noPlace": the phone never knows where it is.
             // "-keepQueue": the upload queue left by the last run is kept,
             // as a phone keeps it between launches; otherwise it is emptied.
@@ -88,7 +88,7 @@ struct World {
                 casesOff: arguments.contains("-casesOff"),
                 casesNotReady: arguments.contains("-casesNotReady"),
                 noCases: arguments.contains("-noCases"),
-                responder: arguments.contains("-responder"),
+                admin: arguments.contains("-admin"),
                 noOpenCases: arguments.contains("-noOpenCases"),
                 noPlace: arguments.contains("-noPlace"),
                 model: arguments.contains("-model"),
@@ -142,7 +142,7 @@ struct World {
         casesOff: Bool = false,
         casesNotReady: Bool = false,
         noCases: Bool = false,
-        responder: Bool = false,
+        admin: Bool = false,
         noOpenCases: Bool = false,
         noPlace: Bool = false,
         model: Bool = false,
@@ -171,7 +171,7 @@ struct World {
             casesOff: casesOff,
             casesNotReady: casesNotReady,
             noCases: noCases,
-            responder: responder,
+            admin: admin,
             noOpenCases: noOpenCases
         )
         // The queue's files go to the app's temporary folder, emptied at

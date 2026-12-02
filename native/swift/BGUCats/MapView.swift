@@ -305,10 +305,12 @@ private struct CatMarker: View {
     }
 }
 
-/// The small map on a responder's page of a case (CasesResponders.swift,
-/// #221): a pin at the place, and the phone's accuracy as a circle when
-/// it was sent. Here with the rest of what MapKit draws. Like the map, it
-/// never shows or asks where this phone is: the place is the case's.
+/// The small map on the Emergency case page (CaseView.swift, H7;
+/// docs/ui-v4-spec.md, §9): a red pin at the place, and the phone's
+/// accuracy as a circle when it was sent. Not interactive: "Open in Maps"
+/// is the way to move around it. Here with the rest of what MapKit
+/// draws. Like the map, it never shows or asks where this phone is: the
+/// place is the case's.
 struct CaseMap: View {
     let lat: Double
     let lon: Double
@@ -322,7 +324,7 @@ struct CaseMap: View {
         let span = max((accuracyM ?? 100) * 6, 300)
         Map(
             initialPosition: .region(MKCoordinateRegion(center: point, latitudinalMeters: span, longitudinalMeters: span)),
-            interactionModes: [.zoom, .pan]
+            interactionModes: []
         ) {
             if let accuracyM {
                 MapCircle(center: point, radius: accuracyM)
