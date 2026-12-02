@@ -572,14 +572,24 @@ def test_a_ui_test_reads_no_network_and_keeps_nothing():
         assert made_up in stand_in, made_up
     for real in ("KeychainVault", "LiveBackend", "NetPhotos", "Auth(", "SiteModel"):
         assert real not in stand_in, real
-    # The network is reached from four places, each behind a protocol the
-    # stand-in world replaces (the model's files: `ModelSource`).
-    assert {name for name, text in code.items() if "URLSession" in text} == {
+    # The network is reached from five places, each behind a protocol the
+    # stand-in world replaces (the model's files: `ModelSource`; the
+    # photos' bytes: `BackgroundUploads`, reached from the live backend
+    # alone). The app's delegate only names iOS's call that wakes it.
+    reaching = {
+        name
+        for name, text in code.items()
+        if "URLSession" in text.replace("handleEventsForBackgroundURLSession", "")
+    }
+    assert reaching == {
         "Auth.swift",
         "Backend.swift",
         "Photos.swift",
         "Model.swift",
+        "Uploads.swift",
     }
+    live, stand_in_backend = code["Backend.swift"].split("final class StandInBackend")
+    assert "BackgroundUploads.shared.send(" in live and "BackgroundUploads" not in stand_in_backend
     assert 'arguments.contains("-signedOut")' in code["BGUCatsApp.swift"]
 
 
@@ -835,6 +845,79 @@ def test_scan_sends_by_the_web_apps_routes_in_its_write_order():
     assert "enum ULID" not in outbox and "enum Ulid" not in outbox
     assert 'Array("0123456789ABCDEFGHJKMNPQRSTVWXYZ")' in code["Ulid.swift"]
     assert '"0123456789ABCDEFGHJKMNPQRSTVWXYZ"' in (REPO / "web" / "outbox.js").read_text()
+
+
+def test_a_photos_bytes_go_on_when_the_app_leaves_the_screen():
+    # The owner's phone, build 154 (2026-12-02): eight photos waited half
+    # an hour. Every send of their bytes went through the app's own
+    # session, which iOS stops once the app leaves the screen, and every
+    # retry began again from nothing. The bytes go through iOS's
+    # background transfers now, which carry on while the app is away.
+    code = sources()
+    uploads = code["Uploads.swift"]
+    assert "URLSessionConfiguration.background(withIdentifier: BackgroundUploads.identifier)" in uploads
+    assert "configuration.isDiscretionary = false" in uploads
+    assert "configuration.sessionSendsLaunchEvents = true" in uploads
+    # A background transfer is sent from a file, and one left from before
+    # for the same photo is cancelled first.
+    send = uploads.split("func send(")[1].split("\n    }\n")[0]
+    assert "session.uploadTask(with: request, fromFile: file)" in send
+    assert "task.taskDescription = photoId" in send
+    assert send.index("left.cancel()") < send.index("form.write(to: file")
+    assert send.index("waiting[task.taskIdentifier] = ") < send.index("task.resume()")
+    # A whole transfer ends well within the hour its storage slot is good
+    # for, and a slot that ran out is asked for again, never a photo lost.
+    handler = (REPO / "src" / "admin" / "handler.py").read_text()
+    ttl = int(re.search(r"UPLOAD_URL_TTL_SECONDS = (\d+)", handler).group(1))
+    resource = re.search(r"timeoutIntervalForResource = (\d+) \* (\d+)", uploads)
+    assert int(resource.group(1)) * int(resource.group(2)) < ttl
+    outbox = code["Outbox.swift"]
+    judge = outbox.split("static func judge(")[1].split("\n    }\n")[0]
+    assert judge.index('case 403 where step == "storage":') < judge.index("case 400, 403, 404, 409, 413:")
+    assert 'line: "upload: retry, storage 403")' in judge
+    # iOS wakes the app for what it finished while the app was closed,
+    # and is told when everything has been handed over, even when it says
+    # so before the app has stored how to answer.
+    app = code["BGUCatsApp.swift"]
+    assert "@UIApplicationDelegateAdaptor(AppDelegate.self)" in app
+    assert "handleEventsForBackgroundURLSession identifier: String," in app
+    assert "BackgroundUploads.shared.wake(completionHandler)" in app
+    assert "func urlSessionDidFinishEvents(forBackgroundURLSession" in uploads and "handedOver = true" in uploads
+    # The live backend reads the queue's copy and never writes it again.
+    live = code["Backend.swift"].split("final class LiveBackend")[1].split("final class StandInBackend")[0]
+    upload = live.split("func upload(_ file: URL")[1].split("\n    }\n")[0]
+    assert "Pictures.sendable(kept)" in upload and "write(to:" not in upload
+    assert "URLSession.shared.upload(for: request, from: form" not in live
+
+
+def test_a_photo_queued_at_full_size_is_sent_at_the_size_of_todays():
+    # Photos queued before build 154 were kept whole: five to twenty
+    # megabytes, minutes on a phone's link. Each is sent at most
+    # `Pictures.longest` on a side, decoded straight to that size, and
+    # only when that is smaller.
+    pictures = sources()["ScanView.swift"].split("enum Pictures")[1]
+    sendable = pictures.split("static func sendable(")[1].split("\n    }\n")[0]
+    assert "CGFloat(max(width, height)) > longest" in sendable
+    assert "kCGImageSourceThumbnailMaxPixelSize: longest" in sendable
+    assert "kCGImageSourceCreateThumbnailWithTransform: true" in sendable
+    assert "jpeg.count < data.count" in sendable and "return data" in sendable
+
+
+def test_app_info_says_how_much_each_upload_weighed_and_where_a_retry_failed():
+    # On 2026-12-02 App info said "upload: retry, no connection" and not
+    # which step; nor how big a photo was, nor when the app left the
+    # screen. Each says so now, in kinds and numbers.
+    code = sources()
+    outbox = code["Outbox.swift"]
+    assert 'line: "upload: retry, \\(step), \\(kind)")' in outbox
+    one = outbox.split("private func sendOne")[1].split("struct Outcome")[0]
+    assert 'trail.mark("upload: storage \\(stored.status), \\(Outbox.megabytes(stored.bytes))' in one
+    assert 'stored.smaller ? " made smaller" : ""' in one
+    app = code["BGUCatsApp.swift"]
+    assert 'world.trail.mark("app: left the screen")' in app and 'world.trail.mark("app: back")' in app
+    # Coming back, what waits goes at once.
+    back = app.split('world.trail.mark("app: back")')[1].split("}")[0]
+    assert "world.outbox.kick()" in back
 
 
 def test_the_queue_is_kept_where_the_app_keeps_its_own_and_a_test_keeps_nothing_real():
