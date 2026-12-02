@@ -245,14 +245,15 @@ struct FeedView: View {
 
     /// "+": on Feed a new post, which starts with the camera until the
     /// composer is reached from here; on Help needed a menu, "Report
-    /// emergency" (Scan in its case mode, while the account has cases)
+    /// emergency" (Scan in its case mode, while the member may open a
+    /// case: `cases.member`, false when stopped for false reports)
     /// and "Report missing" (not designed yet). Its glass is a capsule,
     /// which at 44 pt is a circle, so that folded it joins the magnifier
     /// in one pill.
     @ViewBuilder private var newButton: some View {
         if tab == .help {
             Menu {
-                if me.casesOpen {
+                if me.mayOpenCase {
                     Button(HelpWords.reportEmergency, systemImage: "cross.case.fill") {
                         scan(true)
                     }
