@@ -72,7 +72,7 @@ struct FailedView: View {
 /// shrinks to one circle as a screen scrolls down. Scan is an action, not
 /// a place: it opens the camera over everything, a task with an end, and
 /// the tab that was open stays selected under it. The cats' gallery is
-/// pushed from Feed, the member's own page from Social.
+/// pushed from Feed; Profile, Friends and Add friends from Social.
 enum AppTab: String, CaseIterable {
     case feed, scan, social
 }
@@ -100,7 +100,7 @@ struct TabsView: View {
                 Color.clear
             }
             Tab("Social", systemImage: "person.2.fill", value: AppTab.social) {
-                ProfileView(world: world, session: session, me: me)
+                SocialView(world: world, session: session, me: me)
             }
         }
         .tint(.orange)
