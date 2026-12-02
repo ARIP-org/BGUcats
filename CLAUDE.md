@@ -324,8 +324,9 @@ product). Its old sessions and photos stay in the table with
   and it never places its encounter; the member API shows it as not
   made on the spot. The one exception to the rounding: an open case
   (`docs/app-plan/09-cases.md`, CA3) holds the exact place the phone
-  gave, seen by responders and admins only, and rounded like any other
-  when the case closes.
+  gave, seen by every signed-in member while the case is open (the
+  owner, 2026-12-01), and rounded like any other when the case closes,
+  erased when its reporter deletes it.
 - **Installed app only.** A browser tab gets the install page (web/install.js:
   what the app is for, how to use it, how to install it — Hebrew, English,
   Russian, Arabic) instead of the app. It is a front door, not security: the
@@ -676,8 +677,9 @@ actual product question.
   from every derivative**. Store location rounded to ~100m — it must not reveal
   precisely where a contributor was standing. The one exception: an open
   case (`docs/app-plan/09-cases.md`, CA3) holds the exact place the phone
-  gave, seen by responders and admins only, and rounded like any other
-  when the case closes.
+  gave, seen by every signed-in member while the case is open (the
+  owner, 2026-12-01), and rounded like any other when the case closes,
+  erased when its reporter deletes it.
 
 ## Data sources
 
