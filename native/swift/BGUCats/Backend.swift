@@ -2513,13 +2513,12 @@ final class StandInBackend: Backend {
                 achievements: true,
                 feeding: !feedingOff,
                 casesOpen: !casesOff,
-                caseAlerts: !casesOff && caseAlerts
+                caseAlerts: !casesOff && caseAlerts,
+                mayOpenCase: !casesOff
             )
         }
     }
 
-    /// Recorded as "rename": the name itself only in the account. As the
-    /// server, a new name is the member's at once and pending for others.
     /// As `PATCH /me` `{caseAlerts}`: ignored like any unknown key with
     /// the flag off (alone, 400). Recorded as "case alerts on" or "case
     /// alerts off".
@@ -2533,6 +2532,8 @@ final class StandInBackend: Backend {
         return try await me()
     }
 
+    /// Recorded as "rename": the name itself only in the account. As the
+    /// server, a new name is the member's at once and pending for others.
     func rename(_ displayName: String) async throws -> Me {
         try await reach()
         try termsFirst()
