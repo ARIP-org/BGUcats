@@ -68,6 +68,7 @@ updates and the messages; an admin's "Close…").
 | `ScanFlow.swift` | where the member is in Scan a cat once the cat is said, kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
+| `Uploads.swift` | a photo's bytes on their way to storage, through iOS's background transfers, which go on while the app is away |
 | `Places.swift` | where the phone is when a photo is taken |
 | `Ulid.swift` | an id made on the phone (a report's, an encounter's, a photo's), so a retry is the same request |
 | `Photos.swift` | loading a picture, kept on the phone by its address without the signature and made as large as it is drawn; and the drawn ones UI tests get (and a drawn camera file with made-up EXIF, for the profile photo) |
@@ -414,7 +415,21 @@ defined, one iOS version, nothing that signs.
   `origin: "gallery"` and no place. A camera photo carries the latest fix
   (rounded to three decimals) if the person allowed it and one has come;
   nothing waits for it. The trail says each step by kind and status
-  ("upload: media 200", "upload: retry, timed out").
+  ("upload: media 200", "upload: retry, storage, timed out"), what a
+  photo weighed and how long it took ("upload: storage 204, 0.8 MB in
+  3.1 s"), and when the app left the screen and came back.
+- **A photo's bytes go on when the app leaves the screen** (since
+  2026-12-02, `Uploads.swift`): they go through iOS's background
+  transfers, which carry on while the app is in the background or
+  closed; iOS wakes the app for what it finished (`AppDelegate`). The
+  record and the confirmation are small and go as before. Before, the
+  bytes went through the app's own session, which iOS stops when the app
+  leaves the screen: on the owner's phone eight photos waited half an
+  hour, every retry starting again from nothing. A photo queued before
+  build 154 kept its full size (five to twenty megabytes); it is sent at
+  most 2048 px on a side, made from the queue's copy, which is never
+  written again. A storage slot that ran out (an hour) is asked for
+  again, never a photo lost for it.
 - **Scan, v4** (`ScanView.swift`, `ScanScreens.swift`, `Camera.swift`;
   `docs/ui-v4-spec.md`, §12 to §16; the web app's words where the design
   has none). Scan opens over the tabs, dark, on a live camera
