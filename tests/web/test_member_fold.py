@@ -1,5 +1,6 @@
 """The bars that fold while the page scrolls (#104): the tab bar, the feed's
-search pill, Home's profile pill and its Friends button.
+search pill and Home's profile pill (and its Friends button, until
+friends were removed on 2026-12-02).
 
 Each of them is glass (a backdrop blur). Until #104 their fold animated
 layout properties (inline-size, block-size, inset-*, flex-basis), so every
@@ -32,9 +33,6 @@ FOLDING = [
     ".me-pill",
     ".me-pill .me-avatar",
     ".me-words",
-    ".friends-button",
-    ".friends-button .icon",
-    ".friends-words",
 ]
 
 # A transition of any of these is a layout on every frame. "all" names them too.
@@ -99,10 +97,10 @@ def test_the_bars_fold_without_animating_layout(open_member_app):
     assert {s for s in FOLDING} <= seen, set(FOLDING) - seen
     # And the glass still moves: by its shape, not by its size.
     found = {f["where"]: f for f in read(page)}
-    for glass in (".tabbar::before", ".search::before", ".me-pill::before", ".friends-button::before"):
+    for glass in (".tabbar::before", ".search::before", ".me-pill::before"):
         assert "clip-path" in found[glass]["properties"], found[glass]
         assert found[glass]["clip"].startswith("inset("), found[glass]
-    for moving in (".tabbar .lens", ".tabbar button", ".friends-button .icon"):
+    for moving in (".tabbar .lens", ".tabbar button"):
         assert "translate" in found[moving]["properties"], found[moving]
 
 
