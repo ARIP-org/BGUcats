@@ -2306,7 +2306,8 @@ final class StandInBackend: Backend {
             createdAt: start,
             mine: true,
             // The author sees their own post while it is being checked.
-            state: "pending"
+            state: "pending",
+            catId: cat?.id
         )
         lock.withLock {
             if !posted.contains(where: { $0.id == made.id }) {
@@ -2583,7 +2584,8 @@ final class StandInBackend: Backend {
                 createdAt: start.addingTimeInterval(-2 * 3600),
                 mine: false,
                 state: nil,
-                region: "library"
+                region: "library",
+                catId: "c1"
             ),
             Post(
                 id: "p2",
@@ -2609,7 +2611,8 @@ final class StandInBackend: Backend {
                 mine: false,
                 state: nil,
                 // An id this app does not know: the card shows no place.
-                region: "old-quad"
+                region: "old-quad",
+                catId: "c2"
             ),
         ]
     }
