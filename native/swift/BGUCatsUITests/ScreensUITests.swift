@@ -2686,6 +2686,45 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(asked.contains { $0.hasPrefix("complete ") }, "The photo was not sent: \(asked)")
         XCTAssertFalse(asked.contains { $0.hasPrefix("pick") || $0.hasPrefix("proposal") || $0.hasPrefix("post") }, "Photos with no cat said made a pick, a proposal or a post: \(asked)")
         third.terminate()
+
+        // Two photos, "Ready", and the app closed with "Which cat is it?"
+        // up, as iOS may close it: the next launch opens Scan on it again,
+        // the two photos kept (the reviewer, #233).
+        let fourth = XCUIApplication()
+        fourth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        fourth.launch()
+        openScan(fourth)
+        find(fourth, "scan.take").tap()
+        expect(fourth, "scan.count", "1 photo")
+        find(fourth, "scan.take").tap()
+        expect(fourth, "scan.count", "2 photos")
+        let question = fourth.staticTexts["Which cat is it?"]
+        tapUntil(fourth.buttons["scan.send"].firstMatch, in: fourth, shows: question)
+        XCTAssertTrue(question.waitForExistence(timeout: patience), "Ready did not ask which cat. \(onScreen(fourth))")
+        fourth.terminate()
+
+        let fifth = XCUIApplication()
+        fifth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        fifth.launch()
+        let scanTab = tabButton(fifth, "Scan")
+        XCTAssertTrue(scanTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(fifth))")
+        scanTab.tap()
+        let again = fifth.staticTexts["Which cat is it?"]
+        XCTAssertTrue(again.waitForExistence(timeout: patience), "Scan did not come back to the photos left at Which cat is it?. \(onScreen(fifth))")
+        let retakeAgain = fifth.buttons["scan.retake"].firstMatch
+        tapUntil(retakeAgain, in: fifth, shows: find(fifth, "scan.take"))
+        expect(fifth, "scan.count", "2 photos")
+        // Discarded: nothing to bring back, and nothing was sent.
+        fifth.buttons["scan.close"].firstMatch.tap()
+        let leave = fifth.alerts["Send these photos without saying which cat?"]
+        XCTAssertTrue(leave.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(fifth))")
+        answer(leave, "Discard them")
+        XCTAssertTrue(fifth.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Discard them did not end Scan. \(onScreen(fifth))")
+        let recalled = appInfo(fifth)
+        XCTAssertTrue(recalled.contains("scan: 2 photos back from before"), "The trail does not say the photos came back.")
+        XCTAssertTrue(recalled.contains("scan: discarded 2 photos"), "The trail does not say the photos were discarded.")
+        XCTAssertFalse(served(recalled).contains { $0.hasPrefix("encounter") }, "Photos never sent made an encounter: \(served(recalled))")
+        fifth.terminate()
     }
 
     /// Each element lies inside the screen: a photo scaled to fill once made
