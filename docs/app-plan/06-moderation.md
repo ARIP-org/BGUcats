@@ -297,8 +297,8 @@ whatever the model does:
 - a report emails the admins and joins the desk's Reports queue;
 - an item reported by three different people is hidden until an admin
   decides;
-- blocking a person hides each from the other everywhere and ends the
-  friendship;
+- blocking a person hides each from the other everywhere (and ended a
+  friendship, until friends were removed on 2026-12-02);
 - an admin can hide or remove a post, remove a name, and ban a person.
 
 A report on an item the model passed is the most valuable row in the
@@ -315,7 +315,7 @@ measured table: it is a miss found by a person.
 - The client: against recorded responses, including a safety refusal, a
   timeout and a malformed answer. **No test calls Google.**
 - The path end to end in the local app, with the fake that flags
-  `flagme`: a clean post appears for a friend; a flagged one does not and
+  `flagme`: a clean post appears for another member; a flagged one does not and
   is in the queue; approving it publishes it; the author saw it
   throughout.
 - The eval script against a tiny committed set, with the client faked.
