@@ -1219,12 +1219,23 @@ def test_a_proposal_goes_by_its_route_with_the_body_the_server_takes():
     body = live.split("struct ProposalBody")[1].split("struct PostBody")[0]
     for key in ("proposalId", "sessionId"):
         assert f'"{key}": {key},' in body, key
-    for key in ("nameIdea", "coat", "regionId", "traits"):
+    for key in ("nameIdea", "coat", "regionId", "traits", "about"):
         assert f'body["{key}"] = {key}' in body, key
     handler = (REPO / "src" / "app" / "handler.py").read_text()
     assert 'text.clean(body.get("nameIdea"), "nameIdea", 24, required=False)' in handler
+    assert 'body.get("about"), "about", proposals.ABOUT_MAX, required=False, multiline=True' in handler
     flow = code["ScanFlow.swift"]
     assert "static let nameLimit = 24" in flow
+    # What the member says of the cat: as long as the server takes, nil
+    # when nothing was said, and absent from a proposal queued before it.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("proposals", REPO / "src" / "common" / "proposals.py")
+    proposals = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(proposals)
+    assert f"static let aboutLimit = {proposals.ABOUT_MAX}" in flow
+    assert "about: proposal.said" in flow and "return words.isEmpty ? nil : words" in flow
+    assert "if let about, !about.isEmpty {" in body and "var about: String? = nil" in body
     # The id is made on the phone, once, and is what the post names.
     assert "proposalId: proposed?.proposalId," in flow
 
@@ -1302,6 +1313,7 @@ def test_a_kept_new_cat_form_is_checked_before_it_is_used():
     proposal = flow.split("struct Proposal")[1].split("/// The name idea")[0]
     for check in (
         "ScanFlow.length(nameIdea) <= ScanFlow.nameLimit",
+        'ScanFlow.length(about ?? "") <= ScanFlow.aboutLimit',
         "Campus.coats.contains",
         "region == Campus.elsewhere.id || Campus.places.contains",
         "Set(traits).count == traits.count",
@@ -1336,6 +1348,12 @@ def test_the_new_cat_form_uses_the_web_apps_words():
     # Every answer the server takes: its coats, places and traits.
     for choices in ("ForEach(Campus.coats)", "ForEach(Campus.places + [Campus.elsewhere])", "ForEach(Campus.traits)"):
         assert choices in sheet, choices
+    # And what the cat is like, which becomes its description (`bio`) once
+    # an admin adds it, cut to what the server takes as it is typed.
+    assert '.accessibilityIdentifier("new.about")' in sheet and "axis: .vertical" in sheet
+    assert "ScanFlow.cut(now, to: ScanFlow.aboutLimit)" in sheet
+    admin = (REPO / "src" / "admin" / "handler.py").read_text()
+    assert 'public["bio"] = proposal["about"]' in admin
 
 
 def test_the_trail_marks_a_new_cats_steps_and_never_its_answers():
