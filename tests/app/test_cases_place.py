@@ -1,9 +1,11 @@
-"""Cases (H1, the exact place): a case holds the place the phone gave
-while it is open, for responders only, and rounds it when it closes
-(09-cases.md, "The exact place is new"; the owner's CA3).
+"""Cases (H1, the exact place, as H6 left it): a case holds the place the
+phone gave while it is open, for admins only, and rounds it when it closes
+(09-cases.md, "The exact place is new"; the owner's CA3). Showing it to
+every member edits CLAUDE.md's rule and is the next issue, in the owner's
+lane: until then no other member, and not the reporter, reads it.
 
 Runs the member API and the desk's API together, on made-up people and a
-made-up place. HELPER and THIRD are in the circle; FOURTH is a responder.
+made-up place. HELPER reports; THIRD and FOURTH are members.
 """
 
 import json
@@ -15,7 +17,8 @@ import pytest
 import tests.admin.test_handler  # noqa: F401  (the env the desk's API reads, set at import)
 
 from .test_cases_open import CASE, body
-from .test_cases_respond import desk, listed, move, open_case, read  # noqa: F401  (the fixture)
+from .test_cases_respond import desk, listed, move, ok, open_case  # noqa: F401  (the fixture)
+from .test_cases_respond import read as read_as
 from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 from .test_posts import SESSION, campus  # noqa: F401
@@ -24,6 +27,10 @@ from .test_reports import FOURTH, world  # noqa: F401  (the fixture)
 # Made up: seven decimals, as a phone gives them, and a fix of 6.5 m.
 PLACE = {"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 6.5}
 ROUNDED = {"lat": 31.263, "lon": 34.802}
+
+
+def read(case_id=CASE, who=ADMIN):
+    return read_as(case_id, who=who)
 
 
 def stored(state, case_id=CASE):
@@ -40,7 +47,7 @@ def place_in(answer):
     return "2625371" in text or "8019994" in text or '"place"' in text
 
 
-def test_a_responder_sees_the_place_exactly_as_sent(desk):  # noqa: F811
+def test_an_admin_sees_the_place_exactly_as_sent(desk):  # noqa: F811
     before = encounter(desk)
     reporters = open_case(place=PLACE)
     # Stored as sent, not rounded.
@@ -50,19 +57,19 @@ def test_a_responder_sees_the_place_exactly_as_sent(desk):  # noqa: F811
         "lon": Decimal("34.8019994"),
         "accuracyM": Decimal("6.5"),
     }
-    # The responder's view, read alone and in the list.
+    # The admin's view, read alone and in the list.
     status, answer = read()
     assert status == 200, answer
     assert answer["case"]["place"] == PLACE
-    assert listed()[1]["cases"][0]["place"] == PLACE
+    assert listed(ADMIN)[1]["cases"][0]["place"] == PLACE
     # The reporter's own views never carry it: the answer to opening it,
     # reading it, their list, and the same request again.
     assert not place_in(reporters)
     assert not place_in(read(who=HELPER)[1])
     assert not place_in(call("GET", "/api/v1/cases/mine", email=HELPER)[1])
     assert not place_in(call("POST", "/api/v1/cases", body(place=PLACE), email=HELPER)[1])
-    # Another member never: not the case, not the list.
-    assert read(who=THIRD)[0] == 404 and listed(who=THIRD)[0] == 404
+    # Another member never, in this issue: not the case, not the list.
+    assert not place_in(read(who=THIRD)[1]) and not place_in(listed(THIRD)[1])
     # The encounter keeps its own place exactly as it was.
     assert encounter(desk) == before
 
@@ -71,7 +78,7 @@ def test_closing_rounds_the_place_and_drops_the_accuracy(desk, monkeypatch):  # 
     from app import handler
 
     open_case(place=PLACE)
-    assert move("seen")[0] == 200
+    assert read(who=FOURTH)[1]["case"]["status"] == "seen"
     assert stored(desk)["place"]["accuracyM"] == Decimal("6.5")  # still open: exact
 
     writes = []
@@ -90,11 +97,21 @@ def test_closing_rounds_the_place_and_drops_the_accuracy(desk, monkeypatch):  # 
     item = stored(desk)
     assert item["status"] == "closed"
     assert item["place"] == {"lat": Decimal("31.263"), "lon": Decimal("34.802")}
-    # A closed case gives responders the rounded place; the reporter never.
+    # A closed case gives admins the rounded place; the reporter never.
     assert answer["case"]["place"] == ROUNDED
     assert read()[1]["case"]["place"] == ROUNDED
-    assert listed(state="closed")[1]["cases"][0]["place"] == ROUNDED
+    assert listed(ADMIN, state="closed")[1]["cases"][0]["place"] == ROUNDED
     assert not place_in(read(who=HELPER)[1])
+    assert not place_in(read(who=THIRD)[1])
+
+
+def test_two_oks_round_the_place_as_an_admins_close_does(desk):  # noqa: F811
+    open_case(place=PLACE)
+    assert ok(THIRD)[0] == 200
+    assert stored(desk)["place"]["accuracyM"] == Decimal("6.5")
+    assert ok(FOURTH)[1]["case"]["outcome"] == "ok"
+    assert stored(desk)["place"] == {"lat": Decimal("31.263"), "lon": Decimal("34.802")}
+    assert read()[1]["case"]["place"] == ROUNDED
 
 
 def test_a_case_with_no_place_works_as_before(desk):  # noqa: F811
@@ -148,8 +165,9 @@ def test_the_place_is_in_no_log_line(desk, caplog):  # noqa: F811
     open_case(place=PLACE)
     call("POST", "/api/v1/cases", body(place={**PLACE, "lat": 91.2625371}), email=THIRD)
     read()
+    read(who=FOURTH)
     listed()
-    move("going")
+    call("PUT", f"/api/v1/cases/{CASE}/going", email=FOURTH)
     move("closed", "treated")
     read()
     logged = caplog.text
@@ -158,8 +176,9 @@ def test_the_place_is_in_no_log_line(desk, caplog):  # noqa: F811
     assert CASE in logged  # the lines are there; only the place is not
 
 
-def test_an_admin_is_a_responder_and_sees_it(desk):  # noqa: F811
+def test_a_member_with_no_mark_never_sees_it(desk):  # noqa: F811
     open_case(place=PLACE)
-    status, answer = read(who=ADMIN)
-    assert status == 200, answer
-    assert answer["case"]["place"] == PLACE
+    for who in (THIRD, FOURTH):
+        status, answer = read(who=who)
+        assert status == 200, answer
+        assert not place_in(answer)
