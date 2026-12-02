@@ -77,20 +77,28 @@ enum AppTab: String, CaseIterable {
     case feed, scan, social
 }
 
+/// One opening of Scan's cover, and the mode it opens in.
+struct ScanOpening: Identifiable {
+    let id = UUID()
+    let asCase: Bool
+}
+
 struct TabsView: View {
     let world: World
     @ObservedObject var session: Session
     let me: Me
     @State private var tab: AppTab = .feed
-    @State private var scanning = false
-    /// Scan opened by "Report emergency": in its case mode.
-    @State private var scanAsCase = false
+    /// Scan, open over the tabs: in its case mode when "Report emergency"
+    /// opened it. One value, read by the cover as it opens: a second
+    /// `@State` read inside an `isPresented:` cover was the value before
+    /// the tap, and Scan opened outside its case mode (the walk,
+    /// 2026-12-02).
+    @State private var scanning: ScanOpening?
 
     var body: some View {
         TabView(selection: Binding(get: { tab }, set: { chosen in
             if chosen == .scan {
-                scanning = true
-                scanAsCase = false
+                scanning = ScanOpening(asCase: false)
                 world.trail.mark("tab: scan")
             } else {
                 tab = chosen
@@ -100,8 +108,7 @@ struct TabsView: View {
                 // Its "+" opens Scan too: until the composer is reached
                 // from there, a new post starts with the camera.
                 FeedView(world: world, session: session, me: me) { asCase in
-                    scanAsCase = asCase
-                    scanning = true
+                    scanning = ScanOpening(asCase: asCase)
                     world.trail.mark(asCase ? "feed: report emergency" : "feed: new post")
                 }
             }
@@ -114,10 +121,10 @@ struct TabsView: View {
         }
         .tint(.orange)
         .tabBarMinimizeBehavior(.onScrollDown)
-        .fullScreenCover(isPresented: $scanning) {
+        .fullScreenCover(item: $scanning) { opening in
             // The terms are asked over the camera too: a dialog of the
             // tabs' cannot show while the cover is up.
-            ScanView(world: world, session: session, asCase: scanAsCase)
+            ScanView(world: world, session: session, asCase: opening.asCase)
                 .termsDialog(session)
         }
         .onChange(of: tab) { _, opened in
