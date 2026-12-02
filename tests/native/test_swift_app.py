@@ -633,6 +633,37 @@ def test_a_posts_menu_deletes_ones_own_and_reports_anyone_elses():
     assert report.count("Ulid.make(") == 1
 
 
+def test_a_deleted_post_leaves_every_list_and_the_server_is_always_asked():
+    """The owner on build 134 (2026-12-02): "I can't delete some posts that
+    I did." Only the list a post was deleted in let it go; Feed, which never
+    reads itself again unasked, kept it."""
+    feed = sources()["FeedView.swift"]
+    delete = feed.split("func delete(_ post: Post) async {")[1].split("\n    }\n")[0]
+    # Asked whether or not the card is still in this list.
+    assert "guard let index = place(of: post.id) else { return }" not in delete
+    assert "try await world.backend.deletePost(postId: post.id)" in delete
+    # Told to every list once the server took it.
+    told = delete.split("try await world.backend.deletePost(postId: post.id)")[1].split("} catch {")[0]
+    assert "Posts.post(deleted: post.id)" in told
+    actions = feed.split("struct PostActions: ViewModifier {")[1].split("private var noteShown")[0]
+    assert ".onReceive(NotificationCenter.default.publisher(for: Posts.deleted))" in actions
+    assert "model.forget(postId)" in actions and "model.forgetDeleted()" in actions
+    # A list read again leaves it out, the first page and the next ones.
+    assert "cards = Posts.kept(page.cards)" in feed
+    assert "cards += Posts.kept(page.cards).filter { !known.contains($0.id) }" in feed
+    # The lists that show one's own posts all have the actions.
+    for name in ("MyPostsView.swift", "PersonView.swift", "CatView.swift"):
+        assert ".postActions(" in sources()[name], name
+    # A single photo takes no touch: clipped, it reached over the menu.
+    card = feed.split("struct PostCard: View {")[1]
+    single = card.split("if post.photos.count == 1 {")[1].split("} else {")[0]
+    assert ".allowsHitTesting(false)" in single
+    # The server decides from each post, not from an index's copy.
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    for route in ("_my_posts", "_user_posts", "_get_feed", "_cat_posts"):
+        assert "_posts_now(" in python_function(handler, route), route
+
+
 def test_the_reasons_are_the_servers_with_the_web_apps_words():
     from common import reports
 
@@ -3110,10 +3141,11 @@ def test_a_vote_card_is_read_field_by_field_as_the_server_writes_it():
     post = models.split("static func post(_ json")[1].split("\n    }\n")[0]
     assert 'if let type = json["type"] as? String, type != "post" { return nil }' in post
     # More pages add what the earlier ones did not carry, by card; a
-    # refresh puts the server's page in place whole.
+    # refresh puts the server's page in place whole, less the posts the
+    # member deleted this launch.
     feed = sources()["FeedView.swift"]
-    assert "cards += page.cards.filter { !known.contains($0.id) }" in feed
-    assert "cards = page.cards" in feed
+    assert "cards += Posts.kept(page.cards).filter { !known.contains($0.id) }" in feed
+    assert "cards = Posts.kept(page.cards)" in feed
     # The share is a whole percent as JavaScript's Math.round makes it.
     assert "Int((Double(option.votes) / Double(total) * 100).rounded())" in models
     assert "Math.round((o.votes / poll.total) * 100)" in (REPO / "web" / "social" / "feed.js").read_text()
