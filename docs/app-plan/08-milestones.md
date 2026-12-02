@@ -1543,6 +1543,27 @@ What landed before the list below is in the roadmap.
   their data (`10-lost.md`). No change to the API. Pictured in a
   simulator only (`home`, `home-search`, `home-folded`, `home-help`,
   `home-help-menu`, `home-help-responder`): not tried on a phone yet.
+- **The gallery, a cat's page and the cat map, the v4 design** (#231,
+  built 2026-12-02; `docs/ui-v4-spec.md`, §6, §7 and §9a, on the Swift
+  app). The gallery, pushed from Feed: two columns of masonry, each cat
+  its photo and its name alone, no cat of the day; the bar's "Search"
+  pill and the sort menu, Most met (the cat's posts: the API counts no
+  other meeting), Recently seen, Highest GPA and Name. A cat's page: the
+  cover across the top, the name, a likes pill (a count: there is no
+  like of a cat) and a GPA pill that opens nothing yet (grading is #234,
+  the owner's), About with Posts and Last seen, the feeding card (the
+  app's own), the name poll (48 pt rows, the shares only after the
+  member votes, "Suggest a name" in an alert, hidden once an admin set
+  the name), and Met by with "See all", the cat's posts on the feed's
+  card. No place name, coat or "You met" on it any more (§1). The map
+  opens from a cat's page only: muted, no controls, each lived-in place
+  a soft orange glow, the cats as photos, the chosen one larger with an
+  orange ring, a filter pill with ✕ for every cat, a card that opens
+  the cat, and locate-me, which asks for the phone's place only when
+  tapped and keeps nothing. No change to the API or the project.
+  Pictured in a simulator only (`cats`, `cats-sort`, `cat`,
+  `cat-about`, `cat-poll`, `cat-scrolled`, `cat-post`, `map`,
+  `map-other`, `map-every-cat`): not tried on a phone yet.
 
 ---
 
