@@ -1,11 +1,12 @@
-"""Cases (H4, the part with no clock): what a case tells whose phone, and
-"nobody has looked yet" in what the reporter reads (09-cases.md, "Telling
-the responders").
+"""Cases (H4, the part with no clock, kept working by H6): what a case
+tells whose phone, and "nobody has looked yet" in what the reporter reads
+(09-cases.md, "Telling the volunteers"). There are no responders since
+H6: a new case is told to the admins until the volunteers' switch comes.
 
 Runs the member API, the desk's API and the events Lambda together, with
 tests/events/stream.py where the table's stream would be and a list where
-Apple would be (`events._deliver`). HELPER and THIRD are in the circle,
-FOURTH is a responder, ADMIN an admin (a responder while the flag is on).
+Apple would be (`events._deliver`). HELPER reports; THIRD and FOURTH are
+members with no mark; ADMIN is an admin.
 """
 
 import sys
@@ -18,9 +19,8 @@ from common import cases
 from events import handler as events
 from tests.events.stream import Stream, _image
 
-from .test_cases import mark
 from .test_cases_open import CASE
-from .test_cases_respond import desk, move, open_case, say  # noqa: F401  (the fixture)
+from .test_cases_respond import close, desk, going, ok, open_case, read, say  # noqa: F401
 from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 from .test_posts import OTHER_SESSION, campus  # noqa: F401
@@ -87,15 +87,16 @@ _real_deliver = events._deliver
 
 
 def test_a_seeded_case_tells_exactly_these_people_these_words(phones):
-    """The issue's own sequence: opened, seen, a message each way, closed."""
+    """Opened, seen, a message each way, going, closed."""
     open_case(text="Bleeding by the library, near the third bench")
-    assert settle(phones) == [(ADMIN, NEW), (FOURTH, NEW)]  # never the reporter
+    assert settle(phones) == [(ADMIN, NEW)]  # the admins, never the reporter
 
-    # Before any responder has acted, the reporter's message goes to all.
+    # Before anyone has acted, the reporter's message goes to the admins.
     assert say("Still here", who=HELPER)[0] == 200
-    assert settle(phones) == [(ADMIN, MESSAGE), (FOURTH, MESSAGE)]
+    assert settle(phones) == [(ADMIN, MESSAGE)]
 
-    assert move("seen")[0] == 200
+    # The first other member to read it makes it seen.
+    assert read(who=FOURTH)[1]["case"]["status"] == "seen"
     assert settle(phones) == [(HELPER, SEEN)]
 
     # Now FOURTH has acted: the reporter's next message is FOURTH's alone.
@@ -104,10 +105,33 @@ def test_a_seeded_case_tells_exactly_these_people_these_words(phones):
     assert say("On my way, five minutes", who=FOURTH)[0] == 200
     assert settle(phones) == [(HELPER, MESSAGE)]
 
-    assert move("going")[0] == 200
+    assert going(FOURTH)[0] == 200
     assert settle(phones) == [(HELPER, GOING)]
-    assert move("closed", "vet")[0] == 200
+    # A second "I'm going" is no move.
+    assert going(THIRD)[0] == 200
+    assert settle(phones) == []
+    # THIRD said they are going: they hear the reporter too.
+    assert say("Thank you both", who=HELPER)[0] == 200
+    assert settle(phones) == [(FOURTH, MESSAGE), (THIRD, MESSAGE)]
+    assert close("vet")[0] == 200
     assert settle(phones) == [(HELPER, CLOSED)]
+
+
+def test_two_oks_tell_the_reporter_it_closed(phones):
+    open_case()
+    settle(phones)
+    assert ok(THIRD)[0] == 200
+    assert settle(phones) == []
+    assert ok(FOURTH)[1]["case"]["outcome"] == "ok"
+    assert settle(phones) == [(HELPER, CLOSED)]
+
+
+def test_a_deleted_case_tells_nobody(phones):
+    open_case()
+    say("Words", who=FOURTH)
+    settle(phones)
+    assert call("DELETE", f"/api/v1/cases/{CASE}", email=HELPER)[0] == 200
+    assert settle(phones) == []
 
 
 def test_a_push_carries_the_case_and_nothing_anyone_wrote(phones):
@@ -118,7 +142,7 @@ def test_a_push_carries_the_case_and_nothing_anyone_wrote(phones):
     phones["stream"].settle()
     say("Words of a message", who=HELPER)
     phones["stream"].settle()
-    move("seen")
+    read(who=FOURTH)
     phones["stream"].settle()
     assert phones["sent"]
     for push in phones["sent"]:
@@ -141,16 +165,16 @@ def test_a_push_carries_the_case_and_nothing_anyone_wrote(phones):
 
 
 def test_a_case_is_told_past_the_days_cap(phones):
-    reporter, responder = phones["id"][HELPER], phones["id"][FOURTH]
-    for who in (reporter, responder):
+    reporter, admin = phones["id"][HELPER], phones["id"][ADMIN]
+    for who in (reporter, admin):
         for n in range(events.PUSH_DAILY_CAP):
             assert events.notify(who, "friendPosted", f"post:P{n}", name="Maya") is True
         assert events.notify(who, "friendPosted", "post:P-over", name="Maya") is False
     phones["sent"].clear()
 
     open_case()
-    assert (FOURTH, NEW) in settle(phones)
-    move("seen")
+    assert settle(phones) == [(ADMIN, NEW)]
+    read(who=FOURTH)
     assert settle(phones) == [(HELPER, SEEN)]
     # Not counted in the day either: the cap is still five.
     day = datetime.now(UTC).strftime("%Y-%m-%d")
@@ -159,11 +183,11 @@ def test_a_case_is_told_past_the_days_cap(phones):
 
 
 def test_notifications_off_means_none_of_a_cases_either(phones):
-    for who in (FOURTH, HELPER):
+    for who in (ADMIN, HELPER):
         assert call("PATCH", "/api/v1/me", {"notifications": False}, email=who)[0] == 200
     open_case()
-    assert settle(phones) == [(ADMIN, NEW)]
-    move("seen")
+    assert settle(phones) == []
+    read(who=FOURTH)
     assert settle(phones) == []
 
 
@@ -179,7 +203,7 @@ def test_with_the_cases_flag_or_push_off_nothing_is_told(phones, monkeypatch, of
     phones["stream"].settle()
     say("Hello", who=HELPER)
     phones["stream"].settle()
-    move("seen")
+    read(who=FOURTH)
     say("Coming", who=FOURTH)
     phones["stream"].settle()
     assert phones["sent"] == []
@@ -198,39 +222,35 @@ def test_each_change_is_told_once_however_often_it_is_delivered(phones):
     }
     for _ in range(3):
         assert events.handler({"Records": [record]}, None) == {"batchItemFailures": []}
-    assert told(phones) == [(ADMIN, NEW), (FOURTH, NEW)]
+    assert told(phones) == [(ADMIN, NEW)]
     phones["stream"].settle()  # the stream's own delivery of the same change
     assert told(phones) == []
 
 
-def test_a_responder_whose_mark_goes_is_told_no_more(phones):
-    assert mark(phones, FOURTH, responder=False)[0] == 200
-    profile = phones["social"].get_item(
-        Key={"PK": f"USER#{phones['id'][FOURTH]}", "SK": "PROFILE"}
-    )["Item"]
-    assert "GSI1PK" not in profile and "GSI1SK" not in profile
+def test_a_profile_marked_a_responder_before_h6_is_told_no_more(phones):
+    """The old pointer on GSI1 (`CASESRESPONDERS`) is no longer read."""
+    phones["social"].update_item(
+        Key={"PK": f"USER#{phones['id'][FOURTH]}", "SK": "PROFILE"},
+        UpdateExpression="SET casesResponder = :t, GSI1PK = :r, GSI1SK = :id",
+        ExpressionAttributeValues={
+            ":t": True,
+            ":r": "CASESRESPONDERS",
+            ":id": phones["id"][FOURTH],
+        },
+    )
     open_case()
     assert settle(phones) == [(ADMIN, NEW)]
 
 
-def test_the_responders_are_read_from_one_index_not_a_scan(phones, monkeypatch):
-    """The desk puts a responder's profile on GSI1 (`CASESRESPONDERS`); the
-    admins come from the allowlist's index. Nothing scans."""
-    profile = phones["social"].get_item(
-        Key={"PK": f"USER#{phones['id'][FOURTH]}", "SK": "PROFILE"}
-    )["Item"]
-    assert (profile["GSI1PK"], profile["GSI1SK"]) == (
-        cases.RESPONDERS_INDEX,
-        phones["id"][FOURTH],
-    )
-    assert events.RESPONDERS_INDEX == cases.RESPONDERS_INDEX
+def test_the_admins_are_read_from_one_index_not_a_scan(phones, monkeypatch):
+    """The admins come from the allowlist's index. Nothing scans."""
 
     def no_scan(*_, **__):
         raise AssertionError("the table was scanned")
 
     monkeypatch.setattr(events.social_table, "scan", no_scan, raising=False)
     monkeypatch.setattr(events.data_table, "scan", no_scan, raising=False)
-    assert events._responders() == {phones["id"][ADMIN], phones["id"][FOURTH]}
+    assert events._admins() == {phones["id"][ADMIN]}
 
 
 def test_an_admin_who_opens_a_case_is_not_told_of_it(phones):
@@ -246,9 +266,9 @@ def test_an_admin_who_opens_a_case_is_not_told_of_it(phones):
         }
     )
     open_case(who=ADMIN, sessionId=OTHER_SESSION, photoIds=[ADMIN_PHOTO])
-    assert settle(phones) == [(FOURTH, NEW)]
-    # And a responder who moves the case of an admin tells the admin.
-    assert move("seen")[0] == 200
+    assert settle(phones) == []
+    # And a member who reads the case of an admin tells the admin.
+    assert read(who=FOURTH)[1]["case"]["status"] == "seen"
     assert settle(phones) == [(ADMIN, SEEN)]
 
 
@@ -258,7 +278,7 @@ def test_a_case_cannot_be_told_when_the_sender_cannot_be_loaded(phones, monkeypa
     monkeypatch.setitem(sys.modules, "events.push", None)
     open_case()
     phones["stream"].settle()  # asserts the Lambda reported no failed record
-    assert move("seen")[0] == 200
+    assert read(who=FOURTH)[0] == 200
     phones["stream"].settle()
 
 
@@ -280,8 +300,8 @@ def clock(monkeypatch):
 
 
 def _views(who=HELPER, responder=FOURTH):
-    """The case as its reporter reads it, in their list, and in the
-    responders' open list."""
+    """The case as its reporter reads it, in their list, and in another
+    member's list of open cases (the list is not a reading of the page)."""
     one = call("GET", f"/api/v1/cases/{CASE}", email=who)[1]["case"]
     (mine,) = call("GET", "/api/v1/cases/mine", email=who)[1]["cases"]
     (listed,) = call("GET", "/api/v1/cases", email=responder)[1]["cases"]
@@ -300,7 +320,7 @@ def test_waiting_turns_overdue_at_two_hours_and_goes_once_seen(desk, clock):  # 
     for view in _views():
         assert view["waiting"] == {"since": _at(T0), "overdue": True}
 
-    assert move("seen")[0] == 200
+    assert read(who=FOURTH)[1]["case"]["status"] == "seen"
     for view in _views():
         assert view["waiting"] is None
 
