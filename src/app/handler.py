@@ -10,7 +10,8 @@ keep the write order of spec §10.
 Since milestone F4: who you are (`GET /me`, which makes your account on
 the first call) and accepting the terms. Since B2: the cats. Since B3a:
 posts, likes and the feed. Since B3b: what a person met, on `/me` and on
-each cat. Since B6: new-cat proposals, and posts held until an admin
+each cat (and since 2026-12-02 every cat at once, `/me/cats`, the app's
+collection). Since B6: new-cat proposals, and posts held until an admin
 decides one. Each later milestone adds its routes to ROUTES.
 
 With the `social` flag off (production until the app opens), every route
@@ -906,12 +907,46 @@ def _met(user, cat_id):
     item = tables.get_one(social_table, user["PK"], f"MET#{cat_id}")
     if item is None:
         return None
+    return _met_counts(item)
+
+
+def _met_counts(item):
+    """A `MET#` item as the app reads it, on a cat's page and in the
+    collection alike."""
     return {
         "encounters": _number(item.get("encounters")),
         "days": _number(item.get("days")),
         "firstDay": item.get("firstDay"),
         "lastDay": item.get("lastDay"),
     }
+
+
+def _my_cats(user, **_):
+    """`GET /me/cats`: every cat the caller met, the one met last first, each
+    `{catId, encounters, days, firstDay, lastDay}`: the app's collection.
+
+    The caller's `MET#` items, which the events Lambda keeps from their
+    encounters (the label, else their own pick or post's claim; nothing for
+    a rejected one), in one Query. A cat that is gone (deleted, or merged
+    into another) is left out: its item goes a moment after the label
+    moves, and a slot for no cat would never fill. Every cat listed is
+    public (`GET /cats` lists them all). Names and covers are `GET /cats`',
+    which the phone already holds for the gallery, and which is also every
+    slot of the collection, met or not; so nothing here signs a photo."""
+    met = tables.query_all(
+        social_table,
+        KeyConditionExpression=Key("PK").eq(user["PK"])
+        & Key("SK").begins_with("MET#"),
+    )
+    there = {
+        cat["catId"]
+        for cat in _batch_get(
+            data_table, [{"PK": f"CAT#{m['catId']}", "SK": "META"} for m in met]
+        )
+    }
+    met = [m for m in met if m["catId"] in there]
+    met.sort(key=lambda m: (m.get("lastDay") or "", m["catId"]), reverse=True)
+    return {"cats": [{"catId": m["catId"], **_met_counts(m)} for m in met]}
 
 
 # --------------------------------------------------------------------------
@@ -3504,6 +3539,7 @@ ROUTES = (
     ("PUT", rf"^/api/v1/posts/(?P<post_id>{ID})/like$", _like, "user"),
     ("DELETE", rf"^/api/v1/posts/(?P<post_id>{ID})/like$", _unlike, "user"),
     ("GET", r"^/api/v1/me/posts$", _my_posts, "user"),
+    ("GET", r"^/api/v1/me/cats$", _my_cats, "user"),
     ("GET", r"^/api/v1/me/invite$", _get_invite, "user"),
     ("GET", r"^/api/v1/achievements$", _get_achievements, "user"),
     ("POST", r"^/api/v1/invites/(?P<code>[a-z0-9]{1,32})/accept$", _accept_invite, "user"),

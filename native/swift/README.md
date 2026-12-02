@@ -19,7 +19,8 @@ cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
 with "Done" or "Post", and the post), Cats (v4: the
-gallery in two columns of masonry with its sort menu, and a cat's page:
+gallery in two columns of masonry with its sort menu, "Collected", the
+member's collection, every cat a slot filled once met, and a cat's page:
 the cover, likes and GPA pills, About, "I fed this cat", the name poll
 and Met by; the map, Apple's, opened on a cat, its habitats glowing and
 the cats as photos), Social (the profile pill, the
@@ -60,6 +61,7 @@ updates and the messages; an admin's "Close…").
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
+| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats", the slots, and their words |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
@@ -186,8 +188,9 @@ defined, one iOS version, nothing that signs.
   adds an older public one), four made-up friends with no real names
   (the first two the authors of the other posts; the fourth left, and
   their page answers `gone`) and a campus of three cats (`StandInBackend`: Shachor is
-  the cat of the day, the member met Mitzi twice, and the third has no
-  name, place, coat, description, grade or meeting), and pictures that are drawn
+  the cat of the day, the member met Mitzi twice (her page and `GET
+  /me/cats` say so alike, so the collection is "1 of 3 cats"), and the
+  third has no name, place, coat, description, grade or meeting), and pictures that are drawn
   (`DrawnPhotos`), so two pictures of one screen are the same picture.
   `-signedOut` starts it with nobody signed in, `-termsRequired` with
   the terms not accepted, `-termsChanged` with terms that changed after
@@ -710,6 +713,45 @@ defined, one iOS version, nothing that signs.
   cats 200 in … ms", "api: cat 200 in … ms", "cats: 3 listed", "cats:
   opened a cat", "cat: all posts", "cat: opened an author", never a
   cat's id, a name or a search word.
+- **The collection** (`CollectionView.swift`; the owner, 2026-12-02:
+  "like Pokémon Go, you collect the cats you met"). The system's
+  segmented `Picker` at the top of the gallery, in both its places (the
+  Scan tab under the camera, and pushed from Feed), switches between
+  **All cats** (the masonry, as above) and **Collected**: "N of M cats"
+  (the cats met of every cat `GET /cats` lists, whatever is searched),
+  then every cat as a square card in a grid of three columns (two at
+  the largest text sizes), in the order the campus got them (the oldest
+  first, `firstSeenAt`, then the id), so a slot keeps its place and
+  fills where it stands; the sort's circle is hidden there. **A cat
+  met** is its cover in colour at radius 20, its name and "met N×", and
+  opens its page on the gallery's stack; VoiceOver hears "Mitzi, met 2
+  times". **A cat not met yet** is its cover greyed and faint, "?" where
+  the name would be (never the name), and VoiceOver hears "A cat not met
+  yet"; a tap opens a small popover, "Meet this cat to collect it.", and
+  nothing else. The search filters the slots by name as it does the
+  masonry. Identifiers: `cats.showing`, `collection.count`,
+  `collection.{catId}`, `collection.retry`. **What it reads:** `GET
+  /me/cats`, the member's `MET#` items (B3b, `docs/data-model.md`),
+  which the events Lambda keeps from their encounters: **the label when
+  an admin gave one, else the member's own pick (or their post's claim
+  when there was no pick)**, and nothing for a rejected encounter. So a
+  pick fills a slot at once, a label that disagrees moves it to the
+  labeled cat, and a rejection empties it. The app joins those with the
+  gallery's `GET /cats` for names and covers (the same `NetPhotos`
+  covers, so they are often in memory already): the list is every slot
+  anyway, met or not, and the server signs nothing for it. A cat met
+  that the list does not hold yet (one approved since it was read)
+  reads the list again. **It is read each time it shows**: switching to
+  it, back from a cat's page, from Scan's camera or from another tab;
+  pulled to refresh; and four seconds after the upload queue goes quiet
+  (`Outbox.busy` going false: an encounter's photos are in and its pick
+  goes with them; the server counts it a second or two later), so a cat
+  just met fills its slot on screen. Nothing is counted on the phone. A
+  read that fails keeps what is on screen; with nothing yet, "Your
+  collection could not be loaded." with Try again. The first-met date
+  is not on the card: in three columns it does not fit beside "met N×"
+  at larger text sizes, and §1 asks for less text. The trail says "api:
+  my cats 200 in … ms" and "collection: 2 met", never which cat.
 - **The name poll on a cat's page** (`NamePoll.swift`, the web app's
   `web/social/poll.js` and its `poll.*` words; drawn to the v4 design,
   §7, #231), under the feeding card: `GET /cats/{catId}/names`, "Name

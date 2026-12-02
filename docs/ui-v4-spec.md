@@ -52,6 +52,7 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - **No counters for their own sake** ("met 42×", character counters, "from 3 photos").
 - Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting.
 - "Cat of the day" was on that list; the owner asked for it back on 2026-12-02, at the top of the gallery (§6).
+- "met N×" stays off the gallery's tiles and a cat's page. The collection (§6, the owner's "like Pokémon Go", 2026-12-02) shows it on a met cat's card, as he asked.
 
 ## 2. Global rules
 
@@ -150,6 +151,11 @@ On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a 
   - `Menu { Picker("Sort by", selection: $sort) { … }.pickerStyle(.inline) } label: { Image(systemName: "arrow.up.arrow.down") }`.
   - Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**. A checkmark marks the current one.
   - Changing the sort re-flows the masonry with a spring.
+- **Collected** (the owner, 2026-12-02: "like Pokémon Go, you collect the cats you met"): a native segmented `Picker` at the top of the gallery, **All cats** · **Collected**.
+  - Collected: "N of M cats", then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
+  - A cat met: its photo in colour, its name and "met N×"; tap → its profile (§7). VoiceOver: "Hummus, met 3 times".
+  - A cat not met yet: its photo greyed and faint, **"?"** in place of the name, never the name. Tap → a small popover, "Meet this cat to collect it.". VoiceOver: "A cat not met yet".
+  - Read each time it shows, pulled to refresh, and again a moment after the upload queue goes quiet, so a cat just met fills its slot. Data: `GET /api/v1/me/cats` joined with `GET /cats`.
 
 ## 7. Cat profile — `50:345`
 

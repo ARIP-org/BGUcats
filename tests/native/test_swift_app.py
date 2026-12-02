@@ -1645,6 +1645,121 @@ def test_the_trail_marks_the_cats_and_never_which():
                 assert who not in taken.replace("kind", ""), mark
 
 
+# ------------------------------------------------- Cats, the collection
+
+
+def test_the_collection_calls_the_servers_route_and_reads_what_it_sends():
+    # GET /api/v1/me/cats (the owner, 2026-12-02: "like Pokémon Go"): the
+    # app calls the route the server has, a member's own like /me/posts,
+    # named for the trail by its kind, and reads every field it writes.
+    handler = (REPO / "src" / "app" / "handler.py").read_text()
+    route = re.search(r'\("GET", r"\^/api/v1(/me/cats)\$", _my_cats, "user"\)', handler)
+    assert route, "the member API has no GET /me/cats for members"
+    assert '("GET", r"^/api/v1/me/posts$", _my_posts, "user")' in handler
+    live = sources()["Backend.swift"].split("final class StandInBackend")[0]
+    assert f'Read.meCats(try await call("GET", "{route[1]}", as: "my cats"))' in live
+    assert 'base: String = "/api/v1"' in live
+    protocol = live.split("protocol Backend {")[1].split("\n}\n")[0]
+    assert "func meCats() async throws -> [String: Met]" in protocol
+    sent = python_function(handler, "_my_cats") + python_function(handler, "_met_counts")
+    reader = sources()["Models.swift"].split("static func meCats(")[1].split("\n    }\n")[0]
+    for key in ("catId", "encounters", "days", "firstDay", "lastDay"):
+        assert f'"{key}"' in sent, key
+        assert f'cat["{key}"]' in reader, key
+    assert 'json["cats"]' in reader and '"cats": [' in python_function(handler, "_my_cats")
+    # One Query of the member's own items, and names and covers from GET
+    # /cats, which the phone holds: nothing signed, no cat's photos read.
+    mine = python_function(handler, "_my_cats")
+    assert 'Key("SK").begins_with("MET#")' in mine and "_photos_of" not in mine
+    plan = (REPO / "docs" / "app-plan" / "04-api.md").read_text()
+    assert "| `GET /me/cats` |" in plan
+
+
+def test_the_collection_is_every_cat_a_slot_filled_once_met():
+    code = sources()
+    view, gallery = code["CollectionView.swift"], code["CatsView.swift"]
+    # The control at the top of the gallery: the system's segmented
+    # Picker, as Friends' "This month · All time", in the owner's words.
+    assert "Picker(CollectionWords.showing, selection: $showing) {" in gallery
+    assert ".pickerStyle(.segmented)" in gallery and '.accessibilityIdentifier("cats.showing")' in gallery
+    assert 'static let all = "All cats"' in view and 'static let collected = "Collected"' in view
+    loaded = gallery.split("case .loaded:")[1].split("\n    }\n")[0]
+    assert loaded.index("showingPicker") < loaded.index("if showing == .collected {") < loaded.index("Masonry(columns: 2, spacing: 12) {")
+    # "N of M cats": the cats met of every cat listed, whatever is searched.
+    assert '"\\(met) of \\(all) \\(all == 1 ? "cat" : "cats")"' in view
+    assert "CollectionWords.count(CatCollection.collected(cats, met: met), of: cats.count)" in view
+    assert '.accessibilityIdentifier("collection.count")' in view
+    # Every cat is a slot: one met opens its page, on the gallery's stack
+    # (its own, or Feed's when pushed from there), in colour with its name
+    # and "met N×"; one not met is "?" and never its name, and a tap only
+    # says how to fill it.
+    grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
+    met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
+    assert "NavigationLink(value: CatRoute(id: slot.cat.id))" in met_branch
+    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos)" in met_branch
+    assert "UnmetSlot(cat: slot.cat, photos: world.photos)" in grid.split("if let times = slot.met {")[1].split("} else {")[1]
+    assert ".navigationDestination(for: CatRoute.self)" in gallery and ".navigationDestination(for: CatRoute.self)" in code["FeedView.swift"]
+    met_slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
+    assert "Text(cat.shownName)" in met_slot and "Text(CollectionWords.met(met.encounters))" in met_slot
+    assert '"met \\(times)×"' in view
+    assert "grayscale" not in met_slot
+    unmet = view.split("private struct UnmetSlot: View {")[1].split("\n}\n")[0]
+    assert 'static let unknown = "?"' in view and "Text(CollectionWords.unknown)" in unmet
+    for named in ("shownName", "cat.name", "NavigationLink", "CatRoute"):
+        assert named not in unmet, named
+    assert ".grayscale(1)" in unmet and ".popover(isPresented: $hinted)" in unmet
+    assert 'static let hint = "Meet this cat to collect it."' in view
+    # VoiceOver: "Hummus, met 3 times" and "A cat not met yet"; each slot
+    # its identifier on the element itself.
+    assert '"\\(name), met \\(times) \\(times == 1 ? "time" : "times")"' in view
+    assert ".accessibilityLabel(CollectionWords.spoken(slot.cat.shownName, times: times.encounters))" in met_branch
+    assert 'static let notMet = "A cat not met yet"' in view and ".accessibilityLabel(CollectionWords.notMet)" in unmet
+    assert met_branch.count('.accessibilityIdentifier("collection.\\(slot.cat.id)")') == 1
+    assert unmet.count('.accessibilityIdentifier("collection.\\(cat.id)")') == 1
+    # A slot keeps its place: the order the campus got its cats, not the
+    # gallery's sort, which is hidden while the collection shows.
+    assert "a.firstSeenAt, b.firstSeenAt" in view.split("static func slots(")[1]
+    assert "if showing == .all {\n                    ToolbarItem(placement: .topBarTrailing) {\n                        sortMenu" in gallery
+    # Dynamic Type: two columns at the largest sizes; the design's spring,
+    # a cross-fade with Reduce Motion.
+    assert "count: typeSize.isAccessibilitySize ? 2 : 3" in grid
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)" in grid
+
+
+def test_the_collection_is_read_again_each_time_it_shows():
+    code = sources()
+    view, gallery = code["CollectionView.swift"], code["CatsView.swift"]
+    # Back from a cat's page, from Scan's camera or from another tab; when
+    # pulled; and a moment after the upload queue goes quiet, when the
+    # pick of a cat just met has gone.
+    assert "CollectionGrid(world: world, cats: model.cats, search: words, collection: collection)\n                            .task {\n                                await readCollection()" in gallery
+    assert "if showing == .collected {\n                    await collection.refresh()" in gallery.split(".refreshable {")[1]
+    assert "let read = try await world.backend.meCats()" in view
+    assert ".onChange(of: outbox.busy) { was, now in" in view and "if was && !now {" in view
+    # A cat met that the list does not hold yet reads the list again.
+    assert "if let met = collection.met, CatCollection.newer(met, than: model.cats) {\n            await model.refresh()" in gallery
+    # Nothing is counted on the phone; what is on screen stays when a read
+    # fails, and a failure with nothing on screen says so, with Try again.
+    model = view.split("final class CollectionModel: ObservableObject {")[1].split("\n}\n")[0]
+    assert "if FeedModel.signInEnded(error) { return }" in model
+    assert '.accessibilityIdentifier("collection.retry")' in view
+    assert 'static let failed = "Your collection could not be loaded."' in view
+    # The trail says how many, never which cat or whose.
+    marks = re.findall(r"trail\.mark\((.*)\)", view)
+    assert marks == ['"collection: \\(read.count) met"']
+    # The gallery itself is still the masonry: the grid lives apart.
+    assert "LazyVGrid(" in view and "LazyVGrid(" not in gallery
+
+
+def test_the_stand_in_member_met_one_cat_of_three_as_her_page_says():
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    collection = stand_in.split("func meCats() async throws -> [String: Met] {")[1].split("\n    }\n")[0]
+    assert "try await reach()" in collection
+    assert '["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]' in collection
+    page = stand_in.split("func cat(id: String)")[1].split("func catPosts")[0]
+    assert "met: Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))" in page
+
+
 # ------------------------------------------------------- Cats, the name poll
 
 
