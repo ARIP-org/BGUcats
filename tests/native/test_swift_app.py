@@ -658,22 +658,22 @@ def test_every_screen_is_kept_in_light_and_in_dark():
     for name in ("cats", "cats-search", "cats-search-none", "cat", "cat-post", "cat-unnamed"):
         assert f'keep(app, "{name}-\\(look)")' in tests, name
     assert "cats(app, look: look)" in tests.split("private func walk(")[1].split("private func cats(")[0]
-    # Scan a cat, in its four states (issue 125), then the cat, the post,
-    # "Posted" and the feed with the post first (issue 133).
+    # Scan a cat (docs/ui-v4-spec.md, §12 to §16): the camera empty and
+    # with photos, "Which cat is it?", the cat met while a photo retries
+    # and once all are sent, the post, and the feed with the post first.
     assert 'func testScanInLight()' in tests and 'func testScanInDark()' in tests
     for name in (
-        "scan-empty",
-        "scan-photos",
-        "scan-retrying",
-        "scan-sent",
-        "scan-which-cat",
-        "scan-post",
-        "scan-posted",
+        "camera-empty",
+        "camera-photos",
+        "which-cat",
+        "met-retrying",
+        "met",
+        "post",
         "home-after-post",
-        # A cat that isn't here: the form, "Posted" after "Add & post", and
-        # the feed with that post first (issue 141).
-        "scan-new-cat",
-        "scan-new-cat-posted",
+        # A new cat: its sheet, the new cat met, and the feed with its post
+        # first (issue 141).
+        "which-new-cat",
+        "met-new-cat",
         "home-after-new-cat",
     ):
         assert f'keep(app, "{name}-\\(look)")' in tests, name
@@ -1038,8 +1038,7 @@ def test_a_post_refused_for_good_outlives_a_launch_until_its_flow_ends():
 
 
 def test_the_terms_come_before_post_sends_anything():
-    page = sources()["ScanPages.swift"].split("struct PostPage")[1]
-    action = page.split("private func post() async")[1]
+    action = sources()["ScanView.swift"].split("private func post() async")[1].split("\n    }\n")[0]
     assert action.index("session.termsFirst()") < action.index("outbox.finish(")
     # The post's id is made once and kept before the post is queued.
     assert "flow.postId = flow.postId ?? Ulid.make()" in action
@@ -1070,14 +1069,17 @@ def test_a_description_is_counted_as_the_server_counts_it():
     # points. Counted the Swift way, 200 of them passed on the phone and the
     # post was refused for good.
     code = sources()
-    flow, page = code["ScanFlow.swift"], code["ScanPages.swift"]
+    flow = code["ScanFlow.swift"]
+    page = code["ScanScreens.swift"].split("struct NewPostScreen")[1]
+    scan = code["ScanView.swift"]
     assert "text.precomposedStringWithCompatibilityMapping.unicodeScalars.count" in flow
     assert "ScanFlow.length(text) <= ScanFlow.textLimit" in flow
     assert "text.count <= ScanFlow.textLimit" not in flow
     assert "ScanFlow.length(now) > ScanFlow.textLimit" in page and "text = ScanFlow.cut(now)" in page
     assert 'Text("\\(ScanFlow.length(text))/\\(ScanFlow.textLimit)")' in page
-    assert "flow.text = ScanFlow.cut(text)" in page
-    assert "prefix(ScanFlow.textLimit)" not in page and "text.count" not in page
+    assert "flow.text = ScanFlow.cut(text)" in scan
+    for text in (page, scan):
+        assert "prefix(ScanFlow.textLimit)" not in text and "text.count" not in text
 
 
 def test_a_post_sent_before_a_launch_says_it_was_sent_after_it():
@@ -1090,10 +1092,15 @@ def test_a_post_sent_before_a_launch_says_it_was_sent_after_it():
 
 
 def test_the_post_pages_use_the_web_apps_words():
+    # Scan's screens after "Ready" (docs/ui-v4-spec.md, §13 to §16) say
+    # what the web app says, where the design has words of its own
+    # ("Which cat is it?", "Browse all", "Location") those.
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
-    page = sources()["ScanPages.swift"]
-    for key in ("scan.which", "scan.location", "scan.locationOn", "scan.locationOff", "scan.post", "scan.descriptionHint", "feed.search", "cat.noName"):
+    page = sources()["ScanScreens.swift"]
+    for key in ("scan.locationOn", "scan.locationOff", "scan.post", "scan.descriptionHint", "scan.newPost", "scan.newCat", "feed.search"):
         assert f'"{words[key]}"' in page, key
+    for design in ('"Which cat is it?"', '"Browse all"', '"Location"', '"Add cat"', '"Done"', '"Meet \\($0.shownName)"'):
+        assert design in page, design
 
 
 def test_a_post_made_a_moment_ago_says_just_now_as_the_web_app_does():
@@ -1161,7 +1168,8 @@ def test_a_new_cat_or_not_sure_sends_a_pick_only_to_a_guess_shown():
     # With no model nothing was shown, and a pick that shows nothing is
     # refused (400); the web app sends none either (`endingWrites`). With
     # the model's guess shown, "new" and "unsure" are answers to it, which
-    # the server takes (`PICK_CHOICES`), and "Just add" sends it too.
+    # the server takes (`PICK_CHOICES`), and "Done" on a new cat sends it
+    # too.
     web = (REPO / "web" / "social" / "scan.js").read_text()
     assert "if (!writes.pick.shown.length) writes.pick = null;" in web
     handler = (REPO / "src" / "admin" / "handler.py").read_text()
@@ -1173,8 +1181,11 @@ def test_a_new_cat_or_not_sure_sends_a_pick_only_to_a_guess_shown():
     assert "let shown = !(guess?.shownIds.isEmpty ?? true)" in flow
     assert "} else if shown && (unsure || proposal != nil) {" in flow
     assert 'guess: guess, choice: unsure ? "unsure" : "new")' in flow
-    adding = code["ScanPages.swift"].split("private func add() async")[1]
-    assert "outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: proposal, post: nil)" in adding
+    done = code["ScanView.swift"].split("private func done() async")[1].split("\n    }\n")[0]
+    assert "outbox.finish(encounterId: flow.encounterId, pick: writes.pick, proposal: writes.proposal, post: nil)" in done
+    # Photos left with no cat said send a pick only if a guess was shown.
+    unsure = code["ScanView.swift"].split("private func sendUnsure() async")[1].split("\n    }\n")[0]
+    assert "if writes.pick != nil {" in unsure and "post: nil" in unsure
 
 
 def test_the_proposal_waits_for_every_photo_and_the_post_for_the_proposal():
@@ -1206,14 +1217,16 @@ def test_the_proposal_waits_for_every_photo_and_the_post_for_the_proposal():
 
 
 def test_the_terms_come_before_just_add_sends_anything():
-    page = sources()["ScanPages.swift"].split("struct NewCatPage")[1].split("struct PostPage")[0]
-    adding = page.split("private func add() async")[1]
-    assert adding.index("session.termsFirst()") < adding.index("outbox.finish(")
+    # "Done" on a new cat sends its proposal, written for the campus: the
+    # terms first, as for every write others read.
+    scan = sources()["ScanView.swift"]
+    done = scan.split("private func done() async")[1].split("\n    }\n")[0]
+    assert done.index("session.termsFirst()") < done.index("outbox.finish(")
     # The proposal's id is made once and kept before it is queued.
     made = "flow.proposalId = flow.proposalId ?? Ulid.make()"
-    assert made in adding and adding.index(made) < adding.index("outbox.keepFlow(flow)") < adding.index("outbox.finish(")
-    # "Add & post" asks nothing yet: "Post" asks, and queues both.
-    post = sources()["ScanPages.swift"].split("struct PostPage")[1].split("private func post() async")[1]
+    assert made in done and done.index(made) < done.index("outbox.keepFlow(flow)") < done.index("outbox.finish(")
+    # "Post" asks, and queues both.
+    post = scan.split("private func post() async")[1].split("\n    }\n")[0]
     assert made in post and post.index("session.termsFirst()") < post.index(made) < post.index("outbox.finish(")
     assert "proposal: writes.proposal, post: made" in post
 
@@ -1243,38 +1256,46 @@ def test_a_kept_new_cat_form_is_checked_before_it_is_used():
 def test_the_new_cat_form_uses_the_web_apps_words():
     words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
     code = sources()
-    page = code["ScanPages.swift"].split("struct NewCatPage")[1].split("struct PostPage")[0]
-    for key in ("scan.newCatTitle", "scan.nameIdeaHint", "scan.coat", "scan.where", "scan.traits", "scan.newCatNote", "scan.addOnly", "scan.addAndPost"):
-        assert f'"{words[key]}"' in page, key
-    assert f'"{words["scan.nameIdea"]} {words["scan.optional"]}"' in page
-    assert f'"{words["scan.newCat"]}"' in code["ScanPages.swift"].split("struct PostPage")[1]
-    assert f'"{words["scan.doneNew"]}"' in code["ScanView.swift"]
-    # The row on "Which cat?" opens it, and no longer says it is not built.
-    which = code["ScanPages.swift"].split("struct WhichCatPage")[1].split("struct CatRow")[0]
-    assert "Not built yet" not in which and "newCat()" in which
+    sheet = code["ScanScreens.swift"].split("struct NewCatSheet")[1].split("struct MetScreen")[0]
+    for key in ("scan.newCatTitle", "scan.nameIdeaHint", "scan.coat", "scan.where", "scan.traits", "scan.newCatNote"):
+        assert f'"{words[key]}"' in sheet, key
+    assert f'"{words["scan.nameIdea"]} {words["scan.optional"]}"' in sheet
+    # The post names the new cat as the web app does.
+    post = code["ScanScreens.swift"].split("struct NewPostScreen")[1]
+    assert f'"{words["scan.newCat"]}"' in post
+    # "New cat" on "Which cat is it?" opens it.
+    which = code["ScanScreens.swift"].split("struct WhichCatSheet")[1].split("struct BrowseAllSheet")[0]
+    assert "Not built yet" not in which and "naming = true" in which and "NewCatSheet(detent: $namingDetent) {" in which
+    # Every answer the server takes: its coats, places and traits.
+    for choices in ("ForEach(Campus.coats)", "ForEach(Campus.places + [Campus.elsewhere])", "ForEach(Campus.traits)"):
+        assert choices in sheet, choices
 
 
 def test_the_trail_marks_a_new_cats_steps_and_never_its_answers():
     code = sources()
-    page = code["ScanPages.swift"]
-    for mark in ("scan: new cat", "scan: new cat, to the post", "scan: new cat added, no post"):
+    page = code["ScanView.swift"]
+    for mark in ("scan: new cat", "scan: post queued\\(claim)"):
         assert f'world.trail.mark("{mark}")' in page, mark
+    assert '"scan: new cat added, no post"' in page
     outbox = code["Outbox.swift"]
     assert 'trail.mark("upload: proposal \\(status)")' in outbox
-    marks = re.findall(r"trail\.mark\((.*)\)", page + outbox)
+    marks = re.findall(r"trail\.mark\((.*)\)", page + code["ScanScreens.swift"] + outbox)
     for mark in marks:
-        for answer in ("nameIdea", "coat", "regionId", "traits", "proposalId", "name"):
+        for answer in ("nameIdea", "coat", "regionId", "traits", "proposalId", "name", "cat.id", "shownName"):
             assert answer not in mark.replace("new cat", ""), mark
+
 
 
 # ------------------------------------------------------------------- Cats
 
 
 def test_the_cats_tab_is_built_on_the_systems_own_controls():
+    # Since the v4 design (docs/ui-v4-spec.md, §3, §6) the gallery is
+    # pushed from Feed's leading circle, on Feed's own stack.
     code = sources()
-    root = code["RootView.swift"]
-    tab = root.split('Tab("Cats"')[1].split("}")[0]
-    assert "CatsView(world: world, session: session)" in tab and "NotBuiltYet" not in tab
+    feed = code["FeedView.swift"]
+    assert "CatsView(world: world, session: session, embedded: true)" in feed
+    assert '.accessibilityIdentifier("feed.gallery")' in feed
     gallery = code["CatsView.swift"]
     for control in ("NavigationStack {", ".navigationDestination(for: CatRoute.self)", ".searchable(", "LazyVGrid(", ".refreshable {", "Menu {", "Picker("):
         assert control in gallery, control
@@ -1327,16 +1348,16 @@ def test_a_cat_is_read_field_by_field_as_the_server_writes_it():
 
 
 def test_which_cat_still_reads_the_cat_it_read():
-    # Cat is widened with defaults, so "Which cat?" builds it as before and
-    # stays as it is (issue 143).
+    # Cat is widened with defaults, so "Which cat is it?" builds it as
+    # before and stays as it is (issue 143).
     code = sources()
     cat = code["Models.swift"].split("struct Cat: Equatable, Identifiable {")[1].split("\n}\n")[0]
     for kept in ("let id: String", "let name: String?", "let cover: URL?"):
         assert kept in cat, kept
     widened = re.findall(r"^    var (\w+): [^=]+= nil$", cat, re.MULTILINE)
     assert set(widened) >= {"coverMedium", "nameSource", "regionId", "coat", "gpa", "posts", "likes", "lastSeenAt", "firstSeenAt"}
-    which = code["ScanPages.swift"].split("struct WhichCatPage")[1].split("struct CatRow")[0]
-    assert "world.backend.cats()" in which
+    listing = code["ScanView.swift"].split("private func loadCats() async")[1].split("\n    }\n")[0]
+    assert "world.backend.cats()" in listing
 
 
 def test_the_sorts_are_the_web_apps_in_its_order_with_its_words():
@@ -2035,8 +2056,11 @@ def test_the_profile_photo_uses_the_camera_the_scan_uses_front_first():
     for name, text in code.items():
         if name != "Camera.swift":
             assert "struct CameraView" not in text, name
-    assert "CameraView(took:" in code["ScanView.swift"]
-    assert "CameraView.available" in code["ScanView.swift"]
+    # Scan has a live camera of its own (docs/ui-v4-spec.md, §12): many
+    # photos in one session, which the system's picker cannot take.
+    assert "@StateObject private var camera = CameraModel()" in code["ScanView.swift"]
+    assert "CameraPreview(session: camera.session" in code["ScanView.swift"]
+    assert "CameraView" not in code["ScanView.swift"]
     profile = code["ProfileView.swift"]
     cover = profile.split(".fullScreenCover(isPresented: $camera) {")[1].split(".alert(")[0]
     assert "CameraView(front: true, took:" in cover and "model.takePhoto(image)" in cover
@@ -3522,12 +3546,11 @@ def test_a_case_rides_the_queue_behind_its_photos_with_an_id_made_once():
 
 def test_cases_show_only_for_the_circle():
     code = sources()
-    scan = code["ScanView.swift"]
-    assert "if session.me?.casesMember == true, let flow = outbox.flow {" in scan
-    assert '.accessibilityIdentifier("scan.case")' in scan
+    met = code["ScanScreens.swift"].split("struct MetScreen")[1].split("struct NewPostScreen")[0]
+    assert "if session.me?.casesMember == true, outbox.flow != nil {" in met
     # A line, not a question: no alert, no badge.
-    line = scan.split("@ViewBuilder private var caseLine: some View {")[1].split("\n    }\n")[0]
-    assert ".alert" not in line and ".badge" not in line
+    line = met.split("if session.me?.casesMember == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
+    assert "CasesWords.line" in line and ".alert" not in line and ".badge" not in line
     profile = code["ProfileView.swift"]
     assert "if me.casesMember {\n                        NavigationLink {\n                            MyCasesView(world: world, session: session)" in profile
     assert [name for name, text in code.items() if "MyCasesView(" in text and name != "Cases.swift"] == ["ProfileView.swift"]
@@ -3556,8 +3579,8 @@ def test_the_walk_keeps_the_cases_pictures_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
     for look in ("light", "dark"):
         assert f'func testCases{"In" + look.title()}() {{\n        cases(look: "{look}")' in tests, look
-    whole = tests.split("private func cases(look: String) {")[1].split("\n    /// Scan a cat: six photos")[0]
-    for name in ("scan-case-line", "case-form", "case-sent", "my-cases", "case-closed", "case-form-not-ready", "my-cases-none"):
+    whole = tests.split("private func cases(look: String) {")[1].split("\n    /// Scan a cat (docs/ui-v4-spec.md")[0]
+    for name in ("met-case-line", "case-form", "case-sent", "my-cases", "case-closed", "case-form-not-ready", "my-cases-none"):
         assert f'keep(app, "{name}-\\(look)")' in whole, name
     # A case sent from an encounter, found in My cases; none for a member
     # outside the circle.
@@ -3862,15 +3885,19 @@ def test_nobody_having_looked_is_said_plainly_from_the_servers_waiting():
 def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
     code = sources()
     scan = code["ScanView.swift"]
-    start = scan.split("private var caseStart: some View {")[1].split("\n    }\n")[0]
-    assert "if session.me?.casesMember == true {" in start
-    assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in start
+    start = scan.split("if caseMember && !alone && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
+    assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in scan
+    assert "session.me?.casesMember == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
     # Through the same queue, then straight to the form.
-    send = scan.split("private func send() {")[1].split("\n    }\n")[0]
-    assert "world.outbox.send(photos, lateFix: world.places.fix, alone: forCase)" in send
+    send = scan.split("private func sendForCase() async {")[1].split("\n    }\n")[0]
+    assert "world.outbox.send(photos, lateFix: world.places.fix, alone: true)" in send
     assert "caseDraft = CaseDraft(flow: flow)" in send
-    # Never "Which cat?" for its photos.
-    assert "if let flow = outbox.flow, !flow.ended, !flow.isAlone {" in scan
+    # Never "Which cat is it?" for its photos: "Next" goes to the form, and
+    # a kept flow of a case opens the form again.
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    assert ready.index("if alone {") < ready.index("stage = .which")
+    resume = scan.split("private func resume() {")[1].split("\n    }\n")[0]
+    assert resume.index("if flow.isAlone {") < resume.index("stage = .which")
     flow = code["ScanFlow.swift"]
     assert "var alone: Bool?" in flow
     assert "!isAlone || (step == .sent && catId == nil && !unsure && proposal == nil && postId == nil)" in flow
@@ -3886,7 +3913,7 @@ def test_the_walk_keeps_the_pictures_of_221_in_both_looks():
     cases = tests.split("private func cases(look: String) {")[1].split("private func responders(look: String) {")[0]
     assert "\n        caseAlone(look: look)\n    }" in cases.split("private func caseSent(")[0]
     alone = cases.split("private func caseAlone(look: String) {")[1]
-    for name in ("scan-with-case-entry", "case-form-alone", "case-overdue"):
+    for name in ("camera-with-case-entry", "case-form-alone", "case-overdue"):
         assert f'keep(app, "{name}-\\(look)")' in alone, name
     assert '"case 1 kinds limping urgency today stay back cat none photos 1 no-note"' in alone
     assert '$0.hasPrefix("pick") || $0.hasPrefix("proposal") || $0.hasPrefix("post")' in alone
@@ -4046,6 +4073,43 @@ def test_the_model_is_checked_before_it_is_used_and_never_on_low_data():
     assert 'Site.origin.appendingPathComponent("model/manifest.json")' in live
 
 
+def test_photos_at_which_cat_are_kept_on_the_phone_until_sent():
+    # From "Ready" until the cat is said the photos are not in the queue:
+    # they are kept as a draft beside it, so an app iOS closes while "Which
+    # cat is it?" is up finds them at the next launch (the reviewer, #233).
+    code = sources()
+    scan, outbox = code["ScanView.swift"], code["Outbox.swift"]
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    assert ready.index("outbox.keepDraft(shots)") < ready.index("stage = .which")
+    # Dropped once they are in the queue, and whenever Scan closes.
+    commit = scan.split("private func commit(")[1].split("\n    }\n")[0]
+    assert commit.index("try await world.outbox.send(photos") < commit.index("world.outbox.dropDraft()")
+    close = scan.split("private func close() {")[1].split("\n    }\n")[0]
+    assert "outbox.dropDraft()" in close
+    # Brought back only with no flow open and nothing taken yet.
+    resume = scan.split("private func resume() {")[1]
+    assert "await outbox.draft()" in resume
+    assert "guard shots.isEmpty, stage == .camera, outbox.flow == nil else { return }" in resume
+    # A draft found is said before it is used, so a walk sees one that
+    # should not be there even when a tap came first.
+    assert resume.index('photos back from before")') < resume.index("guard shots.isEmpty")
+    # Retake hands the photos back to the camera, where they change: the
+    # draft goes, and the next Ready keeps them as they are then.
+    retake = scan.split('world.trail.mark("scan: retake")')[1].split("stage = .camera")[0]
+    assert "outbox.dropDraft()" in retake
+    # In a folder of its own, which the queue's cleanup of stray photos at
+    # launch never reads; writes and deletes in the order asked; the
+    # listing written last, and a draft missing a photo not read.
+    draft = outbox.split("extension Outbox {")[-1]
+    assert 'folder.appendingPathComponent("draft", isDirectory: true)' in draft
+    assert draft.count("Outbox.draftQueue.async") == 3
+    keep = draft.split("func keepDraft(")[1].split("\n    }\n")[0]
+    assert keep.index("file.jpeg.write(") < keep.index('"draft.json"')
+    assert "A photo missing: the draft is not whole." in draft
+    # Never what it is or where: a count.
+    assert 'trail.mark("scan: \\(shots.count) photos kept until the cat is said")' in draft
+
+
 def test_the_model_starts_in_the_background_when_scan_opens():
     # CLAUDE.md, "Starting the model stops the thread it starts on": never
     # inside a tap. Scan starts it when it appears; it loads detached.
@@ -4053,9 +4117,10 @@ def test_the_model_starts_in_the_background_when_scan_opens():
     assert "world.recognizer.prepare(admin: admin)" in code["ScanView.swift"].split(".onAppear {")[1].split("}")[0]
     prepare = code["Recognizer.swift"].split("func prepare(admin: Bool)")[1].split("\n    func ")[0]
     assert "Task.detached(priority: .utility) { await source.engine() }" in prepare
-    # The photos are looked at as they are sent, not when they are taken.
-    send = code["ScanView.swift"].split("private func send()")[1].split("\n    }\n")[0]
-    assert "world.recognizer.look(" in send
+    # The photos are looked at once "Ready" is tapped, not one by one as
+    # they are taken.
+    ready = code["ScanView.swift"].split("private func ready() {")[1].split("\n    }\n")[0]
+    assert "world.recognizer.look(" in ready
 
 
 def test_no_file_attribute_api_needs_a_reason_apple_was_not_given():
@@ -4132,3 +4197,17 @@ def test_a_call_the_app_let_go_of_says_so():
     assert 'return "cancelled"' in auth
     backend = sources()["Backend.swift"]
     assert 'kind == "cancelled" ? "api: \\(name) cancelled, left before the answer" : "api: \\(name) not reached (\\(kind))"' in backend
+
+
+def test_three_tabs_and_scan_is_an_action_over_them():
+    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan opens a cover and
+    # never becomes the selected tab; the bar is the system's, tinted orange,
+    # and shrinks as a screen scrolls.
+    root = sources()["RootView.swift"]
+    tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
+    for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
+        assert tab in tabs, tab
+    assert "if chosen == .scan {\n                scanning = true" in tabs
+    assert ".fullScreenCover(isPresented: $scanning)" in tabs
+    assert ".tabBarMinimizeBehavior(.onScrollDown)" in tabs and ".tint(.orange)" in tabs
+    assert tabs.count("Tab(") == 3

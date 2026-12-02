@@ -127,7 +127,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [recounted], timeout: patience), .completed, "The second like was not counted. \(onScreen(asking))")
 
         // The trail says what was asked and answered, never who.
-        asking.tabBars.buttons["Profile"].tap()
+        switchTab(asking, "Social")
         let info = asking.descendants(matching: .any)["row.app-info"].firstMatch
         XCTAssertTrue(info.waitForExistence(timeout: patience), "Profile has no App info row.")
         info.tap()
@@ -162,9 +162,7 @@ final class ScreensUITests: XCTestCase {
         let naming = XCUIApplication()
         naming.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         naming.launch()
-        let namingTab = naming.tabBars.buttons["Cats"]
-        XCTAssertTrue(namingTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(naming))")
-        namingTab.tap()
+        openCats(naming)
         let namingCat = find(naming, "gallery.c1")
         XCTAssertTrue(namingCat.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(naming))")
         namingCat.tap()
@@ -213,7 +211,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noDrawn"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
@@ -318,7 +316,7 @@ final class ScreensUITests: XCTestCase {
 
         // Scan a cat has its own walk below, and Cats comes last in this
         // one, after App info: a search leaves the keyboard over the tabs.
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "The tab Profile did not open.")
         // The Achievements row, with the web card's numbers once read.
         let achievementsRow = app.buttons["row.achievements"].firstMatch
@@ -344,7 +342,7 @@ final class ScreensUITests: XCTestCase {
         let shown = text.label + "\n" + (text.value as? String ?? "")
         XCTAssertTrue(shown.contains("kind: iPhone app (Swift)"), "App info does not say what kind of app this is.")
         XCTAssertTrue(shown.contains("start: ready"), "App info does not show what the app was doing.")
-        XCTAssertTrue(shown.contains("tab: profile"), "App info did not keep the tab that was opened.")
+        XCTAssertTrue(shown.contains("tab: social"), "App info did not keep the tab that was opened.")
         XCTAssertTrue(shown.contains("feed: 3 posts"), "App info did not keep that the feed was read.")
         XCTAssertTrue(shown.contains("post: deleted"), "App info did not keep that a post was deleted.")
         XCTAssertTrue(shown.contains("report: sent (spam)"), "App info did not keep that a report was sent.")
@@ -497,7 +495,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.buttons["row.achievements"].firstMatch.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
@@ -515,7 +513,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         let row = app.buttons["row.achievements"].firstMatch
@@ -549,8 +547,7 @@ final class ScreensUITests: XCTestCase {
     /// with one cat left and with none. The like on Home earlier in the
     /// walk reached the made-up server, so her post starts liked.
     private func cats(_ app: XCUIApplication, look: String) {
-        app.tabBars.buttons["Cats"].tap()
-        XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "The tab Cats did not open. \(onScreen(app))")
+        openCats(app)
         let mitzi = find(app, "gallery.c1")
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         XCTAssertFalse(app.staticTexts["Not built yet"].exists, "Cats still says it is not built.")
@@ -638,7 +635,7 @@ final class ScreensUITests: XCTestCase {
 
         // What the made-up server was asked: each once, in order. App info
         // was left open on Profile earlier in the walk: back to its list.
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         let profileBack = app.navigationBars["App info"].buttons.element(boundBy: 0)
         XCTAssertTrue(profileBack.waitForExistence(timeout: patience), "Profile is not where the walk left it. \(onScreen(app))")
         profileBack.tap()
@@ -653,8 +650,8 @@ final class ScreensUITests: XCTestCase {
         for word in ["Pilpel", "pilpel", "Ptitim", "ptitim"] {
             XCTAssertFalse(pollTrail.contains(word), "The trail holds \"\(word)\".")
         }
-        app.tabBars.buttons["Cats"].tap()
-        XCTAssertTrue(name.waitForExistence(timeout: patience), "Cats is not on Mitzi's page as it was left. \(onScreen(app))")
+        switchTab(app, "Feed")
+        XCTAssertTrue(name.waitForExistence(timeout: patience), "Feed is not on Mitzi's page as it was left. \(onScreen(app))")
 
         // Back: the gallery, as it was left.
         app.navigationBars.buttons.element(boundBy: 0).tap()
@@ -892,7 +889,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
@@ -980,7 +977,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         let row = find(app, "row.my-proposals")
@@ -1026,7 +1023,8 @@ final class ScreensUITests: XCTestCase {
     /// can be tapped, and once more only if `shows` has not come after the
     /// walk's patience and the button can still be tapped, which it cannot
     /// under the page it opened. A slow Mac lost the tap on "Which cat?"
-    /// just after "Sent: 1 photo", the button right there (2026-12-01).
+    /// just after "Sent: 1 photo", the button right there (2026-12-01);
+    /// Scan's steps (Ready, Meet, Post) are each such a tap.
     private func tapUntil(_ button: XCUIElement, in app: XCUIApplication, shows: XCUIElement) {
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: button)
         XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(button) cannot be tapped. \(onScreen(app))")
@@ -1093,7 +1091,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         openFriends(app)
@@ -1144,7 +1142,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Profile"]
+        let tab = app.tabBars.buttons["Social"]
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
         openFriends(app)
@@ -1402,7 +1400,7 @@ final class ScreensUITests: XCTestCase {
 
         // Blocked from their page, opened from their post: the page goes
         // and so does their post.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let author = find(app, "author.p3")
         reveal(author, in: app)
         author.tap()
@@ -1437,7 +1435,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
 
         // Their post is back in the feed.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         // The feed reads again; the post is the last card, so it is looked
         // for downwards until the read has come, within the one patience.
         XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Home did not open. \(onScreen(app))")
@@ -1467,7 +1465,7 @@ final class ScreensUITests: XCTestCase {
 
     /// From Profile, the Blocked people row, below Friends.
     private func openBlocked(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         // The List draws a row only near the screen, and Blocked people
         // sits below the fold: Friends, above it, says Profile is drawn,
@@ -1490,9 +1488,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Cats"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
+        openCats(app)
         let mitzi = find(app, "gallery.c1")
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         mitzi.tap()
@@ -1579,9 +1575,7 @@ final class ScreensUITests: XCTestCase {
         let off = XCUIApplication()
         off.launchArguments = ["-uiTesting", "-look", look, "-feedingOff"]
         off.launch()
-        let offTab = off.tabBars.buttons["Cats"]
-        XCTAssertTrue(offTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(off))")
-        offTab.tap()
+        openCats(off)
         let offCat = find(off, "gallery.c1")
         XCTAssertTrue(offCat.waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(off))")
         offCat.tap()
@@ -1607,9 +1601,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Cats"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
+        openCats(app)
         XCTAssertTrue(find(app, "gallery.c1").waitForExistence(timeout: patience), "The gallery did not show its cats. \(onScreen(app))")
         let button = app.buttons["cats.map"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: patience), "The Cats tab has no map button. \(onScreen(app))")
@@ -1735,19 +1727,12 @@ final class ScreensUITests: XCTestCase {
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
         scanOne(app)
-        let mitzi = find(app, "cat.c1")
-        tapUntil(find(app, "scan.which"), in: app, shows: mitzi)
-        XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "Which cat? does not list Mitzi. \(onScreen(app))")
-        mitzi.tap()
-        let post = app.buttons["post.send"].firstMatch
-        XCTAssertTrue(post.waitForExistence(timeout: patience), "Choosing a cat did not open the post. \(onScreen(app))")
-        post.tap()
-        expect(app, "scan.posted", "Posted")
         let line = find(app, "scan.case")
-        XCTAssertTrue(line.waitForExistence(timeout: patience), "The end of Scan a cat has no line for a cat that looks hurt. \(onScreen(app))")
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "The cat met has no line for a cat that looks hurt. \(onScreen(app))")
         XCTAssertEqual(line.label, "Does this cat look hurt or sick?")
         XCTAssertEqual(app.alerts.count, 0, "The line came with an alert.")
-        keep(app, "scan-case-line-\(look)")
+        reveal(line, in: app)
+        keep(app, "met-case-line-\(look)")
 
         // The form: not an emergency service, the number and who answers,
         // the photo chosen, the cat the pick named, nothing to send yet.
@@ -1794,6 +1779,11 @@ final class ScreensUITests: XCTestCase {
         keep(app, "case-sent-\(look)")
         app.buttons["case.close"].firstMatch.tap()
         XCTAssertTrue(gone(find(app, "case.not-looked")), "Done did not close the case. \(onScreen(app))")
+        // Back on the cat met, which "Done" ends.
+        let done = app.buttons["met.done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "Closing the case did not come back to the cat met. \(onScreen(app))")
+        done.tap()
+        XCTAssertTrue(gone(done), "Done did not end Scan. \(onScreen(app))")
 
         // My cases: the new one first, then one in each status.
         openMyCases(app)
@@ -1873,7 +1863,8 @@ final class ScreensUITests: XCTestCase {
         app.launch()
         scanOne(app)
         let line = find(app, "scan.case")
-        XCTAssertTrue(line.waitForExistence(timeout: patience), "Scan a cat has no line for a cat that looks hurt. \(onScreen(app))")
+        XCTAssertTrue(line.waitForExistence(timeout: patience), "The cat met has no line for a cat that looks hurt. \(onScreen(app))")
+        reveal(line, in: app)
         line.tap()
         expect(app, "case.not-ready", "Cases cannot be opened right now.")
         XCTAssertFalse(app.buttons["case.send"].firstMatch.exists, "A form that cannot be sent offers Send. \(onScreen(app))")
@@ -1897,9 +1888,9 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(find(app, "scan.take").waitForExistence(timeout: patience), "Scan a cat did not open. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.case-start").exists, "A member outside the circle is offered \"A cat needs help\". \(onScreen(app))")
         scanOne(app)
-        XCTAssertTrue(find(app, "scan.which").exists, "Scan a cat did not reach its end. \(onScreen(app))")
+        XCTAssertTrue(find(app, "met.done").exists, "Scan a cat did not reach the cat met. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.case").exists, "A member outside the circle is offered a case. \(onScreen(app))")
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         // My cases would be just above Sign out: scrolled to, it is drawn.
         reveal(find(app, "profile.sign-out"), in: app)
@@ -1926,10 +1917,12 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(start.waitForExistence(timeout: patience), "Scan a cat has no \"A cat needs help\". \(onScreen(app))")
         XCTAssertEqual(start.label, "A cat needs help")
         XCTAssertTrue(find(app, "scan.take").exists, "Scan a cat lost its own way in. \(onScreen(app))")
-        keep(app, "scan-with-case-entry-\(look)")
+        keep(app, "camera-with-case-entry-\(look)")
 
         // The same camera; the photo, then "Next", then the form.
         start.tap()
+        XCTAssertTrue(gone(start), "\"A cat needs help\" stayed once tapped. \(onScreen(app))")
+        find(app, "scan.take").tap()
         expect(app, "scan.count", "1 photo")
         XCTAssertTrue(find(app, "scan.case-hint").exists, "The photos do not say they are a case's. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.gallery").exists, "A case's photos can come from the gallery. \(onScreen(app))")
@@ -1953,12 +1946,11 @@ final class ScreensUITests: XCTestCase {
         send.tap()
         expect(app, "case.not-looked", "Sent. A person has not looked yet.")
         app.buttons["case.close"].firstMatch.tap()
-        // Behind the form, the encounter: its way back to the form, and
-        // no "Which cat?".
-        let back = find(app, "scan.case")
-        XCTAssertTrue(back.waitForExistence(timeout: patience), "Done did not come back to the photos. \(onScreen(app))")
-        XCTAssertEqual(back.label, "The case form")
-        XCTAssertFalse(find(app, "scan.which").exists, "A case on its own offers \"Which cat?\". \(onScreen(app))")
+        // Done ends Scan: the tabs are back, and "Which cat is it?" was
+        // never asked.
+        XCTAssertTrue(gone(find(app, "case.not-looked")), "Done did not close the case. \(onScreen(app))")
+        XCTAssertTrue(app.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Done did not end Scan. \(onScreen(app))")
+        XCTAssertFalse(app.staticTexts["Which cat is it?"].exists, "A case on its own asked which cat. \(onScreen(app))")
 
         // My cases: the case first; CA4 overdue, said above everything.
         openMyCases(app)
@@ -2312,57 +2304,72 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile, then Cases to look at, below My cases.
     private func openResponderCases(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.responder-cases")
         reveal(row, in: app)
         XCTAssertEqual(row.label, "Cases to look at")
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Cases to look at"].waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
+        let page = app.navigationBars["Cases to look at"]
+        tapUntil(row, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
     }
 
     /// Profile, then My cases, the last row of Friends' section: below the
     /// fold, where a list draws no row until it is scrolled to.
     private func openMyCases(_ app: XCUIApplication) {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
         XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
         let row = find(app, "row.my-cases")
         reveal(row, in: app)
-        row.tap()
-        XCTAssertTrue(app.navigationBars["My cases"].waitForExistence(timeout: patience), "My cases did not open. \(onScreen(app))")
+        // Tapped again if the page did not open: an open tab tapped scrolls
+        // its page to the top, and a row found while it still moves is
+        // tapped where it was (2026-12-02).
+        let page = app.navigationBars["My cases"]
+        tapUntil(row, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "My cases did not open. \(onScreen(app))")
     }
 
-    /// Scan a cat with one photo from the stand-in camera, sent.
-    private func scanOne(_ app: XCUIApplication) {
+    /// Scan a cat with one photo from the stand-in camera, said to be
+    /// `cat` from "Browse all" (no model here, so nothing is chosen first),
+    /// and sent: the cat met is on screen.
+    private func scanOne(_ app: XCUIApplication, cat: String = "c1") {
         openScan(app)
         let take = find(app, "scan.take")
         XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat has no way to take a photo. \(onScreen(app))")
         take.tap()
         expect(app, "scan.count", "1 photo")
-        find(app, "scan.send").tap()
+        let browse = app.buttons["which.browse"].firstMatch
+        tapUntil(app.buttons["scan.send"].firstMatch, in: app, shows: browse)
+        XCTAssertTrue(browse.waitForExistence(timeout: patience), "Ready did not ask which cat. \(onScreen(app))")
+        let tile = app.buttons["browse.\(cat)"].firstMatch
+        tapUntil(browse, in: app, shows: tile)
+        XCTAssertTrue(tile.waitForExistence(timeout: patience), "Browse all does not list \(cat). \(onScreen(app))")
+        let met = find(app, "met.name")
+        tapUntil(tile, in: app, shows: met)
+        XCTAssertTrue(met.waitForExistence(timeout: patience), "Choosing a cat did not open the cat met. \(onScreen(app))")
         expect(app, "scan.sent", "Sent: 1 photo")
     }
 
-    /// Scan a cat: six photos, two of them from the gallery, sent as one
-    /// encounter, with the second photo's upload failing once; then "Which
-    /// cat?", the post, and the feed with the post first, the server
-    /// answering `not_ready` to the first try. Then a second encounter, of
-    /// a cat that isn't here: the new-cat form, "Add & post", and the feed
-    /// with that post first. What the made-up server was asked is read back
-    /// from App info.
+    /// Scan a cat (docs/ui-v4-spec.md, §12 to §16): six photos, two of
+    /// them from the gallery, and one more taken out; "Ready", and "Which
+    /// cat is it?" with the model's three closest, the best chosen first;
+    /// "Meet", and the cat met, where the photos go as one encounter, the
+    /// second failing once; then the post, and the feed with the post
+    /// first, the server answering `not_ready` to the first try. Then a
+    /// second encounter, of a new cat: its name and every kind of answer,
+    /// "Add cat", the post naming it, and the feed. What the made-up server
+    /// was asked is read back from App info.
     private func scan(look: String) {
         let app = XCUIApplication()
         // "-model": a stand-in model ranks the made-up cats, Shachor first.
         app.launchArguments = ["-uiTesting", "-look", look, "-uploadFailsOnce", "-postNotReadyOnce", "-model"]
         app.launch()
         openScan(app)
-        let take = find(app, "scan.take")
-        XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat has no way to take a photo. \(onScreen(app))")
         XCTAssertTrue(find(app, "scan.gallery").exists, "Scan a cat has no way to choose from the gallery. \(onScreen(app))")
-        XCTAssertFalse(app.staticTexts["Not built yet"].exists, "Scan a cat still says it is not built.")
-        keep(app, "scan-empty-\(look)")
+        XCTAssertFalse(find(app, "scan.send").exists, "Ready is offered with no photo. \(onScreen(app))")
+        keep(app, "camera-empty-\(look)")
 
         // Four from the (stand-in) camera, then two from the gallery.
         for taken in 1...4 {
@@ -2371,18 +2378,44 @@ final class ScreensUITests: XCTestCase {
         }
         find(app, "scan.gallery").tap()
         expect(app, "scan.count", "6 photos")
-        XCTAssertEqual(app.staticTexts.matching(identifier: "scan.mark.gallery").count, 2, "The two gallery photos are not marked. \(onScreen(app))")
-        keep(app, "scan-photos-\(look)")
+        XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "scan.mark.gallery").count, 2, "The two gallery photos are not marked. \(onScreen(app))")
+        within(app, ["scan.close", "scan.send", "scan.take", "scan.flip", "scan.gallery"])
+        keep(app, "camera-photos-\(look)")
 
-        // One can be taken out before sending.
+        // One can be taken out before "Ready".
         find(app, "scan.take").tap()
         expect(app, "scan.count", "7 photos")
         find(app, "scan.remove.7").tap()
         expect(app, "scan.count", "6 photos")
 
-        find(app, "scan.send").tap()
-        // The second photo's upload fails once: the screen says so in
-        // words, and the other five go on.
+        // "Which cat is it?": the model's three closest, in its order, the
+        // best chosen first, so "Meet" names it; "New cat" and "Browse all".
+        let asked = app.staticTexts["Which cat is it?"]
+        tapUntil(app.buttons["scan.send"].firstMatch, in: app, shows: asked)
+        XCTAssertTrue(asked.waitForExistence(timeout: patience), "Ready did not ask which cat. \(onScreen(app))")
+        let best = find(app, "scan.candidate.1")
+        XCTAssertTrue(best.waitForExistence(timeout: patience), "Which cat is it? shows no guess. \(onScreen(app))")
+        expect(app, "scan.meet", "Meet Shachor")
+        XCTAssertEqual(best.label, "Shachor, best match", "The best match is not first.")
+        XCTAssertEqual(best.value as? String, "chosen", "The best match is not chosen to begin with.")
+        let mitzi = find(app, "scan.candidate.2")
+        XCTAssertEqual(mitzi.label, "Mitzi", "The model's second is not second.")
+        XCTAssertEqual(find(app, "scan.candidate.3").label, "A cat with no name yet", "The model's third is not third.")
+        XCTAssertTrue(find(app, "which.new").exists && find(app, "which.browse").exists, "Which cat is it? has no New cat or Browse all. \(onScreen(app))")
+        keep(app, "which-cat-\(look)")
+        // Another chosen, and "Meet" follows it; then back to the best.
+        mitzi.tap()
+        expect(app, "scan.meet", "Meet Mitzi")
+        best.tap()
+        expect(app, "scan.meet", "Meet Shachor")
+        tapUntil(app.buttons["scan.meet"].firstMatch, in: app, shows: find(app, "met.name"))
+
+        // The cat met. The photos go now, as one encounter: the second's
+        // upload fails once, the screen says so in words, and the other
+        // five go on.
+        expect(app, "met.name", "Shachor")
+        XCTAssertTrue(find(app, "met.done").exists && find(app, "met.post").exists, "The cat met has no Done or Post. \(onScreen(app))")
+        within(app, ["met.back", "met.name", "met.done", "met.post"])
         let retrying = find(app, "scan.retrying")
         XCTAssertTrue(retrying.waitForExistence(timeout: patience), "A failed upload is not said on screen. \(onScreen(app))")
         // Its words, read at once: asked for after the retry, the line is
@@ -2394,65 +2427,32 @@ final class ScreensUITests: XCTestCase {
         // by a clock: a short wait failed on a busy simulator.
         expect(app, "scan.progress", "5 of 6 sent")
         XCTAssertTrue(retrying.exists, "Five were sent only once the second was retried: the others were held up. \(onScreen(app))")
-        keep(app, "scan-retrying-\(look)")
+        keep(app, "met-retrying-\(look)")
 
         // The sixth comes only with the retry, which waits twenty seconds
-        // on purpose: the patience counts from after it. Counted from
-        // before, it left the slow Mac ten seconds, and a twelve-second
-        // stall of the simulator at the retry failed the walk with the
-        // app right (2026-11-30).
+        // on purpose: the patience counts from after it (2026-11-30).
         expect(app, "scan.sent", "Sent: 6 photos", within: retry + patience)
         XCTAssertFalse(find(app, "scan.retrying").exists, "Sent, and still retrying. \(onScreen(app))")
-        keep(app, "scan-sent-\(look)")
+        keep(app, "met-\(look)")
 
-        // Which cat? The model's three closest first, in its order, with
-        // how often it has met each (Mitzi twice); then the made-up
-        // campus's three cats, a search field, "Not sure", and a cat that
-        // isn't here.
-        find(app, "scan.which").tap()
-        XCTAssertTrue(app.navigationBars["Which cat?"].waitForExistence(timeout: patience), "Which cat? did not open. \(onScreen(app))")
-        let guesses = ["c2", "c1", "c3"].map { find(app, "guess.\($0)") }
-        for (guess, cat) in zip(guesses, ["c2", "c1", "c3"]) {
-            XCTAssertTrue(guess.waitForExistence(timeout: patience), "Which cat? does not show the model's guess \(cat). \(onScreen(app))")
-        }
-        XCTAssertTrue(guesses[0].frame.minY < guesses[1].frame.minY && guesses[1].frame.minY < guesses[2].frame.minY, "The guesses are not in the model's order. \(onScreen(app))")
-        XCTAssertTrue(guesses[1].label.contains("Met 2×"), "Mitzi's guess does not say the model met her twice: \(guesses[1].label)")
-        XCTAssertTrue(app.staticTexts["Is it one of these?"].exists, "The guesses have no question over them. \(onScreen(app))")
-        for cat in ["c1", "c2", "c3"] {
-            XCTAssertTrue(find(app, "cat.\(cat)").waitForExistence(timeout: patience), "Which cat? does not list cat \(cat). \(onScreen(app))")
-        }
-        XCTAssertTrue(app.searchFields.firstMatch.exists, "Which cat? has no search field. \(onScreen(app))")
-        XCTAssertTrue(find(app, "which.unsure").exists, "Which cat? has no Not sure. \(onScreen(app))")
-        // The guesses push the last rows below the screen's edge, where a
-        // list has not drawn them yet: scrolled to, then back to the top.
-        let newCat = find(app, "which.new")
-        reveal(newCat, in: app)
-        XCTAssertFalse(newCat.label.contains("Not built yet"), "The new cat's row still says it is not built: \(newCat.label)")
-        for _ in 0..<6 where !(guesses[0].exists && guesses[0].isHittable) {
-            app.swipeDown(velocity: .slow)
-        }
-        XCTAssertTrue(guesses[0].isHittable, "The guesses cannot be reached again. \(onScreen(app))")
-        keep(app, "scan-which-cat-\(look)")
-
-        // The model's first guess: the post, with the six photos, a line
-        // typed, the switch on.
-        guesses[0].tap()
+        // The post: the six photos, the cat, a line typed, Location on.
         let words = find(app, "post.text")
-        XCTAssertTrue(words.waitForExistence(timeout: patience), "Choosing a cat did not open the post. \(onScreen(app))")
+        tapUntil(app.buttons["met.post"].firstMatch, in: app, shows: words)
+        XCTAssertTrue(words.waitForExistence(timeout: patience), "Post did not open the post. \(onScreen(app))")
         XCTAssertEqual(find(app, "post.photos").label, "6 photos", "The post does not hold the six photos.")
+        expect(app, "post.cat", "Shachor")
         let region = app.switches["post.region"].firstMatch
-        XCTAssertTrue(region.exists, "The post has no Add location. \(onScreen(app))")
-        XCTAssertEqual(region.value as? String, "1", "Add location is not on by default.")
+        XCTAssertTrue(region.exists, "The post has no Location. \(onScreen(app))")
+        XCTAssertEqual(region.value as? String, "1", "Location is not on by default.")
         words.tap()
         words.typeText("Asleep by the fountain.")
-        keep(app, "scan-post-\(look)")
-        app.buttons["post.send"].firstMatch.tap()
-        expect(app, "scan.posted", "Posted")
-        keep(app, "scan-posted-\(look)")
+        keep(app, "post-\(look)")
+        app.buttons["newpost.post"].firstMatch.tap()
+        XCTAssertTrue(gone(words), "Post did not end Scan. \(onScreen(app))")
 
-        // Home: the post first, once the server has it. The first try was
+        // Feed: the post first, once the server has it. The first try was
         // answered `not_ready`, and it went again with no tap.
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let mine = app.staticTexts["Asleep by the fountain."].firstMatch
         XCTAssertTrue(mine.waitForExistence(timeout: patience), "The post is not in the feed. \(onScreen(app))")
         let older = app.staticTexts["By the library steps again, asleep in the sun."].firstMatch
@@ -2465,29 +2465,21 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
         keep(app, "home-after-post-\(look)")
 
-        // A second encounter, of a cat that isn't here: one photo, the
-        // form with every kind of answer given, then "Add & post".
-        app.tabBars.buttons["Scan a cat"].tap()
-        let another = find(app, "scan.another")
-        XCTAssertTrue(another.waitForExistence(timeout: patience), "Posted has no way to scan another cat. \(onScreen(app))")
-        another.tap()
-        XCTAssertTrue(find(app, "scan.take").waitForExistence(timeout: patience), "Scan another cat did not open an empty scan. \(onScreen(app))")
+        // A second encounter, of a new cat: one photo, "New cat" with its
+        // name and every kind of answer given, "Add cat", then the post.
+        openScan(app)
+        XCTAssertFalse(find(app, "scan.send").exists, "Scan opened again with the last encounter's photos. \(onScreen(app))")
         find(app, "scan.take").tap()
         expect(app, "scan.count", "1 photo")
-        find(app, "scan.send").tap()
-        expect(app, "scan.sent", "Sent: 1 photo")
-        find(app, "scan.which").tap()
+        tapUntil(app.buttons["scan.send"].firstMatch, in: app, shows: asked)
         // The guess first: a new cat is an answer to the cats shown.
-        XCTAssertTrue(find(app, "guess.c2").waitForExistence(timeout: patience), "The second encounter has no guess. \(onScreen(app))")
-        let notHere = find(app, "which.new")
-        reveal(notHere, in: app)
-        notHere.tap()
+        XCTAssertTrue(find(app, "scan.candidate.1").waitForExistence(timeout: patience), "The second encounter has no guess. \(onScreen(app))")
         let nameIdea = find(app, "new.name")
-        XCTAssertTrue(nameIdea.waitForExistence(timeout: patience), "A cat that isn't here did not open the new-cat form. \(onScreen(app))")
-        XCTAssertTrue(app.navigationBars["New cat"].exists, "The form is not called New cat. \(onScreen(app))")
-        XCTAssertEqual(find(app, "new.photos").label, "1 photo", "The form does not hold the encounter's photo.")
+        tapUntil(app.buttons["which.new"].firstMatch, in: app, shows: nameIdea)
+        XCTAssertTrue(nameIdea.waitForExistence(timeout: patience), "New cat did not open its sheet. \(onScreen(app))")
         nameIdea.tap()
         nameIdea.typeText("Hummus\n")
+        app.buttons["new.more"].firstMatch.tap()
         choose(app, "new.coat", "Tabby")
         choose(app, "new.where", "Aranne Library")
         let friendly = find(app, "new.trait.friendly")
@@ -2495,22 +2487,25 @@ final class ScreensUITests: XCTestCase {
         friendly.tap()
         let traitChosen = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "chosen"), object: friendly)
         XCTAssertEqual(XCTWaiter().wait(for: [traitChosen], timeout: patience), .completed, "Tapping a trait did not choose it. \(onScreen(app))")
-        XCTAssertTrue(app.staticTexts["An admin looks at every new cat before anyone else sees it."].exists, "The form does not say an admin looks first. \(onScreen(app))")
-        XCTAssertTrue(find(app, "new.add").exists, "The form has no Just add. \(onScreen(app))")
-        keep(app, "scan-new-cat-\(look)")
+        XCTAssertTrue(app.staticTexts["An admin looks at every new cat before anyone else sees it."].exists, "New cat does not say an admin looks first. \(onScreen(app))")
+        keep(app, "which-new-cat-\(look)")
+        app.buttons["new.add"].firstMatch.tap()
 
-        // "Add & post": the post, naming the new cat by its name idea.
-        app.buttons["new.post"].firstMatch.tap()
+        // The new cat met, by its name idea; then the post naming it.
+        expect(app, "met.name", "Hummus")
+        XCTAssertTrue(find(app, "met.new").exists, "The new cat met does not say an admin looks first. \(onScreen(app))")
+        expect(app, "scan.sent", "Sent: 1 photo")
+        keep(app, "met-new-cat-\(look)")
         let caption = find(app, "post.text")
-        XCTAssertTrue(caption.waitForExistence(timeout: patience), "Add & post did not open the post. \(onScreen(app))")
-        XCTAssertTrue(app.staticTexts["New cat: Hummus"].exists, "The post does not name the new cat. \(onScreen(app))")
+        tapUntil(app.buttons["met.post"].firstMatch, in: app, shows: caption)
+        XCTAssertTrue(caption.waitForExistence(timeout: patience), "Post did not open the post. \(onScreen(app))")
+        expect(app, "post.cat", "New cat: Hummus")
         caption.tap()
         caption.typeText("A new face by the gym.")
-        app.buttons["post.send"].firstMatch.tap()
-        expect(app, "scan.posted", "Posted")
-        keep(app, "scan-new-cat-posted-\(look)")
+        app.buttons["newpost.post"].firstMatch.tap()
+        XCTAssertTrue(gone(caption), "Post did not end Scan. \(onScreen(app))")
 
-        app.tabBars.buttons["Home"].tap()
+        switchTab(app, "Feed")
         let newest = app.staticTexts["A new face by the gym."].firstMatch
         XCTAssertTrue(newest.waitForExistence(timeout: patience), "The new cat's post is not in the feed. \(onScreen(app))")
         let before = app.staticTexts["Asleep by the fountain."].firstMatch
@@ -2522,7 +2517,7 @@ final class ScreensUITests: XCTestCase {
         let both = served(shown)
         let split = both.lastIndex(of: "encounter place") ?? both.count
         let record = Array(both[..<split])
-        let second = Array(both[split...])
+        let secondRecord = Array(both[split...])
         XCTAssertEqual(record.first, "encounter place", "The encounter was not asked for first: \(record)")
         for photo in 1...6 {
             let media = record.firstIndex { $0.hasPrefix("media \(photo) ") }
@@ -2579,18 +2574,18 @@ final class ScreensUITests: XCTestCase {
         // its proposal, after the photo's confirmation, once, with the
         // answers given; then the post, naming that proposal (the stand-in
         // takes a claim only of a proposal it has, for this encounter).
-        XCTAssertGreaterThan(second.count, 0, "The second encounter asked the server nothing: \(both)")
-        let confirmed = second.lastIndex { $0.hasPrefix("complete ") }
-        let proposals = second.indices.filter { second[$0].hasPrefix("proposal ") }
-        let named = second.indices.filter { second[$0].hasPrefix("post ") }
-        XCTAssertEqual(proposals.map { second[$0] }, ["proposal 1 name coat tabby region library traits friendly"], "Not one proposal with the answers given: \(second)")
-        XCTAssertEqual(named.map { second[$0] }, ["post proposal 1 photos 7 text region"], "Not one post naming the new cat: \(second)")
-        let newPicks = second.indices.filter { second[$0].hasPrefix("pick") }
-        XCTAssertEqual(newPicks.map { second[$0] }, ["pick new shown c2,c1,c3 ranked 3 by standin-1"], "The new cat's pick is not the answer to the guess: \(second)")
+        XCTAssertGreaterThan(secondRecord.count, 0, "The second encounter asked the server nothing: \(both)")
+        let confirmed = secondRecord.lastIndex { $0.hasPrefix("complete ") }
+        let proposals = secondRecord.indices.filter { secondRecord[$0].hasPrefix("proposal ") }
+        let named = secondRecord.indices.filter { secondRecord[$0].hasPrefix("post ") }
+        XCTAssertEqual(proposals.map { secondRecord[$0] }, ["proposal 1 name coat tabby region library traits friendly"], "Not one proposal with the answers given: \(secondRecord)")
+        XCTAssertEqual(named.map { secondRecord[$0] }, ["post proposal 1 photos 7 text region"], "Not one post naming the new cat: \(secondRecord)")
+        let newPicks = secondRecord.indices.filter { secondRecord[$0].hasPrefix("pick") }
+        XCTAssertEqual(newPicks.map { secondRecord[$0] }, ["pick new shown c2,c1,c3 ranked 3 by standin-1"], "The new cat's pick is not the answer to the guess: \(secondRecord)")
         if let confirmed, let pick = newPicks.first, let proposal = proposals.first, let post = named.first {
-            XCTAssertTrue(confirmed < pick && pick < proposal && proposal < post, "The pick, the proposal and the post did not follow the photo: \(second)")
+            XCTAssertTrue(confirmed < pick && pick < proposal && proposal < post, "The pick, the proposal and the post did not follow the photo: \(secondRecord)")
         } else {
-            XCTFail("The photo, the pick, the proposal or the post is missing: \(second)")
+            XCTFail("The photo, the pick, the proposal or the post is missing: \(secondRecord)")
         }
         for line in ["scan: new cat", "upload: proposal 200", "scan: post queued, a new cat"] {
             XCTAssertTrue(shown.contains(line), "App info did not keep \"\(line)\".")
@@ -2605,7 +2600,8 @@ final class ScreensUITests: XCTestCase {
     }
 
     /// Photos still waiting when the app is closed go at the next launch,
-    /// with no tap on Send.
+    /// with no tap. Then a flow kept that is not whole is dropped, and
+    /// photos left with no cat said go when the member says so.
     func testPhotosLeftWaitingGoAtTheNextLaunch() {
         let first = XCUIApplication()
         first.launchArguments = ["-uiTesting", "-look", "light", "-offline"]
@@ -2616,80 +2612,149 @@ final class ScreensUITests: XCTestCase {
         find(first, "scan.gallery").tap()
         expect(first, "scan.count", "3 photos")
         find(first, "scan.send").tap()
+        // No model here: nothing is chosen, and "Meet" waits for a cat.
+        let browse = first.buttons["which.browse"].firstMatch
+        XCTAssertTrue(browse.waitForExistence(timeout: patience), "Ready did not ask which cat. \(onScreen(first))")
+        XCTAssertFalse(first.buttons["scan.meet"].firstMatch.isEnabled, "Meet can be tapped with no cat chosen. \(onScreen(first))")
+        browse.tap()
+        first.buttons["browse.c1"].firstMatch.tap()
+        // The photos are kept to send, and the screen says it will retry.
         XCTAssertTrue(find(first, "scan.retrying").waitForExistence(timeout: patience), "With no server, the screen does not say it will retry. \(onScreen(first))")
-        // Not sure which cat: the post is made, with no claim and no pick,
-        // and waits on the phone with the photos.
-        find(first, "scan.which").tap()
-        let unsure = find(first, "which.unsure")
-        XCTAssertTrue(unsure.waitForExistence(timeout: patience), "Which cat? has no Not sure. \(onScreen(first))")
-        unsure.tap()
-        let post = first.buttons["post.send"].firstMatch
-        XCTAssertTrue(post.waitForExistence(timeout: patience), "Not sure did not open the post. \(onScreen(first))")
+        first.buttons["met.post"].firstMatch.tap()
+        let post = first.buttons["newpost.post"].firstMatch
+        XCTAssertTrue(post.waitForExistence(timeout: patience), "Post did not open the post. \(onScreen(first))")
         XCTAssertEqual(find(first, "post.photos").label, "3 photos", "The post does not hold the three photos.")
         post.tap()
-        expect(first, "scan.posted", "Posted")
+        XCTAssertTrue(gone(post), "Post did not end Scan. \(onScreen(first))")
         first.terminate()
 
         let second = XCUIApplication()
         second.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
         second.launch()
-        // Only looked at: nothing on the Scan screen is tapped. The flow
-        // kept comes back on the page it was left on.
-        openScan(second)
-        expect(second, "scan.sent", "Sent: 3 photos")
-        expect(second, "scan.posted", "Posted")
+        // Nothing is tapped: the queue goes by itself. The flow ended with
+        // "Post", so Scan opens on an empty camera.
         let shown = appInfo(second)
         XCTAssertTrue(shown.contains("upload: 3 waiting from before"), "The second launch did not find the queue.")
-        XCTAssertTrue(shown.contains("scan: kept flow back (posted)"), "The second launch did not find the flow.")
-        let record = served(shown)
+        var record = served(shown)
+        for _ in 0..<10 where !record.contains(where: { $0.hasPrefix("post claim") }) {
+            // App info is read once: it is opened again to read it again.
+            second.navigationBars.buttons.element(boundBy: 0).tap()
+            record = served(appInfo(second))
+        }
         XCTAssertEqual(record.first, "encounter place", "The encounter was not asked for first: \(record)")
         for photo in 1...3 {
             XCTAssertTrue(record.contains("complete \(photo)"), "Photo \(photo) was not sent at the next launch: \(record)")
         }
-        // "Not sure": a post with no claim, after the photos, and no pick.
+        // The pick and the post, after the photos.
         let lastComplete = record.lastIndex { $0.hasPrefix("complete ") } ?? -1
-        let posted = record.firstIndex { $0.hasPrefix("post no-claim photos ") }
-        XCTAssertNotNil(posted, "Not sure made no post with no claim: \(record)")
+        let posted = record.firstIndex { $0.hasPrefix("post claim c1 photos ") }
+        XCTAssertNotNil(posted, "The post naming the cat was not sent: \(record)")
         XCTAssertTrue((posted ?? -1) > lastComplete, "The post went before the photos: \(record)")
-        XCTAssertFalse(record.contains { $0.hasPrefix("pick") }, "Not sure sent a pick: \(record)")
+        XCTAssertTrue(record.contains { $0.hasPrefix("pick c1 ") }, "The cat chosen was not sent: \(record)")
+        openScan(second)
+        XCTAssertFalse(find(second, "scan.send").exists, "Scan opened with the last encounter's photos. \(onScreen(second))")
         second.terminate()
 
-        // A flow kept that is not whole is dropped: the tab opens empty.
-        // The one kept here reads as a flow, on the new-cat form, with a
-        // coat the server does not take.
+        // A flow kept that is not whole is dropped: Scan opens empty. The
+        // one kept here reads as a flow, a new cat's, with a coat the
+        // server does not take.
         let third = XCUIApplication()
         third.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue", "-flowBroken"]
         third.launch()
         openScan(third)
-        XCTAssertTrue(find(third, "scan.take").waitForExistence(timeout: patience), "A broken flow did not leave the tab empty. \(onScreen(third))")
-        XCTAssertFalse(find(third, "scan.which").exists, "A broken flow was used. \(onScreen(third))")
-        XCTAssertFalse(find(third, "new.name").exists, "A broken new-cat form was used. \(onScreen(third))")
+        XCTAssertFalse(find(third, "met.name").exists, "A broken flow was used. \(onScreen(third))")
+        XCTAssertFalse(third.staticTexts["Which cat is it?"].exists, "A broken flow was used. \(onScreen(third))")
 
-        // A cat that isn't here, nothing said about it, and "Just add":
-        // the proposal goes, and no post.
+        // A photo, "Ready", and back to the camera with it kept; then
+        // Close, and "Send them": the photo goes with no cat said, and no
+        // pick (none was shown), no proposal, no post.
         find(third, "scan.take").tap()
         expect(third, "scan.count", "1 photo")
         find(third, "scan.send").tap()
-        expect(third, "scan.sent", "Sent: 1 photo")
-        find(third, "scan.which").tap()
-        let notHere = find(third, "which.new")
-        XCTAssertTrue(notHere.waitForExistence(timeout: patience), "Which cat? has no row for a cat that isn't here. \(onScreen(third))")
-        notHere.tap()
-        let justAdd = third.buttons["new.add"].firstMatch
-        XCTAssertTrue(justAdd.waitForExistence(timeout: patience), "The new-cat form has no Just add. \(onScreen(third))")
-        justAdd.tap()
-        expect(third, "scan.added", "Added")
-        expect(third, "scan.post-state", "Thanks! An admin will look at your new cat.")
+        let retake = third.buttons["scan.retake"].firstMatch
+        XCTAssertTrue(retake.waitForExistence(timeout: patience), "Which cat is it? has no way back to the camera. \(onScreen(third))")
+        retake.tap()
+        expect(third, "scan.count", "1 photo")
+        third.buttons["scan.close"].firstMatch.tap()
+        let leaving = third.alerts["Send these photos without saying which cat?"]
+        XCTAssertTrue(leaving.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(third))")
+        answer(leaving, "Send them")
+        XCTAssertTrue(third.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Send them did not end Scan. \(onScreen(third))")
         let told = appInfo(third)
         XCTAssertTrue(told.contains("scan: kept flow dropped, not whole"), "The trail does not say the flow was dropped.")
-        XCTAssertTrue(told.contains("scan: new cat added, no post"), "The trail does not say the new cat was added.")
-        let asked = served(told)
-        let proposed = asked.firstIndex { $0.hasPrefix("proposal ") }
-        XCTAssertEqual(asked.filter { $0.hasPrefix("proposal ") }, ["proposal 1 no-name coat none region none traits none"], "Not one proposal with nothing said: \(asked)")
-        XCTAssertTrue((proposed ?? -1) > (asked.lastIndex { $0.hasPrefix("complete ") } ?? Int.max), "The proposal went before the photo: \(asked)")
-        XCTAssertFalse(asked.contains { $0.hasPrefix("post") }, "Just add made a post: \(asked)")
-        XCTAssertFalse(asked.contains { $0.hasPrefix("pick") }, "Just add sent a pick: \(asked)")
+        XCTAssertTrue(told.contains("scan: not sure"), "The trail does not say the photos went with no cat.")
+        var asked = served(told)
+        for _ in 0..<10 where !asked.contains(where: { $0.hasPrefix("complete ") }) {
+            third.navigationBars.buttons.element(boundBy: 0).tap()
+            asked = served(appInfo(third))
+        }
+        XCTAssertTrue(asked.contains { $0.hasPrefix("complete ") }, "The photo was not sent: \(asked)")
+        XCTAssertFalse(asked.contains { $0.hasPrefix("pick") || $0.hasPrefix("proposal") || $0.hasPrefix("post") }, "Photos with no cat said made a pick, a proposal or a post: \(asked)")
         third.terminate()
+
+        // Two photos, "Ready", and the app closed with "Which cat is it?"
+        // up, as iOS may close it: the next launch opens Scan on it again,
+        // the two photos kept (the reviewer, #233).
+        let fourth = XCUIApplication()
+        fourth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        fourth.launch()
+        openScan(fourth)
+        find(fourth, "scan.take").tap()
+        expect(fourth, "scan.count", "1 photo")
+        find(fourth, "scan.take").tap()
+        expect(fourth, "scan.count", "2 photos")
+        let question = fourth.staticTexts["Which cat is it?"]
+        tapUntil(fourth.buttons["scan.send"].firstMatch, in: fourth, shows: question)
+        XCTAssertTrue(question.waitForExistence(timeout: patience), "Ready did not ask which cat. \(onScreen(fourth))")
+        fourth.terminate()
+
+        let fifth = XCUIApplication()
+        fifth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        fifth.launch()
+        let scanTab = tabButton(fifth, "Scan")
+        XCTAssertTrue(scanTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(fifth))")
+        scanTab.tap()
+        let again = fifth.staticTexts["Which cat is it?"]
+        XCTAssertTrue(again.waitForExistence(timeout: patience), "Scan did not come back to the photos left at Which cat is it?. \(onScreen(fifth))")
+        // Retake: the camera has them again, and one is taken out. The app
+        // closed now must not bring back the set kept at Ready.
+        let retakeAgain = fifth.buttons["scan.retake"].firstMatch
+        tapUntil(retakeAgain, in: fifth, shows: find(fifth, "scan.take"))
+        expect(fifth, "scan.count", "2 photos")
+        find(fifth, "scan.remove.2").tap()
+        expect(fifth, "scan.count", "1 photo")
+        fifth.terminate()
+
+        // Nothing comes back: a photo is taken on an empty camera, and
+        // "Discard them" leaves nothing sent.
+        let sixth = XCUIApplication()
+        sixth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
+        sixth.launch()
+        openScan(sixth)
+        XCTAssertFalse(find(sixth, "scan.send").exists, "Scan opened with photos kept from before Retake. \(onScreen(sixth))")
+        find(sixth, "scan.take").tap()
+        expect(sixth, "scan.count", "1 photo")
+        sixth.buttons["scan.close"].firstMatch.tap()
+        let leave = sixth.alerts["Send these photos without saying which cat?"]
+        XCTAssertTrue(leave.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(sixth))")
+        answer(leave, "Discard them")
+        XCTAssertTrue(sixth.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Discard them did not end Scan. \(onScreen(sixth))")
+        let recalled = appInfo(sixth)
+        XCTAssertFalse(recalled.contains("back from before"), "Photos kept from before Retake came back.")
+        XCTAssertTrue(recalled.contains("scan: discarded 1 photos"), "The trail does not say the photo was discarded.")
+        XCTAssertFalse(served(recalled).contains { $0.hasPrefix("encounter") }, "Photos never sent made an encounter: \(served(recalled))")
+        sixth.terminate()
+    }
+
+    /// Each element lies inside the screen: a photo scaled to fill once made
+    /// the cat met wider than the phone, its buttons past both edges, and
+    /// nothing failed but the reviewer's eye on the pictures (#233).
+    private func within(_ app: XCUIApplication, _ ids: [String]) {
+        let screen = app.windows.firstMatch.frame
+        for id in ids {
+            let frame = find(app, id).frame
+            XCTAssertTrue(screen.contains(frame), "\(id) runs past the screen's edge: \(frame) in \(screen). \(onScreen(app))")
+        }
     }
 
     /// A menu's choice: the picker, then the item, found by its words.
@@ -2704,11 +2769,71 @@ final class ScreensUITests: XCTestCase {
         option.tap()
     }
 
+    /// Scan is an action of the tab bar (docs/ui-v4-spec.md, §3): it opens
+    /// over everything, on the camera, and the tab under it stays as it
+    /// was. Already open, it is left as it is.
     private func openScan(_ app: XCUIApplication) {
-        let tab = app.tabBars.buttons["Scan a cat"]
+        let take = find(app, "scan.take")
+        if take.exists && take.isHittable {
+            return
+        }
+        let tab = tabButton(app, "Scan")
         XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
         tab.tap()
-        XCTAssertTrue(app.navigationBars["Scan a cat"].waitForExistence(timeout: patience), "Scan a cat did not open.")
+        XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat did not open. \(onScreen(app))")
+    }
+
+    /// A tab, with Scan ended first if it is up: the tabs are under it.
+    /// On the camera with no photo, "Close"; on the cat met, "Done".
+    private func switchTab(_ app: XCUIApplication, _ name: String) {
+        for id in ["scan.close", "met.done"] {
+            let close = app.buttons[id].firstMatch
+            if close.exists && close.isHittable {
+                close.tap()
+                XCTAssertTrue(gone(close), "Scan did not close. \(onScreen(app))")
+                break
+            }
+        }
+        let button = tabButton(app, name)
+        XCTAssertTrue(button.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
+        let wasOpen = button.isSelected
+        button.tap()
+        // The open tab, tapped, goes back to its first page; but a small bar
+        // only grows at the first tap, so the tab is tapped once more (the
+        // walk found no App info row under My cases, 2026-12-01).
+        if wasOpen {
+            button.tap()
+        }
+    }
+
+    /// A tab's button. The bar shrinks to the open tab once a page is
+    /// scrolled down (`.tabBarMinimizeBehavior(.onScrollDown)`, the design's
+    /// §3), and the other tabs are not there until it grows again: the
+    /// page is scrolled back up until they are, and failing that the small
+    /// bar is tapped, which grows it (the walk, 2026-12-01).
+    private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        let button = app.tabBars.buttons[name]
+        // No bar yet (the app still opening): the caller waits for it.
+        if (button.exists && button.isHittable) || !app.tabBars.firstMatch.exists {
+            return button
+        }
+        for _ in 0..<4 where !(button.exists && button.isHittable) {
+            app.swipeDown(velocity: .fast)
+        }
+        let small = app.tabBars.buttons.firstMatch
+        if !button.exists && small.exists && small.isHittable {
+            small.tap()
+        }
+        return button
+    }
+
+    /// The cats' gallery, pushed from Feed's leading circle.
+    private func openCats(_ app: XCUIApplication) {
+        switchTab(app, "Feed")
+        let gallery = app.buttons["feed.gallery"].firstMatch
+        XCTAssertTrue(gallery.waitForExistence(timeout: patience), "Feed has no way to the gallery. \(onScreen(app))")
+        gallery.tap()
+        XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "The gallery did not open. \(onScreen(app))")
     }
 
     private func find(_ app: XCUIApplication, _ id: String) -> XCUIElement {
@@ -2725,11 +2850,11 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile, then App info: its whole text.
     private func appInfo(_ app: XCUIApplication) -> String {
-        app.tabBars.buttons["Profile"].tap()
+        switchTab(app, "Social")
         let row = find(app, "row.app-info")
         XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
-        row.tap()
         let text = find(app, "app-info.text")
+        tapUntil(row, in: app, shows: text)
         XCTAssertTrue(text.waitForExistence(timeout: patience), "App info did not open.")
         return text.label + "\n" + (text.value as? String ?? "")
     }
@@ -2828,10 +2953,16 @@ final class ScreensUITests: XCTestCase {
         // blank, under the sheet: both looks are kept a little further
         // from the middle's grey than a screen of the app's own.
         let map = name.hasPrefix("map-")
-        let light = map ? 0.5 : dimmed ? 0.52 : photos ? 0.58 : 0.65
+        // Scan (docs/ui-v4-spec.md, §12, §13): the camera is dark in both
+        // looks, and "Which cat is it?" is a sheet over the photo just
+        // taken. The cat met and the post have a photo across the top.
+        let camera = name.hasPrefix("camera-")
+        let overPhoto = name.hasPrefix("which-")
+        let hero = name.hasPrefix("met-") || name.hasPrefix("post-")
+        let light = map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
         if name.hasSuffix("-dark") {
-            XCTAssertLessThan(bright, map ? 0.42 : 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
-        } else {
+            XCTAssertLessThan(bright, map || overPhoto ? 0.42 : 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
+        } else if !camera {
             XCTAssertGreaterThan(bright, light, "\(name) is not light: the screen's brightness is \(bright).")
         }
     }

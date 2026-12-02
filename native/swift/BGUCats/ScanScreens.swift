@@ -1,0 +1,876 @@
+import PhotosUI
+import SwiftUI
+import UIKit
+
+// The screens of Scan after "Ready" (docs/ui-v4-spec.md, §13 to §16):
+// "Which cat is it?", "Browse all", "New cat", the cat met, and the post.
+// What they do with what is said is ScanView's; these only show it.
+
+/// "Which cat is it?" (§13): a sheet over the photo, the model's three
+/// closest by name, the best one chosen first; "New cat" and "Browse all";
+/// and "Meet", named after the cat chosen. With no guess (no model, or none
+/// past the line) nothing is chosen and the member browses.
+struct WhichCatSheet: View {
+    let world: World
+    let cats: [Cat]
+    let failed: String?
+    let guess: Guess?
+    let guessing: Bool
+    let admin: Bool
+    @Binding var selected: String?
+    let meet: (Cat) -> Void
+    let newCat: (ScanFlow.Proposal) -> Void
+    let retry: () -> Void
+    @State private var browsing = false
+    @State private var naming = false
+    @State private var namingDetent: PresentationDetent = .medium
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Which cat is it?")
+                .font(.headline)
+                .padding(.top, 22)
+            if guessing {
+                HStack(spacing: 10) {
+                    ForEach(0..<3, id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(Color(.tertiarySystemFill))
+                            .aspectRatio(0.9, contentMode: .fit)
+                    }
+                }
+                .overlay { ProgressView() }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Looking at the photos")
+                .accessibilityIdentifier("which.guessing")
+            } else if !candidates.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(Array(candidates.enumerated()), id: \.element.cat.id) { number, entry in
+                        candidate(entry.cat, score: entry.score, number: number)
+                    }
+                }
+            } else if let failed {
+                VStack(spacing: 8) {
+                    Text(failed)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                    Button("Try again", action: retry)
+                        .buttonStyle(.glass)
+                }
+            }
+            HStack(spacing: 12) {
+                Button {
+                    naming = true
+                } label: {
+                    Label("New cat", systemImage: "plus")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("which.new")
+                Button {
+                    browsing = true
+                } label: {
+                    Label("Browse all", systemImage: "square.grid.2x2.fill")
+                        .frame(maxWidth: .infinity)
+                }
+                .accessibilityIdentifier("which.browse")
+            }
+            .buttonStyle(.glass)
+            .controlSize(.large)
+            Button {
+                if let cat = chosen {
+                    meet(cat)
+                }
+            } label: {
+                Text(chosen.map { "Meet \($0.shownName)" } ?? "Choose a cat")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.orange)
+            .controlSize(.large)
+            .disabled(chosen == nil)
+            .accessibilityIdentifier("scan.meet")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .sheet(isPresented: $browsing) {
+            BrowseAllSheet(world: world, cats: cats) { cat in
+                browsing = false
+                selected = cat.id
+                world.trail.mark("scan: chose from every cat")
+                meet(cat)
+            }
+            .presentationDetents([.large])
+        }
+        .sheet(isPresented: $naming) {
+            NewCatSheet(detent: $namingDetent) { proposal in
+                naming = false
+                newCat(proposal)
+            }
+            .presentationDetents([.medium, .large], selection: $namingDetent)
+        }
+    }
+
+    private struct Candidate {
+        let cat: Cat
+        let score: Double
+    }
+
+    /// The guess's first cats that the list has.
+    private var candidates: [Candidate] {
+        guard let guess else { return [] }
+        return guess.shownIds.compactMap { catId in
+            guard let cat = cats.first(where: { $0.id == catId }) else { return nil }
+            return Candidate(cat: cat, score: guess.ranked.first { $0.catId == catId }?.score ?? 0)
+        }
+    }
+
+    private var chosen: Cat? {
+        selected.flatMap { id in cats.first { $0.id == id } }
+    }
+
+    private func candidate(_ cat: Cat, score: Double, number: Int) -> some View {
+        let isChosen = selected == cat.id
+        return Button {
+            selected = cat.id
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                PhotoView(url: cat.coverMedium ?? cat.cover, photos: world.photos)
+                    .aspectRatio(0.9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 20)
+                            .strokeBorder(isChosen ? Color.orange : .clear, lineWidth: 3)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        if isChosen {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.white, .orange)
+                                .padding(6)
+                        }
+                    }
+                    .overlay(alignment: .bottomLeading) {
+                        if number == 0 {
+                            Text(admin ? String(format: "Best match · %.2f", score) : "Best match")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .glassEffect(.regular, in: .capsule)
+                                .padding(6)
+                        }
+                    }
+                Text(cat.shownName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isChosen ? Color.orange : .primary)
+                    .lineLimit(1)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(number == 0 ? "\(cat.shownName), best match" : cat.shownName)
+        .accessibilityValue(isChosen ? "chosen" : "")
+        .accessibilityIdentifier("scan.candidate.\(number + 1)")
+    }
+}
+
+/// "Browse all" (§15): every cat, a search, three columns of photos with
+/// the name alone.
+struct BrowseAllSheet: View {
+    let world: World
+    let cats: [Cat]
+    let pick: (Cat) -> Void
+    @State private var search = ""
+    @Environment(\.dismiss) private var dismiss
+
+    private static let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 3)
+
+    var body: some View {
+        VStack(spacing: 14) {
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .frame(width: 44, height: 44)
+                }
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("browse.close")
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("Search cats", text: $search)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .accessibilityIdentifier("browse.search")
+                }
+                .padding(.horizontal, 14)
+                .frame(height: 44)
+                .glassEffect(.regular, in: .capsule)
+            }
+            .padding(.top, 16)
+            ScrollView {
+                LazyVGrid(columns: BrowseAllSheet.columns, spacing: 16) {
+                    ForEach(shown) { cat in
+                        Button {
+                            pick(cat)
+                        } label: {
+                            VStack(spacing: 6) {
+                                PhotoView(url: cat.cover, photos: world.photos)
+                                    .aspectRatio(1, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 22))
+                                Text(cat.shownName)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(cat.shownName)
+                        .accessibilityIdentifier("browse.\(cat.id)")
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+            .scrollDismissesKeyboard(.immediately)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var shown: [Cat] {
+        let words = search.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return cats }
+        return cats.filter { ($0.name ?? "").localizedCaseInsensitiveContains(words) }
+    }
+}
+
+/// "New cat" (§15): a name to suggest, and "Add cat". Below it, folded
+/// away, what the app always asked of a new cat (its coat, where it hangs
+/// out, anything else), every answer optional: it is what an admin reads
+/// to tell the cat from the others.
+struct NewCatSheet: View {
+    /// Opened all the way when the details are, so every answer is in sight.
+    @Binding var detent: PresentationDetent
+    let add: (ScanFlow.Proposal) -> Void
+    @State private var proposal = ScanFlow.Proposal()
+    @State private var more = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ZStack {
+                Text("New cat")
+                    .font(.headline)
+                HStack {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .frame(width: 44, height: 44)
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Close")
+                    .accessibilityIdentifier("new.close")
+                    Spacer()
+                }
+            }
+            .padding(.top, 16)
+            ScrollView {
+                VStack(spacing: 14) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "pencil")
+                            .foregroundStyle(.secondary)
+                        TextField("Name idea · optional", text: nameIdea, prompt: Text("e.g. Hummus"))
+                            .textInputAutocapitalization(.words)
+                            .autocorrectionDisabled()
+                            .submitLabel(.done)
+                            .accessibilityLabel("Name idea · optional")
+                            .accessibilityIdentifier("new.name")
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: 52)
+                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+                    Button {
+                        withAnimation(.snappy) {
+                            more.toggle()
+                            if more {
+                                detent = .large
+                            }
+                        }
+                    } label: {
+                        HStack {
+                            Text("Coat, place, more · optional")
+                                .font(.subheadline.weight(.medium))
+                            Spacer()
+                            Image(systemName: more ? "chevron.up" : "chevron.down")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(more ? "open" : "closed")
+                    .accessibilityIdentifier("new.more")
+                    if more {
+                        VStack(alignment: .leading, spacing: 14) {
+                            LabeledContent("Coat") {
+                                Picker("Coat", selection: $proposal.coat) {
+                                    Text("Not said").tag(String?.none)
+                                    ForEach(Campus.coats) { choice in
+                                        Text(choice.name).tag(Optional(choice.id))
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(.orange)
+                                .accessibilityIdentifier("new.coat")
+                            }
+                            LabeledContent("Where does it hang out?") {
+                                Picker("Where does it hang out?", selection: $proposal.regionId) {
+                                    Text("Not said").tag(String?.none)
+                                    ForEach(Campus.places + [Campus.elsewhere]) { choice in
+                                        Text(choice.name).tag(Optional(choice.id))
+                                    }
+                                }
+                                .pickerStyle(.menu)
+                                .tint(.orange)
+                                .accessibilityIdentifier("new.where")
+                            }
+                            Text("Anything else?")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            traits
+                        }
+                        .transition(.opacity)
+                    }
+                    Text("An admin looks at every new cat before anyone else sees it.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            Button {
+                add(proposal)
+            } label: {
+                Text("Add cat")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(.orange)
+            .controlSize(.large)
+            .accessibilityIdentifier("new.add")
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    private var nameIdea: Binding<String> {
+        Binding(get: { proposal.nameIdea }, set: { now in
+            proposal.nameIdea = ScanFlow.cut(now, to: ScanFlow.nameLimit)
+        })
+    }
+
+    /// The server's traits, each a capsule to turn on, kept in its order;
+    /// as many to a line as fit.
+    private var traits: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 8)], alignment: .leading, spacing: 8) {
+            ForEach(Campus.traits) { trait in
+                let chosen = proposal.traits.contains(trait.id)
+                Button {
+                    toggle(trait.id)
+                } label: {
+                    Text(trait.name)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                        .foregroundStyle(chosen ? Color.white : .primary)
+                        .background(chosen ? Color.orange : Color(.tertiarySystemFill), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(chosen ? "chosen" : "not chosen")
+                .accessibilityIdentifier("new.trait.\(trait.id)")
+            }
+        }
+    }
+
+    private func toggle(_ trait: String) {
+        if proposal.traits.contains(trait) {
+            proposal.traits.removeAll { $0 == trait }
+        } else {
+            // In the server's order, as it keeps them.
+            let chosen = Set(proposal.traits + [trait])
+            proposal.traits = Campus.traits.map(\.id).filter { chosen.contains($0) }
+        }
+    }
+}
+
+/// The cat met (§14): the photo just taken as the hero, the cat's name and
+/// its likes and grade, what is known of it, and the member first among
+/// those who met it, "Just now". The meeting counts with "Done", with no
+/// post; "Post" goes on to the post. Back is "not this cat".
+struct MetScreen: View {
+    let world: World
+    let session: Session
+    @ObservedObject var outbox: Outbox
+    @ObservedObject var recognizer: Recognizer
+    let hero: UIImage?
+    let detail: CatDetail?
+    let admin: Bool
+    let back: () -> Void
+    let done: () -> Void
+    let post: () -> Void
+    let openCase: () -> Void
+    @State private var toast = true
+    @State private var showsMap = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                top
+                if let detail {
+                    about(detail)
+                } else if outbox.flow?.proposal != nil {
+                    Text("An admin looks at every new cat before anyone else sees it.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+                        .padding(.horizontal, 16)
+                        .accessibilityIdentifier("met.new")
+                }
+                metBy
+                status
+                if session.me?.casesMember == true, outbox.flow != nil {
+                    Button(action: openCase) {
+                        Label(CasesWords.line, systemImage: "cross.case")
+                            .font(.subheadline)
+                    }
+                    .buttonStyle(.borderless)
+                    .tint(.red)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
+                    .accessibilityIdentifier("scan.case")
+                }
+            }
+            .padding(.bottom, 120)
+        }
+        .scrollEdgeEffectStyle(.soft, for: .bottom)
+        .ignoresSafeArea(edges: .top)
+        .overlay(alignment: .top) {
+            HStack {
+                circle("chevron.left", label: "Not this cat", id: "met.back", action: back)
+                Spacer()
+                if toast {
+                    Label("Met", systemImage: "pawprint.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .glassEffect(.regular, in: .capsule)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .accessibilityIdentifier("met.toast")
+                }
+                Spacer()
+                if detail?.cat.regionId != nil {
+                    circle("map.fill", label: "Map", id: "met.map") {
+                        showsMap = true
+                    }
+                } else {
+                    Color.clear.frame(width: 44, height: 44)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+        }
+        .safeAreaInset(edge: .bottom) {
+            HStack(spacing: 12) {
+                Button(action: done) {
+                    Text("Done")
+                        .font(.headline)
+                        .frame(width: 96)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .accessibilityIdentifier("met.done")
+                Button(action: post) {
+                    Label("Post", systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.orange)
+                .controlSize(.large)
+                .accessibilityIdentifier("met.post")
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+        .sheet(isPresented: $showsMap) {
+            NavigationStack {
+                MapView(world: world, session: session, regionId: detail?.cat.regionId)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            withAnimation(.easeOut(duration: 0.3)) {
+                toast = false
+            }
+        }
+    }
+
+    private var name: String {
+        if let proposal = outbox.flow?.proposal {
+            return proposal.name ?? "New cat"
+        }
+        return detail?.cat.shownName ?? outbox.flow?.catName ?? Cat.noName
+    }
+
+    /// The photo is an overlay on a colour of the page's width: a photo
+    /// scaled to fill on its own is as wide as it is scaled, and it made
+    /// the whole page wider than the phone (the reviewer, from the walk's
+    /// pictures, #233).
+    private var top: some View {
+        ZStack(alignment: .bottomLeading) {
+            Color(.secondarySystemBackground)
+                .frame(maxWidth: .infinity)
+                .frame(height: 460)
+                .overlay {
+                    if let hero {
+                        Image(uiImage: hero)
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
+                }
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(name)
+                    .font(.largeTitle.bold())
+                    .accessibilityIdentifier("met.name")
+                if let cat = detail?.cat {
+                    HStack(spacing: 10) {
+                        pill(symbol: "heart.fill", color: .red, words: "\(cat.likes ?? 0)")
+                        if let gpa = cat.gpa {
+                            pill(symbol: "graduationcap.fill", color: .orange, words: String(format: "GPA %.1f", gpa))
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+        }
+    }
+
+    private func pill(symbol: String, color: Color, words: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .foregroundStyle(color)
+            Text(words)
+                .font(.subheadline.weight(.semibold))
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 40)
+        .glassEffect(.regular, in: .capsule)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func about(_ detail: CatDetail) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let bio = detail.bio {
+                Text(bio)
+                    .font(.body)
+            }
+            HStack {
+                figure(value: "\(detail.cat.posts ?? 0)", label: "Posts")
+                Divider().frame(height: 36)
+                figure(value: "Just now", label: "Last seen")
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 16)
+        .accessibilityIdentifier("met.about")
+    }
+
+    private func figure(value: String, label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.title3.bold())
+            Text(label)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The member first among those who met the cat.
+    private var metBy: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Met by")
+                .font(.headline)
+            HStack(spacing: 12) {
+                Circle()
+                    .fill(Color.orange.gradient)
+                    .frame(width: 40, height: 40)
+                    .overlay {
+                        Image(systemName: "person.fill")
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("You")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Just now")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let hero {
+                    Image(uiImage: hero)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 52, height: 52)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .accessibilityHidden(true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("met.you")
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
+        .padding(.horizontal, 16)
+    }
+
+    /// Where the photos are: one quiet line, and why one is waiting.
+    @ViewBuilder private var status: some View {
+        let total = outbox.batch.count
+        if total > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                if outbox.busy {
+                    Text("\(outbox.sentCount) of \(total) sent")
+                        .accessibilityIdentifier("scan.progress")
+                } else {
+                    Text(sentLine(total))
+                        .accessibilityIdentifier("scan.sent")
+                }
+                ForEach(reasons, id: \.self) { why in
+                    Label(why, systemImage: "arrow.clockwise")
+                        .foregroundStyle(.orange)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("scan.retrying")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 20)
+        }
+    }
+
+    /// Every photo of the encounter on its way no more: sent, or some
+    /// refused for good.
+    private func sentLine(_ total: Int) -> String {
+        if outbox.sentCount == total {
+            return total == 1 ? "Sent: 1 photo" : "Sent: \(total) photos"
+        }
+        return "Sent: \(outbox.sentCount) of \(total) photos"
+    }
+
+    private var reasons: [String] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for shown in outbox.batch {
+            guard case .retrying(let why) = outbox.states[shown.id] else { continue }
+            if counts[why] == nil {
+                order.append(why)
+            }
+            counts[why, default: 0] += 1
+        }
+        return order.map { why in
+            let count = counts[why] ?? 1
+            return "\(count == 1 ? "One photo" : "\(count) photos") did not go. \(why) The others are not held up."
+        }
+    }
+
+    private func circle(_ symbol: String, label: String, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .frame(width: 44, height: 44)
+        }
+        .glassEffect(.regular.interactive(), in: .circle)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier(id)
+    }
+}
+
+/// The post (§16): the encounter's photos (one can be left out), a few
+/// words, the cat, "Location", and "Post".
+struct NewPostScreen: View {
+    let world: World
+    @ObservedObject var outbox: Outbox
+    @Binding var text: String
+    @Binding var shareRegion: Bool
+    @Binding var excluded: Set<String>
+    let posting: Bool
+    let cancel: () -> Void
+    let send: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 16) {
+                photos
+                VStack(alignment: .trailing, spacing: 6) {
+                    TextField("What was the cat up to?", text: $text, axis: .vertical)
+                        .lineLimit(3...8)
+                        .accessibilityIdentifier("post.text")
+                        .onChange(of: text) { _, now in
+                            if ScanFlow.length(now) > ScanFlow.textLimit {
+                                text = ScanFlow.cut(now)
+                            }
+                        }
+                    // Counted as the server counts (`ScanFlow.length`), and
+                    // only near the limit: the design shows no counter.
+                    if ScanFlow.length(text) > ScanFlow.textLimit - 40 {
+                        Text("\(ScanFlow.length(text))/\(ScanFlow.textLimit)")
+                            .font(.caption)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .accessibilityIdentifier("post.count")
+                    }
+                }
+                .padding(16)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 16)
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Cat")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(catLine)
+                            .font(.body.weight(.semibold))
+                            .accessibilityIdentifier("post.cat")
+                    }
+                    .padding(16)
+                    Divider().padding(.leading, 16)
+                    Toggle(isOn: $shareRegion) {
+                        Label("Location", systemImage: "mappin.and.ellipse")
+                    }
+                    .tint(.green)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 16)
+                    .accessibilityIdentifier("post.region")
+                    // Never the exact spot: a campus place, rounded.
+                    Text(shareRegion ? "Friends see roughly where, never the exact spot" : "Off: the spot stays with you")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.top, 4)
+                        .padding(.bottom, 14)
+                        .accessibilityIdentifier("post.region-hint")
+                }
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                .padding(.horizontal, 16)
+            }
+            .padding(.top, 8)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .top) {
+            ZStack {
+                Text("New post")
+                    .font(.headline)
+                HStack {
+                    Button(action: cancel) {
+                        Image(systemName: "xmark")
+                            .frame(width: 44, height: 44)
+                    }
+                    .glassEffect(.regular.interactive(), in: .circle)
+                    .accessibilityLabel("Cancel")
+                    .accessibilityIdentifier("newpost.cancel")
+                    Spacer()
+                    Button(action: send) {
+                        if posting {
+                            ProgressView()
+                        } else {
+                            Text("Post")
+                                .font(.headline)
+                        }
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(.orange)
+                    .disabled(posting || kept.isEmpty)
+                    .accessibilityIdentifier("newpost.post")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var flowPhotos: [ScanFlow.Shot] {
+        outbox.flow?.photos ?? []
+    }
+
+    private var kept: [ScanFlow.Shot] {
+        flowPhotos.filter { !excluded.contains($0.id) }
+    }
+
+    private var catLine: String {
+        guard let flow = outbox.flow else { return "" }
+        if let proposal = flow.proposal {
+            return proposal.name.map { "New cat: \($0)" } ?? "New cat"
+        }
+        if flow.unsure {
+            return "Not sure"
+        }
+        return flow.catName ?? Cat.noName
+    }
+
+    private var photos: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(kept, id: \.id) { shot in
+                    Group {
+                        if let thumb = outbox.flowThumbs[shot.id] {
+                            Image(uiImage: thumb)
+                                .resizable()
+                                .scaledToFill()
+                        } else {
+                            Color(.secondarySystemBackground)
+                        }
+                    }
+                    .frame(width: 240, height: 300)
+                    .clipShape(RoundedRectangle(cornerRadius: 28))
+                    .overlay(alignment: .topTrailing) {
+                        if kept.count > 1 {
+                            Button {
+                                excluded.insert(shot.id)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.footnote.weight(.bold))
+                                    .frame(width: 30, height: 30)
+                            }
+                            .glassEffect(.regular.interactive(), in: .circle)
+                            .padding(10)
+                            .accessibilityLabel("Leave out")
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(kept.count == 1 ? "1 photo" : "\(kept.count) photos")
+        .accessibilityIdentifier("post.photos")
+    }
+}

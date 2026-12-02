@@ -1,5 +1,15 @@
+import AVFoundation
 import SwiftUI
 import UIKit
+import Vision
+
+/// The cameras of this app. First the system's own, which the profile
+/// photo uses and Scan used until its redesign. Then the live camera of
+/// Scan (docs/ui-v4-spec.md §12): a preview the app draws its own controls
+/// over, with Vision finding a cat on the phone, so the corner brackets can
+/// go to it. The simulator has no camera, so UI tests never reach the live
+/// one (`state == .unavailable`); the Scan screen then hands out drawn
+/// photos, as it does today under `world.drawn`.
 
 /// The system's camera, for Scan a cat's photos and for the profile photo.
 /// iOS asks for it the first time, with the one sentence in the project's
@@ -55,5 +65,503 @@ struct CameraView: UIViewControllerRepresentable {
             parent.cancelled()
             parent.close()
         }
+    }
+}
+
+/// The live camera of Scan: the session, the next shot, and where a cat is.
+/// Everything a screen reads is published on the main thread; the session
+/// itself is only touched on the rig's own queue.
+@MainActor
+final class CameraModel: NSObject, ObservableObject {
+    enum State: Equatable {
+        case starting, running, denied, unavailable
+    }
+
+    @Published private(set) var state: State = .starting
+    /// For the next shot. A camera with no flash ignores it.
+    @Published var flashOn = false
+    @Published private(set) var front = false
+    /// Where a cat is, in metadata-output coordinates (0…1, origin at the
+    /// top left of the camera's own landscape frame), or nil when none has
+    /// been seen for a moment.
+    @Published private(set) var catBox: CGRect?
+
+    let session: AVCaptureSession
+    private let rig: CameraRig
+
+    override init() {
+        let session = AVCaptureSession()
+        self.session = session
+        self.rig = CameraRig(session: session)
+        super.init()
+        rig.watcher.seen = { [weak self] box in
+            Task { @MainActor [weak self] in
+                self?.saw(box)
+            }
+        }
+    }
+
+    /// Asks for the camera if nobody was asked yet, then starts it. The
+    /// camera is looked for before the question, so a simulator, which has
+    /// none, is never asked anything.
+    func start() {
+        if AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) == nil {
+            state = .unavailable
+            return
+        }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            run()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                Task { @MainActor [weak self] in
+                    if granted {
+                        self?.run()
+                    } else {
+                        self?.refused()
+                    }
+                }
+            }
+        default:
+            state = .denied
+        }
+    }
+
+    func stop() {
+        rig.stop()
+        catBox = nil
+    }
+
+    /// The other camera, back or front.
+    func flip() {
+        catBox = nil
+        rig.flip { [weak self] front in
+            Task { @MainActor [weak self] in
+                self?.flipped(front)
+            }
+        }
+    }
+
+    /// One photo, upright, or nil when the camera gave none.
+    func shoot() async -> UIImage? {
+        let flash = flashOn
+        let rig = self.rig
+        let data: Data? = await withCheckedContinuation { (waiting: CheckedContinuation<Data?, Never>) in
+            rig.shoot(flash: flash) { data in
+                waiting.resume(returning: data)
+            }
+        }
+        guard let data else {
+            return nil
+        }
+        return UIImage(data: data)
+    }
+
+    private func run() {
+        rig.start { [weak self] running in
+            Task { @MainActor [weak self] in
+                self?.started(running)
+            }
+        }
+    }
+
+    private func refused() {
+        state = .denied
+    }
+
+    private func started(_ running: Bool) {
+        state = running ? .running : .unavailable
+    }
+
+    private func flipped(_ front: Bool) {
+        self.front = front
+        catBox = nil
+    }
+
+    private func saw(_ box: CGRect?) {
+        if catBox != box {
+            catBox = box
+        }
+    }
+}
+
+/// The session's work, off the main thread: `startRunning` blocks, and so
+/// can a change of camera. Everything here runs on one serial queue, so it
+/// needs no lock but the one around the photos being taken.
+final class CameraRig: NSObject, @unchecked Sendable {
+    let watcher = CatWatcher()
+    private let session: AVCaptureSession
+    private let queue = DispatchQueue(label: "bgucats.camera.session")
+    private let frames = DispatchQueue(label: "bgucats.camera.frames")
+    private let photos = AVCapturePhotoOutput()
+    private let video = AVCaptureVideoDataOutput()
+    private var input: AVCaptureDeviceInput?
+    private var configured = false
+    /// A photo's delegate is kept until the photo is done: the output
+    /// holds it weakly.
+    private var takers: [Int64: PhotoTaker] = [:]
+    private let lock = NSLock()
+
+    init(session: AVCaptureSession) {
+        self.session = session
+        super.init()
+    }
+
+    func start(_ done: @escaping @Sendable (Bool) -> Void) {
+        queue.async {
+            if !self.configured {
+                self.configured = self.configure()
+            }
+            if self.configured && !self.session.isRunning {
+                self.session.startRunning()
+            }
+            done(self.configured && self.session.isRunning)
+        }
+    }
+
+    func stop() {
+        queue.async {
+            if self.session.isRunning {
+                self.session.stopRunning()
+            }
+        }
+    }
+
+    /// Answers with whether the front camera is the one in use now.
+    func flip(_ done: @escaping @Sendable (Bool) -> Void) {
+        queue.async {
+            guard self.configured, let old = self.input else {
+                done(false)
+                return
+            }
+            let wasFront = old.device.position == .front
+            guard
+                let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: wasFront ? .back : .front),
+                let new = try? AVCaptureDeviceInput(device: device)
+            else {
+                done(wasFront)
+                return
+            }
+            self.session.beginConfiguration()
+            self.session.removeInput(old)
+            if self.session.canAddInput(new) {
+                self.session.addInput(new)
+                self.input = new
+            } else if self.session.canAddInput(old) {
+                // The other camera was refused: the one there was stays.
+                self.session.addInput(old)
+            }
+            self.session.commitConfiguration()
+            done(self.input?.device.position == .front)
+        }
+    }
+
+    func shoot(flash: Bool, _ done: @escaping @Sendable (Data?) -> Void) {
+        queue.async {
+            // Asking for a photo with no live connection raises an
+            // exception Swift cannot catch, so it is checked first.
+            guard
+                self.configured, self.session.isRunning,
+                let connection = self.photos.connection(with: .video),
+                connection.isEnabled, connection.isActive
+            else {
+                done(nil)
+                return
+            }
+            // The phone is held upright: the JPEG says so, and UIImage
+            // reads it.
+            if connection.isVideoRotationAngleSupported(90) {
+                connection.videoRotationAngle = 90
+            }
+            let settings = AVCapturePhotoSettings()
+            let mode: AVCaptureDevice.FlashMode = flash ? .on : .off
+            if self.photos.supportedFlashModes.contains(mode) {
+                settings.flashMode = mode
+            }
+            let id = settings.uniqueID
+            let taker = PhotoTaker { [weak self] data in
+                self?.forget(id)
+                done(data)
+            }
+            self.lock.lock()
+            self.takers[id] = taker
+            self.lock.unlock()
+            self.photos.capturePhoto(with: settings, delegate: taker)
+        }
+    }
+
+    private func forget(_ id: Int64) {
+        lock.lock()
+        takers[id] = nil
+        lock.unlock()
+    }
+
+    /// Once: the back camera in, photos and frames out. False when any of
+    /// them is refused, and the next start tries again.
+    private func configure() -> Bool {
+        guard
+            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+            let back = try? AVCaptureDeviceInput(device: device)
+        else {
+            return false
+        }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        if session.canSetSessionPreset(.photo) {
+            session.sessionPreset = .photo
+        }
+        if input == nil {
+            guard session.canAddInput(back) else {
+                return false
+            }
+            session.addInput(back)
+            input = back
+        }
+        if !session.outputs.contains(photos) {
+            guard session.canAddOutput(photos) else {
+                return false
+            }
+            session.addOutput(photos)
+        }
+        // Without the frames there are still photos: the brackets only
+        // stay where they are.
+        if !session.outputs.contains(video) && session.canAddOutput(video) {
+            video.alwaysDiscardsLateVideoFrames = true
+            video.setSampleBufferDelegate(watcher, queue: frames)
+            session.addOutput(video)
+        }
+        return true
+    }
+}
+
+/// One photo being taken. The last callback always comes, with or without
+/// a photo, so it is the one that answers, once.
+final class PhotoTaker: NSObject, AVCapturePhotoCaptureDelegate {
+    private let done: (Data?) -> Void
+    private var data: Data?
+
+    init(_ done: @escaping (Data?) -> Void) {
+        self.done = done
+        super.init()
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishProcessingPhoto photo: AVCapturePhoto, error: Error?) {
+        if error == nil {
+            data = photo.fileDataRepresentation()
+        }
+    }
+
+    func photoOutput(_ output: AVCapturePhotoOutput, didFinishCaptureFor resolvedSettings: AVCaptureResolvedPhotoSettings, error: Error?) {
+        done(error == nil ? data : nil)
+    }
+}
+
+/// Looks for a cat in the camera's frames, on the phone, about six times a
+/// second. Its state is only touched on the frames' queue.
+final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
+    /// Called on the frames' queue with a cat's box in metadata-output
+    /// coordinates, or nil once none has been seen for a moment. Set
+    /// before the session starts.
+    var seen: (@Sendable (CGRect?) -> Void)?
+    private var looked: Double = 0
+    private var found: Double = 0
+    private var showing = false
+
+    static let every: TimeInterval = 1.0 / 6.0
+    static let gone: TimeInterval = 0.8
+    static let sure: Float = 0.5
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        // The frame's own time: the phone's uptime is an API that Apple
+        // wants a reason for.
+        let now = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
+        guard now.isFinite, now - looked >= CatWatcher.every || now < looked else {
+            return
+        }
+        looked = now
+        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            return
+        }
+        if let box = CatWatcher.cat(in: buffer) {
+            found = now
+            showing = true
+            seen?(box)
+        } else if showing && now - found > CatWatcher.gone {
+            showing = false
+            seen?(nil)
+        }
+    }
+
+    /// The surest cat in a frame. The frame is read as it comes from the
+    /// camera, on its side: a cat is found either way, and the box is then
+    /// in the frame's own space, which is the metadata-output space but
+    /// for Vision counting from the bottom.
+    private static func cat(in buffer: CVPixelBuffer) -> CGRect? {
+        let request = VNRecognizeAnimalsRequest()
+        let handler = VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .up, options: [:])
+        do {
+            try handler.perform([request])
+        } catch {
+            return nil
+        }
+        var best: CGRect?
+        var bestSure: Float = 0
+        for animal in request.results ?? [] {
+            for label in animal.labels where label.identifier == VNAnimalIdentifier.cat.rawValue {
+                if label.confidence >= CatWatcher.sure && label.confidence > bestSure {
+                    bestSure = label.confidence
+                    best = animal.boundingBox
+                }
+            }
+        }
+        guard let box = best else {
+            return nil
+        }
+        return CGRect(x: box.minX, y: 1 - box.maxY, width: box.width, height: box.height)
+    }
+}
+
+/// The camera's picture, filling its view, and the cat's box turned into
+/// the view's points for whatever is drawn over it.
+struct CameraPreview: UIViewRepresentable {
+    let session: AVCaptureSession
+    let catBox: CGRect?
+    @Binding var catFrame: CGRect?
+
+    func makeUIView(context: Context) -> CameraPreviewView {
+        let view = CameraPreviewView()
+        view.previewLayer.session = session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        view.upright()
+        return view
+    }
+
+    func updateUIView(_ view: CameraPreviewView, context: Context) {
+        // A change of camera makes a new connection, which starts on its
+        // side again.
+        view.upright()
+        var frame: CGRect?
+        if let box = catBox, view.bounds.width > 0, view.bounds.height > 0 {
+            let converted = view.previewLayer.layerRectConverted(fromMetadataOutputRect: box)
+            let whole = converted.origin.x.isFinite && converted.origin.y.isFinite
+                && converted.width.isFinite && converted.height.isFinite
+            if whole && converted.width > 0 && converted.height > 0 {
+                frame = converted
+            }
+        }
+        // Written after this update, and only when it differs: a state
+        // changed during an update is refused, and one written every time
+        // would never stop.
+        let result = frame
+        if result != catFrame {
+            let binding = $catFrame
+            DispatchQueue.main.async {
+                if binding.wrappedValue != result {
+                    binding.wrappedValue = result
+                }
+            }
+        }
+    }
+}
+
+/// A view whose layer is the camera's preview, so it is sized with it.
+final class CameraPreviewView: UIView {
+    override class var layerClass: AnyClass {
+        AVCaptureVideoPreviewLayer.self
+    }
+
+    var previewLayer: AVCaptureVideoPreviewLayer {
+        layer as! AVCaptureVideoPreviewLayer
+    }
+
+    /// The phone is held upright and the camera's frames come on their
+    /// side.
+    func upright() {
+        if let connection = previewLayer.connection, connection.isVideoRotationAngleSupported(90) {
+            if connection.videoRotationAngle != 90 {
+                connection.videoRotationAngle = 90
+            }
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        upright()
+    }
+}
+
+/// Four corner brackets: white around the middle of the screen while no
+/// cat is seen, orange around the cat when one is. They say what a hint
+/// would, so they are nothing to tap and nothing to read aloud.
+struct CatBrackets: View {
+    /// A cat's frame in the camera view's space, or nil.
+    let frame: CGRect?
+    /// That space's size.
+    let size: CGSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    static let resting = CGSize(width: 276, height: 306)
+    static let margin: CGFloat = 12
+
+    var body: some View {
+        let rect = target
+        let motion: Animation = reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.8)
+        BracketShape(rect: rect)
+            .stroke(frame == nil ? Color.white : Color.orange, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+            .frame(width: size.width, height: size.height)
+            .animation(motion, value: rect)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    /// The cat's frame with a little air, kept on the screen; the middle
+    /// of the screen when there is no cat or its frame is off it.
+    private var target: CGRect {
+        let resting = CGRect(
+            x: (size.width - CatBrackets.resting.width) / 2,
+            y: (size.height - CatBrackets.resting.height) / 2,
+            width: CatBrackets.resting.width,
+            height: CatBrackets.resting.height
+        )
+        guard let frame else {
+            return resting
+        }
+        let screen = CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        let around = frame.insetBy(dx: -CatBrackets.margin, dy: -CatBrackets.margin).intersection(screen)
+        if around.isNull || around.isEmpty {
+            return resting
+        }
+        return around
+    }
+}
+
+/// The four corners of a rectangle, each an L. The rectangle is what
+/// moves, so the corners travel together.
+struct BracketShape: Shape {
+    var rect: CGRect
+    static let arm: CGFloat = 28
+
+    var animatableData: CGRect.AnimatableData {
+        get { rect.animatableData }
+        set { rect.animatableData = newValue }
+    }
+
+    func path(in bounds: CGRect) -> Path {
+        // A small rectangle's arms stop short of each other.
+        let arm = max(0, min(BracketShape.arm, min(rect.width, rect.height) / 2))
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY + arm))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.minX + arm, y: rect.minY))
+        path.move(to: CGPoint(x: rect.maxX - arm, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + arm))
+        path.move(to: CGPoint(x: rect.maxX, y: rect.maxY - arm))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.maxX - arm, y: rect.maxY))
+        path.move(to: CGPoint(x: rect.minX + arm, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY - arm))
+        return path
     }
 }

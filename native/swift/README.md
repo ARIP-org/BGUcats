@@ -3,14 +3,18 @@
 The member app rewritten for iPhone (`docs/ROADMAP.md`, 2g). **It is what
 TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
-the phone as it lands. Built so far: the frame (four tabs of the system's
-own controls, so the glass is iOS's), signing in, Home with the feed
+the phone as it lands. **It is being redrawn to the owner's v4 design**
+(`docs/ui-v4-spec.md`, 2026-12-01): three tabs, Feed, Scan and Social,
+the system's own bar tinted orange; Scan opens over everything as a task
+with an end; the cats' gallery is pushed from Feed and the member's page
+lives on Social. Built so far: the frame, signing in, Home (Feed) with the feed
 (posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
 author opening their page, and friends' votes on a cat's name), Scan a
-cat (photos taken or chosen, sent as one encounter, then "Which cat?"
-with the model's three closest cats first, the new-cat form for a cat
-that isn't here, and the post), Cats (the
+cat (v4: a live camera that takes as many photos of one cat as the
+member likes, "Ready", "Which cat is it?" with the model's three
+closest, the best chosen first, "New cat" and "Browse all", the cat met
+with "Done" or "Post", and the post), Cats (the
 gallery and a cat's page with its name poll and "I fed this cat"; the
 map, Apple's, with each place's cats), Profile (the photo, the
 name, the username, my posts, my proposals (the new cats added and what became of them), friends, the invite and a person's page,
@@ -37,7 +41,7 @@ for both sides.
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `InviteView.swift` | "Invite friends": the member's link, the share sheet, Copy link, and a friend's link pasted |
 | `AchievementsView.swift` | Achievements: the points, the level and its bar, three tiles, the badges, how points are earned |
-| `Camera.swift` | the system's camera, for Scan a cat's photos and the profile photo (front first) |
+| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
@@ -45,10 +49,10 @@ for both sides.
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
-| `ScanPages.swift` | Scan a cat after "Send": "Which cat?", the new-cat form and the post |
+| `ScanScreens.swift` | Scan after "Ready": "Which cat is it?", "Browse all", "New cat", the cat met and the post (`docs/ui-v4-spec.md`, §13 to §16) |
 | `Cases.swift` | cases, the reporter's side: the form opened from an encounter, a case's page (a responder's too, with its moves, and the messages of both sides), My cases, and their words |
 | `CasesResponders.swift` | cases, the responders' side: Cases to look at, the closed ones a page at a time, and a case's row |
-| `ScanFlow.swift` | where the member is in Scan a cat after "Send", kept on the phone and checked before it is used |
+| `ScanFlow.swift` | where the member is in Scan a cat once the cat is said, kept on the phone and checked before it is used |
 | `ReportView.swift` | the report sheet, for a post or a person: the server's six reasons, an optional note |
 | `Outbox.swift` | the upload queue: photos kept on the phone until the server has them, then the pick or the proposal, and the post; and the scan flow beside it |
 | `Places.swift` | where the phone is when a photo is taken |
@@ -57,7 +61,7 @@ for both sides.
 | `Trail.swift` | the app's own account of what it did |
 | `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
-| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos as they are sent, the shared vectors, an admin's phone making the missing ones, and the guess |
+| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready", the shared vectors, an admin's phone making the missing ones, and the guess |
 
 | | |
 |---|---|
@@ -334,32 +338,48 @@ defined, one iOS version, nothing that signs.
   (rounded to three decimals) if the person allowed it and one has come;
   nothing waits for it. The trail says each step by kind and status
   ("upload: media 200", "upload: retry, timed out").
-- **After "Send", the cat and the post** (`ScanPages.swift`, the web
-  app's `web/social/scan.js` and its words). "Which cat?" opens from the
-  sent photos: every cat of `GET /api/v1/cats` in a system `List` with
-  its cover, a search field, "Not sure", and "A cat that isn't here",
-  which opens the new-cat form (below). Then the post: the cat said, the photos in
-  their order, a description of up to 280 characters as the server
-  counts them (code points after NFKC, so "❤️" is two), "Add location"
-  (on unless turned off), and "Post", which asks for the terms first.
-  "Post" queues, behind the photos in the same queue, the pick
-  (`POST /api/encounters/{id}/pick`) and then the post
-  (`POST /api/v1/posts`, `postId` made once on the phone). Each waits
-  until every photo of the encounter is confirmed and goes once;
-  `not_ready` waits and goes again with no tap and nothing on screen,
-  `already_posted` (another post of this encounter is on the server; a
-  resent `postId` gets its own post back) counts as sent, and a post
-  refused for good stays in the queue's index, its refusal on the
-  Posted screen across launches, until the flow ends. **A pick is what
-  `_record_pick` takes from an app with no model:** the cat chosen is
-  the one cat shown, `ranked` is empty, `modelVersion` is `none`. "Not
-  sure" sends no pick (nothing was shown, and the server refuses a pick
-  that shows nothing; the web app sends none either) and a post with no
-  claim. With the model's guess shown (below), the pick carries it.
-  Leaving after "Send" without choosing makes no post. Home reads
-  the feed again when a post reaches the server, so the post is first,
-  marked "Being checked". The trail says "scan: cat chosen", "upload:
-  pick 200", "upload: post 201", never a cat, the words or an id.
+- **Scan, v4** (`ScanView.swift`, `ScanScreens.swift`, `Camera.swift`;
+  `docs/ui-v4-spec.md`, §12 to §16; the web app's words where the design
+  has none). Scan opens over the tabs, dark, on a live camera
+  (AVFoundation): the shutter takes as many photos of one cat as the
+  member likes, each kept on the phone and shown small with a way to
+  take it out; the gallery adds more (the system's picker); flash and
+  the other camera are two glass circles. Vision looks for a cat about
+  six times a second, on the phone, and the corner brackets go to it.
+  **"Ready"** freezes the last photo behind **"Which cat is it?"**, a
+  sheet at half height: the model's three closest by cover and name,
+  the best chosen first (orange ring and check; an admin also sees the
+  similarity), "New cat", "Browse all" (every cat in three columns,
+  with a search) and **"Meet {name}"**. "Retake" goes back to the
+  camera with every photo kept; Close on the camera with photos asks
+  first ("Send them" sends them with no cat said, "Discard them" leaves
+  nothing). The photos are sent as one encounter only once the member
+  says which cat (or a new one); from "Ready" until then they are kept
+  on the phone as a draft beside the queue (`Outbox.keepDraft`, its own
+  `draft/` folder), so an app iOS closes while "Which cat is it?" is up
+  opens Scan on them again at the next launch. Retake drops the draft:
+  on the camera photos are taken out and added, and the next Ready keeps
+  them as they are then. Then **the cat met**, with the photo
+  just taken across the top, its name, likes and grade, what is known
+  of it, "Met by: You, Just now", the upload line (why a photo is
+  retrying, said in words) and, for the cases' circle, the case line.
+  **"Done"** ends Scan with the meeting counted (the pick, or a new
+  cat's proposal after the terms); **"Post"** opens the post: the
+  photos at 4:5 (one can be left out), a description of up to 280 as
+  the server counts them (code points after NFKC, so "❤️" is two), the
+  cat, "Location" (on unless turned off, and what it shares said under
+  it) and "Post", which asks for the terms and queues the pick (or the
+  proposal) and the post behind the photos, then ends Scan. Back on
+  the cat met is "not this cat": "Which cat is it?" again, the photos
+  already sent. Each write waits until every photo of the encounter is
+  confirmed and goes once; `not_ready` goes again with no tap,
+  `already_posted` counts as sent. **A pick is what `_record_pick`
+  takes:** with no model the cat chosen is the one cat shown, `ranked`
+  empty, `modelVersion` `none`; with the guess shown, the pick carries
+  it, and a new cat is an answer to it ("new"). Home reads the feed
+  again when a post reaches the server. The trail says "scan: ready, 6
+  photos", "scan: cat chosen", "upload: pick 200", "upload: post 201",
+  never a cat, the words or an id.
 - **The model runs on the phone, and only ranks** (`Recognizer`,
   `Model.swift`; CLAUDE.md, "Recognition in the app"). It is the
   labeling desk's model, MegaDescriptor-T-224, published for this app as
@@ -375,15 +395,13 @@ defined, one iOS version, nothing that signs.
   alone; failing that too, it is kept and marked refused, so a model that
   gives other numbers than the original is never used and that version is
   never downloaded again on that phone (a new version is a new chance). It runs where Core ML puts it, the Neural
-  Engine where it can. "Send" hands it the encounter's photos, up to
+  Engine where it can. "Ready" hands it the encounter's photos, up to
   eight spread over it, each read at 1024 px, its centre square scaled
   to 224 (the web app's `pixelsOfBlob`); their vectors stay in memory.
-  "Which cat?" shows the list at once and the guess when it comes (on an
-  admin's phone still learning the labeled photos, it waits up to twenty
-  seconds for them, so the first guess is not made against half the
-  campus):
-  "Is it one of these?" over the three closest, each with how often the
-  model has met it ("Met 2×") and, for an admin, the similarity. Each
+  "Which cat is it?" shows its three closest when the guess comes (on
+  an admin's phone still learning the labeled photos, it waits up to
+  twenty seconds for them, so the first guess is not made against half
+  the campus), the best chosen first, and for an admin the similarity. Each
   cat scores the mean over the photos of its best labeled photo (the
   web app's `rank`). It matches against the labeled photos' vectors for
   its own version (`GET /api/recognition/vectors`), never another
@@ -396,27 +414,23 @@ defined, one iOS version, nothing that signs.
   licence, CC BY-NC 4.0, asks for that, and allows no commercial use)
   and says where it is; the trail says how long each step took, never
   which cat.
-- **A cat that isn't here** (`NewCatPage`, the web app's `NewCat` and
-  `endingWrites`): the encounter's photos, a name idea (optional, 24 at
-  most as the server counts), the coat and where it hangs out (system
-  menus, "Not said" until chosen; the places and "Somewhere else"), any
-  traits (rows with a check, several allowed), the note that an admin
-  looks first, and two ways out. The choices are the server's
-  (`src/common/proposals.py`) and the places `web/regions.json`'s, copied
-  into `Campus` (`Models.swift`) and held equal to both, with the web
-  app's words, by a Linux test. **"Just add"** asks for the terms (a
-  proposal is written for the campus) and queues the proposal alone;
-  the screen says "Added", then "Thanks! An admin will look at your new
-  cat." **"Add & post"** goes on to the post, which names the new cat
-  by its name idea or "New cat", and whose "Post" asks for the terms and
-  queues the proposal and the post. The proposal (`POST
-  /api/v1/proposals`, `proposalId` made once on the phone and kept with
-  the flow) waits for every photo to be confirmed, the post
-  (`claim: {proposalId}`) for the proposal; `already_proposed` counts
-  as sent, the daily limit (429) and any other refusal for good are
-  said on the Added or Posted screen and stop the post that names it.
-  **No pick**: nothing was shown, and the server refuses a pick that
-  shows nothing. The trail says "scan: new cat", "upload: proposal
+- **A new cat** (`NewCatSheet`, the web app's `NewCat` and
+  `endingWrites`): a sheet over "Which cat is it?" with a name idea
+  (optional, 24 at most as the server counts) and "Add cat"; folded
+  under it, "Coat, place, more · optional" opens the coat and where it
+  hangs out (system menus, "Not said" until chosen; the places and
+  "Somewhere else") and any traits (capsules, several allowed), with the
+  note that an admin looks first. The choices are the server's
+  (`src/common/proposals.py`) and the places `web/regions.json`'s,
+  copied into `Campus` (`Models.swift`) and held equal to both, with the
+  web app's words, by a Linux test. "Add cat" sends the photos and opens
+  the new cat met, by its name idea or "New cat"; its "Done" asks for
+  the terms (a proposal is written for the campus) and queues the
+  proposal alone, its "Post" the proposal and the post, which names it.
+  The proposal (`POST /api/v1/proposals`, `proposalId` made once on the
+  phone and kept with the flow) waits for every photo to be confirmed,
+  the post (`claim: {proposalId}`) for the proposal; `already_proposed`
+  counts as sent. The trail says "scan: new cat", "upload: proposal
   200", "scan: post queued, a new cat", never the name idea, a place or
   an id.
 - **The scan flow is kept and checked** (`ScanFlow.swift`): the
@@ -426,7 +440,7 @@ defined, one iOS version, nothing that signs.
   page. What the last launch left is read field by field: one that is
   not whole (an id that is not a ULID, no photos, a post page with no
   cat chosen, a new cat's answer the server would not take) is dropped,
-  the trail says so, and the tab opens empty.
+  the trail says so, and Scan opens on an empty camera.
 
 - **Cats** (`CatsView.swift`, `CatView.swift`; the web app's
   `web/social/gallery.js` and `cat.js`, and their words). The gallery is
@@ -534,7 +548,7 @@ defined, one iOS version, nothing that signs.
   app's `web/social/avatar.js`, its `Profile` and its `profile.photo*`
   words). The photo at the top of Profile is a system `Menu` ("Profile
   photo"), in the web app's order and words: "Take photo", which opens
-  the system camera the scan uses (`CameraView` in `Camera.swift`), the
+  the system camera (`CameraView` in `Camera.swift`), the
   front one first when the phone has one, and asks for nothing the scan
   has not asked (the one camera sentence in the project's keys); "Choose
   from library", which opens the system's `PhotosPicker` (images only;
@@ -843,9 +857,8 @@ defined, one iOS version, nothing that signs.
   and no row, and the walk's `-casesOff` launch holds that. The web app
   has no such screens: every word is the planner's draft, in
   `CasesWords`, so one edit changes it and the coming design restyles
-  the screens without hunting for words. **The line**: under the
-  encounter's photos on Scan a cat, whenever a flow is open (after
-  "Send", and on the Posted or Added page), one quiet borderless button,
+  the screens without hunting for words. **The line**: on the cat met
+  in Scan, under the upload line, one quiet borderless button,
   "Does this cat look hurt or sick?": no alert, no badge, nothing to
   dismiss. **The form** is a sheet a swipe does not close (Cancel does),
   with its own terms' dialog. It reads `GET /cases/info` first: not
@@ -890,7 +903,7 @@ defined, one iOS version, nothing that signs.
   photos 1 no-note" (or `not_ready`, `uploading`, `rate_limited` past
   three), "my cases" and "case page". The walk (`testCasesIn…`) sends a
   case from an encounter posted as Mitzi and finds it first in My cases
-  (`scan-case-line`, `case-form`, `case-sent`, `my-cases`,
+  (`met-case-line`, `case-form`, `case-sent`, `my-cases`,
   `case-closed`), opens the form with no number and My cases with none
   (`case-form-not-ready`, `my-cases-none`), and finds neither line nor
   row under `-casesOff`. The trail says "case: form opened", "case:
@@ -927,23 +940,22 @@ defined, one iOS version, nothing that signs.
   with the number, and on the case's row. The responders' list marks
   an overdue case "Waiting over two hours" and keeps the server's
   order. Nothing says help is coming. **A case on its own:** for the
-  circle, Scan a cat's first page has a quiet "A cat needs help" under
-  its two ways in. It opens the same camera (no gallery for it); the
-  photos page says "Photos of the cat that needs help. Then the case
-  form." and its button is "Next", which sends the photos as an
+  circle, Scan's camera has a red glass "A cat needs help" circle while
+  no photo is taken. It keeps the same camera (no gallery for it); a
+  line says "Photos of the cat that needs help. Then the case form."
+  and "Ready" becomes a red "Next", which sends the photos as an
   encounter through the queue in the same write order (`Outbox.send(…,
   alone: true)`, its flow `ScanFlow.alone`) and opens the case form
-  straight away, with no cat. Its encounter page has no "Which cat?",
-  only "The case form" to open the form again; no pick, no proposal
-  and no post are made. Leaving before "Send" leaves the encounter with
-  its photos and no case. The stand-in computes `waiting` from its
+  straight away, with no cat. "Which cat is it?" is never asked; no
+  pick, no proposal and no post are made, and closing the form ends
+  Scan. A case from the cat met names that cat. The stand-in computes `waiting` from its
   clock (CA4, three hours old, is overdue; CB3, one hour, not), gives
   CB3 an exact place, CB2 none and the closed CB1 one it rounds,
   strips the place from the reporter's view, and records "case 1
   place" or "case 1 no place", never where; `-noPlace` is a phone
   that never knows where it is. The walk, in launches of the existing
   tests: the cases' finds the location line on `case-form`, and a
-  fourth launch opens a case on its own (`scan-with-case-entry`,
+  fourth launch opens a case on its own (`camera-with-case-entry`,
   `case-form-alone`), finds it in My cases and opens CA4
   (`case-overdue`); `-casesOff` finds no "A cat needs help". The
   responders' marks CA4 overdue in `cases-open`, finds CB2's "No
