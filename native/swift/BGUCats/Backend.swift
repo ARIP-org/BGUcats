@@ -80,6 +80,10 @@ protocol Backend {
     /// `PUT /me/username` `{username}`: the account as it is now. Needs the
     /// terms; `bad_username` and `name_taken` refuse it.
     func chooseUsername(_ username: String) async throws -> Me
+    /// `PATCH /me` `{caseAlerts}`: the volunteers' switch, "Tell me about
+    /// cats that need help" (CA13). The account as it is now; needs no
+    /// terms.
+    func setCaseAlerts(_ on: Bool) async throws -> Me
     /// `GET /me/posts`: the member's posts, those others cannot see
     /// included, each with its state. One page: the server sends them all.
     func myPosts() async throws -> FeedPage
@@ -142,8 +146,8 @@ protocol Backend {
     /// each with what became of it. Read each time My proposals opens.
     func myProposals() async throws -> [Proposal]
 
-    // Cases (docs/app-plan/04-api.md, "Cases"): every route answers 404 to
-    // anyone not in the small circle, which `GET /me`'s `cases.member` says.
+    // Cases (docs/app-plan/04-api.md, "Cases"): every route answers 404
+    // while the account's `cases` flag is off (`GET /me`'s `cases.open`).
 
     /// `GET /cases/info`: whether a case can be opened now, and the number
     /// to call with who answers it.
@@ -155,22 +159,27 @@ protocol Backend {
     func openCase(_ body: CaseBody) async throws -> Int
     /// `GET /cases/mine`: the member's cases, newest first.
     func myCases() async throws -> [CatCase]
-    /// `GET /cases/{caseId}`: one of them; `gone` for any other.
+    /// `GET /cases/{caseId}`: any case, to every member; `gone` (404) once
+    /// its reporter deleted it.
     func catCase(id: String) async throws -> CatCase
-
-    // The responders' side (H3), for `GET /me`'s `cases.responder` alone;
-    // a case's messages are its reporter's and every responder's.
-
     /// `GET /cases`: every open case, most urgent first, the oldest first
-    /// within each, in the responder's view.
+    /// within each (since H6, to every member).
     func openCases() async throws -> [CatCase]
-    /// `GET /cases?state=closed`: the newest closed first, a page at a
-    /// time; `cursor` is the one the last page sent.
-    func closedCases(cursor: String?) async throws -> CasePage
-    /// `PUT /cases/{caseId}/status` `{status, outcome?}`: the case as it is
-    /// now. `changed` (409, someone moved it first) and `closed` (409) carry
-    /// the case as the server has it in `ApiError.current`. Needs the terms.
-    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase
+    /// `PUT /cases/{caseId}/going`, or `DELETE` to take it back: "I'm
+    /// going". The case as it is now. The reporter's is `own_case` (409);
+    /// a closed case `closed` (409) with the case in `ApiError.current`.
+    /// Needs the terms.
+    func going(caseId: String, on: Bool) async throws -> CatCase
+    /// `PUT /cases/{caseId}/ok`, or `DELETE`: "The cat is OK". The second
+    /// different person's closes the case. As `going` otherwise.
+    func catIsOK(caseId: String, on: Bool) async throws -> CatCase
+    /// `PUT /cases/{caseId}/status` `{status: "closed", outcome}`: an
+    /// admin's close. `closed` (409) carries the case as the server has it
+    /// in `ApiError.current`. Needs the terms.
+    func closeCase(id: String, outcome: String) async throws -> CatCase
+    /// `DELETE /cases/{caseId}`: its reporter's alone. The same call again
+    /// answers the same.
+    func deleteCase(id: String) async throws
     /// `POST /cases/{caseId}/messages` `{messageId, text}`: the message as
     /// stored. The same `messageId` again is the same message. Needs the
     /// terms; `closed` (409) and `rate_limited` refuse it.
@@ -198,7 +207,7 @@ protocol Backend {
 /// A report as the API takes it (`POST /api/v1/reports`).
 struct Report: Equatable {
     let reportId: String
-    /// `post` or `user` here; the API also takes `avatar` and `name`.
+    /// `post`, `user` or `case` here; the API also takes `avatar` and `name`.
     let targetType: String
     let targetId: String
     let reason: ReportReason
@@ -420,8 +429,8 @@ struct ApiError: Error, Equatable {
     let code: String?
     /// Words for a person.
     let message: String
-    /// The case as the server has it now, sent with a 409 to a move
-    /// (`changed`, `closed`); nil with any other answer.
+    /// The case as the server has it now, sent with a 409 `closed` to an
+    /// action on a case; nil with any other answer.
     var current: CatCase? = nil
 }
 
@@ -547,28 +556,47 @@ final class LiveBackend: Backend {
     }
 
     func openCases() async throws -> [CatCase] {
-        Read.casePage(try await call("GET", "/cases", as: "open cases")).cases
+        Read.cases(try await call("GET", "/cases", as: "open cases"))
     }
 
-    /// The cursor goes after `state`: `exchange`'s own would start a
-    /// second query.
-    func closedCases(cursor: String?) async throws -> CasePage {
-        let next = cursor.map { "&cursor=" + Auth.encode($0) } ?? ""
-        return Read.casePage(try await call("GET", "/cases?state=closed" + next, as: "closed cases"))
+    /// The trail says "api: case going 200 in … ms", or "api: case going
+    /// refused (closed)" with the server's word: never the case or who.
+    func going(caseId: String, on: Bool) async throws -> CatCase {
+        let answer = try await marked("case going") {
+            try await self.exchange(on ? "PUT" : "DELETE", "/cases/\(Auth.encode(caseId))/going", as: "case going", quiet: true)
+        }
+        return try LiveBackend.caseOf(answer.json)
+    }
+
+    /// The trail says "api: case ok 200 in … ms", or "api: case ok refused
+    /// (closed)".
+    func catIsOK(caseId: String, on: Bool) async throws -> CatCase {
+        let answer = try await marked("case ok") {
+            try await self.exchange(on ? "PUT" : "DELETE", "/cases/\(Auth.encode(caseId))/ok", as: "case ok", quiet: true)
+        }
+        return try LiveBackend.caseOf(answer.json)
     }
 
     /// The trail says "api: case status 200 in … ms", or "api: case status
-    /// refused (changed)" with the server's word: never the case or how it
+    /// refused (closed)" with the server's word: never the case or how it
     /// ended.
-    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase {
-        var body: [String: Any] = ["status": status]
-        if let outcome {
-            body["outcome"] = outcome
-        }
+    func closeCase(id: String, outcome: String) async throws -> CatCase {
+        let body: [String: Any] = ["status": "closed", "outcome": outcome]
         let answer = try await marked("case status") {
             try await self.exchange("PUT", "/cases/\(Auth.encode(id))/status", body: body, as: "case status", quiet: true)
         }
-        guard let sent = answer.json["case"] as? [String: Any], let read = Read.catCase(sent) else {
+        return try LiveBackend.caseOf(answer.json)
+    }
+
+    func deleteCase(id: String) async throws {
+        _ = try await marked("case delete") {
+            try await self.exchange("DELETE", "/cases/\(Auth.encode(id))", as: "case delete", quiet: true)
+        }
+    }
+
+    /// `{case}`, as every action on a case answers.
+    private static func caseOf(_ json: [String: Any]) throws -> CatCase {
+        guard let sent = json["case"] as? [String: Any], let read = Read.catCase(sent) else {
             throw ApiError(status: 200, code: nil, message: "The server's answer could not be read.")
         }
         return read
@@ -616,6 +644,10 @@ final class LiveBackend: Backend {
 
     func chooseUsername(_ username: String) async throws -> Me {
         try LiveBackend.me(try await call("PUT", "/me/username", body: ["username": username], as: "username"))
+    }
+
+    func setCaseAlerts(_ on: Bool) async throws -> Me {
+        try LiveBackend.me(try await call("PATCH", "/me", body: ["caseAlerts": on], as: "case alerts"))
     }
 
     func myPosts() async throws -> FeedPage {
@@ -997,24 +1029,29 @@ final class StandInBackend: Backend {
     private let feedingOff: Bool
     /// "-noProposals": the member has proposed no new cat before this run.
     private let noProposals: Bool
-    /// "-casesOff": the member is not in the small circle (`cases.member`
+    /// "-casesOff": the account's `cases` flag is off (`cases.open`
     /// false), and every cases route answers 404.
     private let casesOff: Bool
     /// "-casesNotReady": no number to call is set, so no case can be opened.
     private let casesNotReady: Bool
     /// "-noCases": the member opened no case before this run.
     private let noCases: Bool
-    /// "-responder": the member is a responder too (`cases.responder`),
-    /// and the responders' routes answer them.
-    private let responder: Bool
+    /// "-admin": the member is an admin (`role`), who closes a case alone
+    /// and reads who reported it and where the cat is.
+    private let admin: Bool
     /// "-noOpenCases": no case is open; the closed ones are still there.
     private let noOpenCases: Bool
-    /// What responders did to cases in this run, by case: its status, how
-    /// it ended and the history's new steps; and the messages written.
+    /// What was done to cases in this run, by case: its status, how it
+    /// ended and the history's new steps; and the messages written.
     private var moved: [String: (status: String, outcome: String?, steps: [[String: Any]])] = [:]
     private var written: [String: [[String: Any]]] = [:]
-    /// The cases someone else moved first, once each.
-    private var raced: Set<String> = []
+    /// Who is going and who says the cat is OK, by case, as this run left
+    /// them; and the cases the member deleted.
+    private var goingBy: [String: [String]] = [:]
+    private var okBy: [String: [String]] = [:]
+    private var casesDeleted: Set<String> = []
+    /// The volunteers' switch (`cases.alerts`), off until turned on.
+    private var caseAlerts = false
     /// The cases opened in this run, newest first, as `case_view` writes
     /// them; and their numbers, so the record says "case 1", never an id.
     private var opened: [[String: Any]] = []
@@ -1080,11 +1117,11 @@ final class StandInBackend: Backend {
         casesOff: Bool = false,
         casesNotReady: Bool = false,
         noCases: Bool = false,
-        responder: Bool = false,
+        admin: Bool = false,
         noOpenCases: Bool = false
     ) {
         self.start = start
-        self.responder = responder
+        self.admin = admin
         self.noOpenCases = noOpenCases
         self.casesOff = casesOff
         self.casesNotReady = casesNotReady
@@ -1370,7 +1407,7 @@ final class StandInBackend: Backend {
     static let callNumber = "050-000-0000"
     static let callLabel = "The made-up campus cat line"
 
-    /// What every cases route answers with the member outside the circle.
+    /// What every cases route answers with the account's `cases` flag off.
     private func inCircle() throws {
         if casesOff {
             throw ApiError(status: 404, code: "not_found", message: "not found")
@@ -1546,28 +1583,31 @@ final class StandInBackend: Backend {
 
     /// Recorded as "my cases": those opened in this run, newest first,
     /// then the made-up ones ("-noCases": none of them), each as it is
-    /// now: a responder's move in this run shows here too, as on the
-    /// server, which lists them through `case_view`.
+    /// now: what others did in this run shows here too, as on the server,
+    /// which lists them through `case_view`. A case deleted is gone.
     func myCases() async throws -> [CatCase] {
         try await reach()
         try inCircle()
         keep("my cases")
         let mine = everyCase().filter { $0.reporter == StandInBackend.memberId }
-        return Read.cases(["cases": mine.map { view($0, asReporter: true) }])
+        return Read.cases(["cases": mine.map { view($0) }])
     }
 
-    /// Recorded as "case page"; `gone` for a case that is neither the
-    /// member's nor, for a responder, anyone's. As `_get_case`, a
-    /// responder reads every case in the responder's view, their own too.
+    /// As `_get_case`: any case, to every member; `gone` once deleted.
+    /// The first member other than the reporter to read a `sent` case
+    /// makes it `seen`, as on the server. Recorded as "case page".
     func catCase(id: String) async throws -> CatCase {
         try await reach()
-        if casesOff && !responder {
-            throw ApiError(status: 404, code: "not_found", message: "not found")
-        }
+        try inCircle()
         keep("case page")
-        guard let found = stored(id), responder || found.reporter == StandInBackend.memberId,
-              let read = Read.catCase(view(found))
-        else {
+        guard let found = stored(id) else {
+            throw ApiError(status: 404, code: "gone", message: "no such case")
+        }
+        if found.reporter != StandInBackend.memberId && status(of: found) == "sent" {
+            step(id, to: "seen", outcome: nil, by: StandInBackend.memberId)
+            keep("case seen \(id.suffix(3))")
+        }
+        guard let read = Read.catCase(view(found)) else {
             throw ApiError(status: 404, code: "gone", message: "no such case")
         }
         return read
@@ -1577,11 +1617,11 @@ final class StandInBackend: Backend {
     /// reporters by theirs.
     private static let memberId = "u-me"
 
-    /// The cases of other people (a responder's list): one just sent and
-    /// most urgent, its reporter First Tester; one seen, whose reporter's
-    /// account went and who had a case closed as false before, which
-    /// someone else moves on while the member looks at it; and one closed.
-    /// Times hang on the stand-in's clock.
+    /// The cases of other people: one just sent and most urgent, its
+    /// reporter First Tester, with its place (in an admin's view); one
+    /// seen, whose reporter's account went, sent with no place, which
+    /// Second Tester already says is OK; and one closed. Times hang on the
+    /// stand-in's clock.
     private var othersCases: [[String: Any]] {
         [
             madeUpCase(
@@ -1606,25 +1646,31 @@ final class StandInBackend: Backend {
     /// were reported by the member; their later steps by Second Tester.
     private static let othersReporters = ["CB3": "u-a", "CB2": "u-gone", "CB1": "u-c"]
     private static let othersSteppers = ["CB3": "u-b", "CB2": "u-b", "CB1": "u-c"]
+    /// Who was going, and who said the cat is OK, before this run: Second
+    /// Tester to the member's CA2, and Second Tester says CB2's cat is OK,
+    /// so the member's word is the second and closes it.
+    private static let goingBefore = ["CA2": ["u-b"]]
+    private static let okBefore = ["CB2": ["u-b"]]
 
-    /// The made-up messages, oldest first, by the case's id's end: a
-    /// responder's and the member's on CA3, a responder's on the closed
+    /// The made-up messages, oldest first, by the case's id's end: another
+    /// member's and the member's on CA3, another member's on the closed
     /// CA1. Never a phone number or an address.
     private func madeUpMessages(_ tail: String) -> [[String: Any]] {
         let at = { (hours: Double) -> String in
             ISO8601DateFormatter().string(from: self.start.addingTimeInterval(-hours * 3600))
         }
-        let line = { (id: String, from: String, name: String, text: String, hours: Double) -> [String: Any] in
-            ["messageId": "01JC00000000000000000000M\(id)", "from": from, "name": name, "text": text, "at": at(hours), "mine": from == "reporter"]
+        let line = { (id: String, from: String, name: String?, text: String, hours: Double) -> [String: Any] in
+            ["messageId": "01JC00000000000000000000M\(id)", "from": from, "name": name.map { $0 as Any } ?? NSNull(),
+             "text": text, "at": at(hours), "mine": from == "reporter"]
         }
         switch tail {
         case "CA3":
             return [
-                line("1", "responder", "Second Tester", "Seen it. Is it still near the steps?", 27),
+                line("1", "member", "Second Tester", "Seen it. Is it still near the steps?", 27),
                 line("2", "reporter", displayName, "Yes, under the bench by the steps.", 26),
             ]
         case "CA1":
-            return [line("3", "responder", "Second Tester", "Taken to the clinic. Thank you for telling us.", 191)]
+            return [line("3", "member", "Second Tester", "Taken to the clinic. Thank you for telling us.", 191)]
         default:
             return []
         }
@@ -1632,28 +1678,65 @@ final class StandInBackend: Backend {
 
     /// Every case the stand-in holds, as stored, with its reporter: the
     /// member's (opened in this run, then the made-up ones) and other
-    /// people's. Called outside the lock.
+    /// people's. The ones deleted in this run are not there. Called
+    /// outside the lock.
     private func everyCase() -> [(raw: [String: Any], reporter: String?)] {
-        let made = lock.withLock { opened }
+        let (made, gone) = lock.withLock { (opened, casesDeleted) }
         let mine = (made + (noCases ? [] : madeUpCases)).map { (raw: $0, reporter: Optional(StandInBackend.memberId)) }
         let others = othersCases.map { raw -> (raw: [String: Any], reporter: String?) in
             let tail = String(((raw["caseId"] as? String) ?? "").suffix(3))
             let who = StandInBackend.othersReporters[tail]
             return (raw: raw, reporter: who == "u-gone" ? nil : who)
         }
-        return mine + others
+        return (mine + others).filter { !gone.contains(($0.raw["caseId"] as? String) ?? "") }
     }
 
     private func stored(_ id: String) -> (raw: [String: Any], reporter: String?)? {
         everyCase().first { ($0.raw["caseId"] as? String) == id }
     }
 
-    /// A case as `case_view` writes it now: what responders did in this
-    /// run, its messages; and in a responder's view who reported it, who
-    /// made each step, and the reporter's false reports before. My cases
-    /// asks for the reporter's view (`asReporter`), as `_my_cases` does,
-    /// even of a responder.
-    private func view(_ found: (raw: [String: Any], reporter: String?), asReporter: Bool = false) -> [String: Any] {
+    /// A case's status as it is now. Called outside the lock.
+    private func status(of found: (raw: [String: Any], reporter: String?)) -> String {
+        let id = (found.raw["caseId"] as? String) ?? ""
+        return lock.withLock { moved[id]?.status } ?? ((found.raw["status"] as? String) ?? "")
+    }
+
+    /// Moves a case on, with a history entry by `by`. Called outside the
+    /// lock.
+    private func step(_ id: String, to status: String, outcome: String?, by: String) {
+        let at = ISO8601DateFormatter().string(from: start)
+        lock.withLock {
+            let before = moved[id]?.steps ?? []
+            moved[id] = (status: status, outcome: outcome, steps: before + [["status": status, "at": at, "byId": by]])
+        }
+    }
+
+    /// Who is going to a case and who said it is OK, as they are now.
+    /// Called outside the lock.
+    private func helpers(_ id: String) -> (going: [String], ok: [String]) {
+        let tail = String(id.suffix(3))
+        return lock.withLock {
+            (goingBy[id] ?? StandInBackend.goingBefore[tail] ?? [], okBy[id] ?? StandInBackend.okBefore[tail] ?? [])
+        }
+    }
+
+    /// Someone as `case_view` names them; nil for an account that went.
+    private func named(_ userId: String?) -> [String: Any]? {
+        guard let userId else { return nil }
+        if userId == StandInBackend.memberId {
+            return ["userId": userId, "displayName": displayName]
+        }
+        guard let friend = StandInBackend.madeUpFriends.first(where: { $0.person.userId == userId }) else { return nil }
+        return ["userId": userId, "displayName": friend.person.displayName]
+    }
+
+    /// A case as `case_view` writes it now, for every member: what was
+    /// done to it in this run, its messages, who is going and who says the
+    /// cat is OK, by name, and whether the member reported it. Who
+    /// reported it, who made each step, the reporter's false reports and
+    /// the place are in an admin's view alone ("-admin"), as on the server
+    /// until the next issue opens the place to every member.
+    private func view(_ found: (raw: [String: Any], reporter: String?)) -> [String: Any] {
         var made = found.raw
         let id = (made["caseId"] as? String) ?? ""
         let tail = String(id.suffix(3))
@@ -1663,7 +1746,21 @@ final class StandInBackend: Backend {
             made["outcome"] = change.outcome.map { $0 as Any } ?? NSNull()
             made["history"] = ((made["history"] as? [[String: Any]]) ?? []) + change.steps
         }
-        made["messages"] = madeUpMessages(tail) + notes
+        let mine = found.reporter == StandInBackend.memberId
+        made["messages"] = (madeUpMessages(tail) + notes).map { message -> [String: Any] in
+            var shown = message
+            // The reporter's carry no name but to an admin.
+            if (shown["from"] as? String) == "reporter" && !admin {
+                shown["name"] = NSNull()
+            }
+            return shown
+        }
+        let (going, ok) = helpers(id)
+        made["going"] = going.compactMap { named($0) }
+        made["ok"] = ok.compactMap { named($0) }
+        made["goingByMe"] = going.contains(StandInBackend.memberId)
+        made["okByMe"] = ok.contains(StandInBackend.memberId)
+        made["mine"] = mine
         // As `case_view`: `waiting` from the clock while the case is sent,
         // overdue after two hours (`WAIT_FOR_A_PERSON`); CA4, sent three
         // hours before the stand-in's now, is overdue, CB3 not yet.
@@ -1675,61 +1772,42 @@ final class StandInBackend: Backend {
             made["waiting"] = NSNull()
         }
         // The place: exact while open, rounded with no accuracy once
-        // closed; never in the reporter's view.
+        // closed.
         if let place = made["place"] as? [String: Any], (made["status"] as? String) == "closed" {
             let round = { (value: Any?) -> Double in (((value as? NSNumber)?.doubleValue ?? 0) * 1000).rounded() / 1000 }
             made["place"] = ["lat": round(place["lat"]), "lon": round(place["lon"])]
         }
-        guard responder && !asReporter else {
+        let stepper = mine ? "u-b" : StandInBackend.othersSteppers[tail]
+        let steps = ((made["history"] as? [[String: Any]]) ?? []).enumerated().map { index, step -> [String: Any] in
+            var plain = step
+            let by = (step["byId"] as? String) ?? (index == 0 ? found.reporter : stepper)
+            plain["byId"] = nil
+            // Who made a step is an admin's to read.
+            plain["by"] = self.admin ? (self.named(by) ?? NSNull()) : nil
+            return plain
+        }
+        made["history"] = steps
+        guard admin else {
             made["place"] = nil
-            // To the reporter, the history never says who.
-            made["history"] = ((made["history"] as? [[String: Any]]) ?? []).map { step -> [String: Any] in
-                var plain = step
-                plain["by"] = nil
-                return plain
-            }
+            made["reporter"] = NSNull()
             return made
         }
-        let mine = found.reporter == StandInBackend.memberId
-        let person = { (userId: String?) -> Any in
-            guard let userId else { return NSNull() }
-            if userId == StandInBackend.memberId {
-                return ["userId": userId, "displayName": self.displayName]
-            }
-            guard let friend = StandInBackend.madeUpFriends.first(where: { $0.person.userId == userId }) else { return NSNull() }
-            return ["userId": userId, "displayName": friend.person.displayName]
-        }
-        made["reporter"] = found.reporter.map { userId -> Any in
-            var shown = (person(userId) as? [String: Any]) ?? [:]
-            shown["avatar"] = NSNull()
-            return shown
+        made["reporter"] = named(found.reporter).map { shown -> Any in
+            var person = shown
+            person["avatar"] = NSNull()
+            return person
         } ?? NSNull()
-        let stepper = mine ? "u-b" : StandInBackend.othersSteppers[tail]
-        made["history"] = ((made["history"] as? [[String: Any]]) ?? []).enumerated().map { index, step -> [String: Any] in
-            var named = step
-            if named["by"] == nil {
-                named["by"] = person(index == 0 ? found.reporter : stepper)
-            }
-            return named
-        }
         made["falseReports"] = tail == "CB2" ? 1 : 0
         made["place"] = made["place"] ?? NSNull()
         return made
     }
 
-    /// What every responders' route answers someone who is not one.
-    private func asResponder() throws {
-        if !responder {
-            throw ApiError(status: 404, code: "not_found", message: "not found")
-        }
-    }
-
-    /// As `_list_cases` with `state=open`: `now` first, then `today`,
-    /// then `wait`, the oldest first within each. Recorded as "open
-    /// cases"; "-noOpenCases": none.
+    /// As `_list_cases` with `state=open`, to every member: `now` first,
+    /// then `today`, then `wait`, the oldest first within each. Recorded
+    /// as "open cases"; "-noOpenCases": none.
     func openCases() async throws -> [CatCase] {
         try await reach()
-        try asResponder()
+        try inCircle()
         keep("open cases")
         let shown = everyCase().map { view($0) }.filter { CatCase.steps.dropLast().contains(($0["status"] as? String) ?? "") }
         let rank = { (made: [String: Any]) -> (Int, String) in
@@ -1740,95 +1818,129 @@ final class StandInBackend: Backend {
         return Read.cases(["cases": noOpenCases ? [] : ordered])
     }
 
-    /// As `_list_cases` with `state=closed`: the newest closed first, two a
-    /// page here (twenty on the server), so the walk reads a second page
-    /// through the cursor. Recorded as "closed cases 1" and "closed cases
-    /// 2"; a cursor this stand-in did not send is `bad_cursor`.
-    func closedCases(cursor: String?) async throws -> CasePage {
-        try await reach()
-        try asResponder()
-        let from: Int
-        if let cursor {
-            guard let page = Int(cursor.replacingOccurrences(of: "page-", with: "")), cursor.hasPrefix("page-") else {
-                throw ApiError(status: 400, code: "bad_cursor", message: "not a cursor from this API")
-            }
-            from = page
-        } else {
-            from = 0
+    /// What `going` and `ok` check first, as `_set_going` and `_set_ok`:
+    /// the flag, the terms, a case that is there, not the member's own,
+    /// and still open (409 `closed` with the case as it is).
+    private func helpable(_ caseId: String, as name: String) throws -> (raw: [String: Any], reporter: String?) {
+        try inCircle()
+        try termsFirst()
+        let tail = String(caseId.suffix(3))
+        guard let found = stored(caseId) else {
+            keep("\(name) \(tail) gone")
+            throw ApiError(status: 404, code: "gone", message: "no such case")
         }
-        keep("closed cases \(from / 2 + 1)")
-        let closed = everyCase().map { view($0) }.filter { ($0["status"] as? String) == "closed" }
-        let when = { (made: [String: Any]) -> String in
-            (((made["history"] as? [[String: Any]]) ?? []).last?["at"] as? String) ?? ""
+        if found.reporter == StandInBackend.memberId {
+            keep("\(name) \(tail) own_case")
+            throw ApiError(status: 409, code: "own_case", message: "the reporter does not say this")
         }
-        let ordered = closed.sorted { when($0) > when($1) }
-        let page = Array(ordered.dropFirst(from).prefix(2))
-        var answer: [String: Any] = ["cases": page]
-        if from + 2 < ordered.count {
-            answer["cursor"] = "page-\(from + 2)"
+        if status(of: found) == "closed" {
+            keep("\(name) \(tail) closed")
+            throw ApiError(status: 409, code: "closed", message: "this case is closed", current: Read.catCase(view(found)))
         }
-        return Read.casePage(answer)
+        return found
     }
 
-    /// As `_set_case_status`: the terms first; forward only, any open
-    /// status straight to closed; the same change again answers the case;
-    /// a closed case is `closed`, a move backwards `changed`, each with the
-    /// case as it is now. CB2 is moved on by someone else (to going) the
-    /// first time the member moves it. Recorded as "case status CA4 going"
-    /// or "case status CA4 closed vet", and "case status CB2 changed".
-    func moveCase(id: String, status: String, outcome: String?) async throws -> CatCase {
+    /// As `_set_going` and `_unset_going`: the first "I'm going" moves a
+    /// `sent` or `seen` case to `going`; taking it back never moves it
+    /// back. Recorded as "case going CB3 on" or "case going CB3 off".
+    func going(caseId: String, on: Bool) async throws -> CatCase {
         try await reach()
-        try asResponder()
+        let found = try helpable(caseId, as: "case going")
+        let tail = String(caseId.suffix(3))
+        let now = helpers(caseId).going
+        lock.withLock {
+            goingBy[caseId] = on ? (now.contains(StandInBackend.memberId) ? now : now + [StandInBackend.memberId]) : now.filter { $0 != StandInBackend.memberId }
+        }
+        if on && ["sent", "seen"].contains(status(of: found)) {
+            step(caseId, to: "going", outcome: nil, by: StandInBackend.memberId)
+        }
+        keep("case going \(tail) \(on ? "on" : "off")")
+        return Read.catCase(view(found))!
+    }
+
+    /// As `_set_ok` and `_unset_ok`: one per person; the second different
+    /// person's closes the case as `ok`. Recorded as "case ok CB2 on",
+    /// "case ok CB2 off", and "case ok CB2 closed" when it closes.
+    func catIsOK(caseId: String, on: Bool) async throws -> CatCase {
+        try await reach()
+        let found = try helpable(caseId, as: "case ok")
+        let tail = String(caseId.suffix(3))
+        let now = helpers(caseId).ok
+        let after = on ? (now.contains(StandInBackend.memberId) ? now : now + [StandInBackend.memberId]) : now.filter { $0 != StandInBackend.memberId }
+        lock.withLock {
+            okBy[caseId] = after
+        }
+        keep("case ok \(tail) \(on ? "on" : "off")")
+        if after.count >= CatCase.oksToClose {
+            step(caseId, to: "closed", outcome: "ok", by: StandInBackend.memberId)
+            keep("case ok \(tail) closed")
+        }
+        return Read.catCase(view(found))!
+    }
+
+    /// As `_set_case_status`, admins only since H6 (`admins_only` 403):
+    /// the terms first; any open case closed with any outcome; the same
+    /// close again answers the case; a closed case closed another way is
+    /// `closed` with the case as it is. Recorded as "case status CA4
+    /// closed vet".
+    func closeCase(id: String, outcome: String) async throws -> CatCase {
+        try await reach()
+        try inCircle()
+        guard admin else {
+            throw ApiError(status: 403, code: "admins_only", message: "admins only")
+        }
         try termsFirst()
         guard let found = stored(id) else {
             throw ApiError(status: 404, code: "gone", message: "no such case")
         }
-        guard CatCase.steps.dropFirst().contains(status),
-              status == "closed" ? CatCase.outcomes.contains(outcome ?? "") : outcome == nil
-        else {
-            throw ApiError(status: 400, code: nil, message: "not a status or an outcome the server takes")
+        guard CatCase.outcomes.contains(outcome) else {
+            throw ApiError(status: 400, code: nil, message: "not an outcome the server takes")
         }
         let tail = String(id.suffix(3))
-        let at = ISO8601DateFormatter().string(from: start)
-        let first = lock.withLock { () -> Bool in
-            guard tail == "CB2", !raced.contains(id) else { return false }
-            raced.insert(id)
-            moved[id] = (status: "going", outcome: nil, steps: [["status": "going", "at": at, "by": ["userId": "u-c", "displayName": "Third Tester"]]])
-            return true
-        }
         let now = view(found)
-        let current = (now["status"] as? String) ?? ""
-        if first {
-            keep("case status \(tail) changed")
-            throw ApiError(status: 409, code: "changed", message: "someone changed this case first", current: Read.catCase(now))
-        }
-        if current == status && (now["outcome"] as? String) == outcome {
-            keep("case status \(tail) again")
-            return Read.catCase(now)!
-        }
-        if current == "closed" {
+        if (now["status"] as? String) == "closed" {
+            if (now["outcome"] as? String) == outcome {
+                keep("case status \(tail) again")
+                return Read.catCase(now)!
+            }
             keep("case status \(tail) closed already")
             throw ApiError(status: 409, code: "closed", message: "this case is closed", current: Read.catCase(now))
         }
-        guard let here = CatCase.steps.firstIndex(of: current), let there = CatCase.steps.firstIndex(of: status), there > here else {
-            keep("case status \(tail) changed")
-            throw ApiError(status: 409, code: "changed", message: "someone changed this case first", current: Read.catCase(now))
-        }
-        lock.withLock {
-            let before = moved[id]?.steps ?? []
-            moved[id] = (status: status, outcome: outcome, steps: before + [["status": status, "at": at, "by": ["userId": StandInBackend.memberId, "displayName": displayName]]])
-        }
-        keep("case status \(tail) \(status)\(outcome.map { " \($0)" } ?? "")")
+        step(id, to: "closed", outcome: outcome, by: StandInBackend.memberId)
+        keep("case status \(tail) closed \(outcome)")
         return Read.catCase(view(found))!
     }
 
-    /// As `_post_case_message`: the reporter or a responder; the terms
-    /// first; the same id again answers the first message; `closed` on a
-    /// closed case; thirty a day per case. Recorded as "case message CA3
-    /// from reporter": never the words.
+    /// As `_delete_case`: its reporter's alone (`not_yours` 403); the same
+    /// call again answers the same. Recorded as "case delete CA4".
+    func deleteCase(id: String) async throws {
+        try await reach()
+        try inCircle()
+        let tail = String(id.suffix(3))
+        if lock.withLock({ casesDeleted.contains(id) }) {
+            keep("case delete \(tail) again")
+            return
+        }
+        guard let found = stored(id) else {
+            throw ApiError(status: 404, code: "gone", message: "no such case")
+        }
+        guard found.reporter == StandInBackend.memberId else {
+            throw ApiError(status: 403, code: "not_yours", message: "only its reporter deletes a case")
+        }
+        lock.withLock {
+            _ = casesDeleted.insert(id)
+        }
+        keep("case delete \(tail)")
+    }
+
+    /// As `_post_case_message`: every member; the terms first; the same id
+    /// again answers the first message; `closed` on a closed case; thirty a
+    /// day per case. Recorded as "case message CA3 from reporter": never
+    /// the words.
     func sendCaseMessage(caseId: String, messageId: String, text: String) async throws -> CatCase.Message {
         try await reach()
-        guard let found = stored(caseId), responder || (found.reporter == StandInBackend.memberId && !casesOff) else {
+        try inCircle()
+        guard let found = stored(caseId) else {
             throw ApiError(status: 404, code: "gone", message: "no such case")
         }
         try termsFirst()
@@ -1841,7 +1953,7 @@ final class StandInBackend: Backend {
             keep("case message \(tail) again")
             return Read.caseMessage(again)!
         }
-        if (view(found)["status"] as? String) == "closed" {
+        if status(of: found) == "closed" {
             keep("case message \(tail) closed")
             throw ApiError(status: 409, code: "closed", message: "this case is closed")
         }
@@ -1849,7 +1961,7 @@ final class StandInBackend: Backend {
             keep("case message \(tail) rate_limited")
             throw ApiError(status: 429, code: "rate_limited", message: "Too many of these for now. Try again later.")
         }
-        let from = found.reporter == StandInBackend.memberId ? "reporter" : "responder"
+        let from = found.reporter == StandInBackend.memberId ? "reporter" : "member"
         let message: [String: Any] = [
             "messageId": messageId, "from": from, "name": displayName, "text": words,
             "at": ISO8601DateFormatter().string(from: start), "mine": true,
@@ -2389,7 +2501,7 @@ final class StandInBackend: Backend {
                 username: username,
                 displayName: displayName,
                 avatar: avatar.map { URL(string: "standin://photo/avatar-\($0)")! },
-                role: "user",
+                role: admin ? "admin" : "user",
                 catsMet: 7,
                 encounters: 12,
                 termsRequired: !accepted && !stale,
@@ -2399,14 +2511,27 @@ final class StandInBackend: Backend {
                 inviteCode: StandInBackend.ownCode,
                 achievements: true,
                 feeding: !feedingOff,
-                casesMember: !casesOff,
-                casesResponder: responder
+                casesOpen: !casesOff,
+                caseAlerts: !casesOff && caseAlerts
             )
         }
     }
 
     /// Recorded as "rename": the name itself only in the account. As the
     /// server, a new name is the member's at once and pending for others.
+    /// As `PATCH /me` `{caseAlerts}`: ignored like any unknown key with
+    /// the flag off (alone, 400). Recorded as "case alerts on" or "case
+    /// alerts off".
+    func setCaseAlerts(_ on: Bool) async throws -> Me {
+        try await reach()
+        if casesOff {
+            throw ApiError(status: 400, code: nil, message: "nothing to change")
+        }
+        lock.withLock { caseAlerts = on }
+        keep("case alerts \(on ? "on" : "off")")
+        return try await me()
+    }
+
     func rename(_ displayName: String) async throws -> Me {
         try await reach()
         try termsFirst()
