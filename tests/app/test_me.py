@@ -110,14 +110,13 @@ def test_the_first_call_makes_the_account(aws):
     assert me["role"] == "user"  # stored "collaborator" (R1)
     assert me["displayName"] == "Helper Person"
     assert me["username"] == "helper"
-    assert len(me["inviteCode"]) == 10
+    assert "inviteCode" not in me  # friends were removed on 2026-12-02
     assert me["flags"] == {"social": True}
     keys = {(i["PK"].split("#")[0], i["SK"]) for i in items(aws["social"])}
     assert keys == {
         ("IDENTITY", "META"),
         ("USER", "PROFILE"),
         ("USERNAME", "META"),
-        ("INVITE", "META"),
     }
 
 
@@ -125,7 +124,7 @@ def test_the_next_call_finds_the_same_account(aws):
     first = call("GET", "/api/v1/me")[1]
     again = call("GET", "/api/v1/me")[1]
     assert again["userId"] == first["userId"]
-    assert len(items(aws["social"])) == 4
+    assert len(items(aws["social"])) == 3  # sign-in, profile, username
 
 
 def test_an_admin_is_an_admin(aws):
