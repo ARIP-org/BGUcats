@@ -47,8 +47,11 @@ enum FeedingWords {
     }
 }
 
-/// The card on a cat's page: when it was last fed, who logs it, and the
-/// button. Nothing at all with the `feeding` flag off.
+/// The card on a cat's page, under About: when the cat was last fed, who
+/// logs it, and the button. The app's own, not in the design (the owner:
+/// what the app has and the design lacks is added), so it is drawn as the
+/// design's content is: solid, with a large glass button. Nothing at all
+/// with the `feeding` flag off.
 struct FedCard: View {
     @ObservedObject var session: Session
     let cat: Cat
@@ -59,41 +62,47 @@ struct FedCard: View {
 
     var body: some View {
         if session.me?.feeding == true {
-            GroupBox {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Image(systemName: "fork.knife")
-                            .foregroundStyle(.secondary)
-                            .accessibilityHidden(true)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(FeedingWords.lastFed(cat.lastFedAt, now: now))
-                                .font(.subheadline.weight(.semibold))
-                                .accessibilityIdentifier("cat.fed.last")
-                            if cat.lastFedAt != nil {
-                                Text(FeedingWords.by)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .accessibilityIdentifier("cat.fed.by")
-                            }
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Image(systemName: "fork.knife")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(FeedingWords.lastFed(cat.lastFedAt, now: now))
+                            .font(.subheadline.weight(.semibold))
+                            .accessibilityIdentifier("cat.fed.last")
+                        if cat.lastFedAt != nil {
+                            Text(FeedingWords.by)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("cat.fed.by")
                         }
                     }
-                    Button(FeedingWords.log, systemImage: "plus", action: open)
-                        .buttonStyle(.glass)
-                        .accessibilityIdentifier("cat.fed.log")
-                    if let thanks {
-                        Label(thanks, systemImage: "checkmark.circle.fill")
-                            .font(.subheadline)
-                            .foregroundStyle(.green)
-                            // One element that says the sentence: left
-                            // alone, the checkmark is its own element
-                            // first, read as "Selected".
-                            .accessibilityElement(children: .ignore)
-                            .accessibilityLabel(thanks)
-                            .accessibilityIdentifier("cat.fed.thanks")
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                Button(action: open) {
+                    Label(FeedingWords.log, systemImage: "plus")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .controlSize(.large)
+                .accessibilityLabel(FeedingWords.log)
+                .accessibilityIdentifier("cat.fed.log")
+                if let thanks {
+                    Label(thanks, systemImage: "checkmark.circle.fill")
+                        .font(.subheadline)
+                        .foregroundStyle(.green)
+                        // One element that says the sentence: left
+                        // alone, the checkmark is its own element
+                        // first, read as "Selected".
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(thanks)
+                        .accessibilityIdentifier("cat.fed.thanks")
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 24))
             .accessibilityElement(children: .contain)
             .accessibilityLabel(FeedingWords.title)
             .accessibilityIdentifier("cat.fed")
