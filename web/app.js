@@ -595,7 +595,9 @@ function proposalCard(p, places) {
   const approve = button("Add as a new cat", "btn btn-primary", async () => {
     const answer = await ask({
       title: "Add a new cat",
-      text: "Its name, as everyone will see it until a poll names it. The encounter is labeled with it.",
+      text:
+        "Its name, as everyone will see it until a poll names it. The encounter is labeled with it." +
+        (p.about ? " What they wrote about it becomes the cat's description, which you can change on the cat." : ""),
       fields: [{ name: "name", label: "Name", value: p.nameIdea, required: true, maxLength: 80 }],
       ok: "Add cat",
     });
@@ -639,6 +641,9 @@ function proposalCard(p, places) {
     el("header", { className: "card-head" }, [
       el("div", { className: "card-title", textContent: `New cat from @${p.proposer.username || "someone"}` }),
       el("div", { className: "meta", textContent: said }),
+      // "About", in the person's own words (optional): the new cat's
+      // description if it is added, so it is read here first.
+      p.about ? el("blockquote", { className: "proposal-about", textContent: p.about }) : null,
       el("div", { className: "meta", textContent: fmtDate(p.createdAt) }),
     ]),
     el("div", { className: "grid" }, p.photos.map((photo) => thumb(photo, p.photos))),
