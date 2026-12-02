@@ -915,6 +915,13 @@ def test_app_info_says_how_much_each_upload_weighed_and_where_a_retry_failed():
     assert 'stored.smaller ? " made smaller" : ""' in one
     app = code["BGUCatsApp.swift"]
     assert 'world.trail.mark("app: left the screen")' in app and 'world.trail.mark("app: back")' in app
+    # iOS brings an app back through `.inactive`, never straight from
+    # `.background` to `.active` (the reviewer, #253): having gone away is
+    # remembered, not read from the phase before.
+    assert "@State private var away = false" in app
+    assert "now == .background && !away {\n                        away = true" in app
+    assert "now == .active && away {\n                        away = false" in app
+    assert "before == .background" not in app
     # Coming back, what waits goes at once.
     back = app.split('world.trail.mark("app: back")')[1].split("}")[0]
     assert "world.outbox.kick()" in back
