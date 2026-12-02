@@ -450,6 +450,8 @@ struct MetScreen: View {
                     }
                     .buttonStyle(.borderless)
                     .tint(.red)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 4)
                     .accessibilityIdentifier("scan.case")
                 }
             }
