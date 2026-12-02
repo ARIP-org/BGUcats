@@ -3,7 +3,7 @@
   "patterns": [
     {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "POST#"}]}, "SK": {"S": ["META"]}}}},
     {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "CAT#"}]}, "SK": {"S": [{"prefix": "NAME#"}, {"prefix": "VOTE#"}, {"prefix": "FED#"}]}}}},
-    {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "USER#"}]}, "SK": {"S": ["PROFILE", {"prefix": "FRIEND#"}, {"prefix": "FREQ#IN#"}, {"prefix": "ENC#"}]}}}},
+    {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "USER#"}]}, "SK": {"S": ["PROFILE", {"prefix": "ENC#"}]}}}},
     {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "PROPOSAL#"}, {"prefix": "REPORT#"}]}, "SK": {"S": ["META"]}}}},
     {"dynamodb": {"Keys": {"PK": {"S": [{"prefix": "CASE#"}]}, "SK": {"S": ["META", {"prefix": "MSG#"}]}}}}
   ]
