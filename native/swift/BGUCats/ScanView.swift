@@ -9,12 +9,14 @@ import UIKit
 /// three closest first, and "Meet" opens the cat met, where "Done" ends it
 /// with the meeting counted and "Post" goes on to the post.
 ///
-/// The photos stay on the phone until the member says which cat (or a new
-/// one, or closes "Which cat is it?" without saying): then they are sent as
-/// one encounter (the upload queue, Outbox.swift), in the order they were
-/// taken, and nothing that follows waits for them. "Retake" before that
-/// goes back to the camera with every photo kept. What is said is kept with
-/// the flow (`ScanFlow`), so a launch after a crash finds the cat met again.
+/// The photos are not sent until the member says which cat (or a new one,
+/// or closes Scan and sends them): then they go as one encounter (the
+/// upload queue, Outbox.swift), in the order they were taken, and nothing
+/// that follows waits for them. From "Ready" until then they are kept on
+/// the phone as a draft (`Outbox.keepDraft`), so an app closed by iOS while
+/// "Which cat is it?" is up finds them at the next launch. "Retake" goes
+/// back to the camera with every photo kept. What is said is kept with the
+/// flow (`ScanFlow`), so a launch after a crash finds the cat met again.
 ///
 /// For whoever may open a case, "A cat needs help" on the camera (#221):
 /// the same camera and queue, then straight to the case form (Cases.swift).
@@ -596,6 +598,7 @@ struct ScanView: View {
             return
         }
         world.trail.mark("scan: ready, \(shots.count) photos")
+        outbox.keepDraft(shots)
         hero = shots.last.flatMap { UIImage(data: $0.jpeg) } ?? shots.last?.thumb
         world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
         guess = nil
@@ -645,6 +648,8 @@ struct ScanView: View {
             defer { working = false }
             do {
                 try await world.outbox.send(photos, lateFix: world.places.fix)
+                // In the queue now: the draft of them goes.
+                world.outbox.dropDraft()
                 world.trail.mark("scan: sent \(photos.count) photos")
             } catch {
                 world.trail.mark("scan: not kept (\(Auth.kind(error)))")
@@ -833,7 +838,18 @@ struct ScanView: View {
 
     /// What the last launch left: a flow half done opens where it was.
     private func resume() {
-        guard let flow = outbox.flow else { return }
+        guard let flow = outbox.flow else {
+            // Photos left at "Which cat is it?" by an app iOS closed: back
+            // to it, as they were.
+            Task {
+                let back = await outbox.draft()
+                guard !back.isEmpty, shots.isEmpty, stage == .camera, outbox.flow == nil else { return }
+                world.trail.mark("scan: \(back.count) photos back from before")
+                shots = back
+                ready()
+            }
+            return
+        }
         if flow.ended {
             outbox.clear()
             return
@@ -859,6 +875,8 @@ struct ScanView: View {
         if outbox.flow != nil {
             outbox.clear()
         }
+        // Sent, or left: nothing to bring back.
+        outbox.dropDraft()
         shots = []
         dismiss()
     }
