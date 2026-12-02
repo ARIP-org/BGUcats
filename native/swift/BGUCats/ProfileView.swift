@@ -7,8 +7,8 @@ import UIKit
 /// tab bar still there: the profile photo, 104 pt, with a glass pencil on
 /// it, taken with the camera, chosen, replaced or removed from its menu;
 /// the display name as a large title and "@username", each typed in
-/// place; the counters (Cats, Posts, opening My posts, and Friends,
-/// opening the friends page); the cats met; My proposals and the cases'
+/// place; the counters (Cats, and Posts, opening My posts); the cats
+/// met; My proposals and the cases'
 /// rows; the settings with the system's coloured tiles (Language,
 /// Appearance, Privacy with Blocked people, App info); Sign out, and
 /// Delete account last. The system's own `List`, fields, menu, camera,
@@ -44,13 +44,11 @@ struct ProfileView: View {
     @State private var removeAsked = false
     /// Under UI tests: how many drawn pictures were handed out.
     @State private var drawn = 0
-    /// The member's posts and how many friends they have, read each time
-    /// the page shows; nil until they come, and the counter says "–".
+    /// The member's posts, read each time the page shows; nil until they
+    /// come, and the counter says "–".
     @State private var mine: [Post]?
-    @State private var friendCount: Int?
     /// The pages the counters and "Cats met" open.
     @State private var showsPosts = false
-    @State private var showsFriends = false
     @State private var showsCatsMet = false
     /// The volunteers' switch as shown: it moves at once, and goes back if
     /// the server refuses.
@@ -209,9 +207,6 @@ struct ProfileView: View {
         .navigationDestination(isPresented: $showsPosts) {
             MyPostsView(world: world, session: session)
         }
-        .navigationDestination(isPresented: $showsFriends) {
-            FriendsView(world: world, session: session)
-        }
         .navigationDestination(isPresented: $showsCatsMet) {
             PlaceholderPage(title: ProfileWords.catsMet, symbol: "cat")
         }
@@ -255,14 +250,11 @@ struct ProfileView: View {
         } message: {
             Text(model.note ?? "")
         }
-        // The counters, each time the page shows: back from My posts or
-        // Friends, what changed there is counted.
+        // The counters, each time the page shows: back from My posts, what
+        // changed there is counted.
         .task {
             if let page = try? await world.backend.myPosts() {
                 mine = page.posts
-            }
-            if let people = try? await world.backend.friends(period: .all) {
-                friendCount = people.filter { !$0.me }.count
             }
         }
         // The account as the server answered: the fields follow, but never
@@ -315,8 +307,7 @@ struct ProfileView: View {
         .accessibilityIdentifier("profile.me")
     }
 
-    /// Cats, Posts and Friends, three equal columns; Posts opens My posts
-    /// and Friends the friends page.
+    /// Cats and Posts, two equal columns; Posts opens My posts.
     private var counters: some View {
         HStack(spacing: 0) {
             counter(ProfileWords.cats, me.catsMet)
@@ -329,14 +320,6 @@ struct ProfileView: View {
             }
             .buttonStyle(.borderless)
             .accessibilityIdentifier("row.my-posts")
-            Divider()
-            Button {
-                showsFriends = true
-            } label: {
-                counter(FriendsWords.title, friendCount)
-            }
-            .buttonStyle(.borderless)
-            .accessibilityIdentifier("row.friends")
         }
         .padding(.vertical, 6)
     }

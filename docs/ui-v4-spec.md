@@ -37,8 +37,8 @@ Read frames with the Figma MCP (`get_screenshot` / `get_design_context`). Exact 
 | Cats gallery — sort menu | `57:1230` |
 | Map — Simba (from cat profile) | `58:1289` |
 | Profile | `59:1338` |
-| Friends | `60:1380` |
-| Add friends | `60:1575` |
+| Friends (removed, §16b) | `60:1380` |
+| Add friends (removed, §16c) | `60:1575` |
 
 Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34:335`, Tab Bar minimized `34:336`, Post / Encounter `26:248`, Post / Emergency `26:274`, Post / Missing `26:327`, Cat Tile `29:529`.
 
@@ -51,6 +51,7 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - **No place names anywhere.** Campus spots have no names. Location is stored as coordinates and shown only on a map. No "Library · met 37×", no "near Building 96".
 - **No counters for their own sake** ("met 42×", character counters, "from 3 photos").
 - Removed on purpose — do not add back: comments, reposts, notifications, Friends/Campus feed tabs, camera modes, post visibility setting.
+- Friends went altogether on 2026-12-02 (the owner: "friends are useless in this app"): no friends list, no invite, no friends' votes in the feed, no friend counters. Social is the global top of every member instead (§10).
 - "Cat of the day" was on that list; the owner asked for it back on 2026-12-02, at the top of the gallery (§6).
 - "met N×" stays off the gallery's tiles and a cat's page. The collection (§6, the owner's "like Pokémon Go", 2026-12-02) shows it on a met cat's card, as he asked.
 
@@ -97,10 +98,10 @@ Top rows are pinned with `.safeAreaInset(edge: .top)` and built only from regula
 |---|---|---|---|
 | Feed | circle `square.grid.2x2.fill` → Gallery | search pill | circle `plus` → New post (Help needed: menu "Report emergency" / "Report missing") |
 | Gallery (pushed) | circle `chevron.left` | search pill | circle `arrow.up.arrow.down` → sort menu (§6) |
-| Social | **profile pill** (52 pt): avatar 40 + "Test Member" + "18 cats met" + chevron → Profile (§16a) | — (no search on Social) | circle `person.crop.circle.badge.plus` → Add friends (§16c) |
-| Pushed detail screens (Profile, Friends, Add friends, Emergency case) | circle `chevron.left` | centered `.headline` title | one optional circle |
+| Social | **member's bar**, the whole row (§10): avatar 44 + "Test Member" + "18 cats met" + chevron → Profile (§16a) | — (no search on Social) | — |
+| Pushed detail screens (Profile, a person's page, Emergency case) | circle `chevron.left` | centered `.headline` title | one optional circle |
 
-On Social, scrolling down folds the profile pill to the avatar alone, and scrolling up opens it again, by the same thresholds (the owner, 2026-12-02).
+On Social, scrolling down folds the member's bar to one line (shorter, never narrower), and scrolling up opens it again, by the same thresholds (the owner, 2026-12-02).
 
 On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a magnifier and merges with the trailing circle (`GlassEffectContainer` + `.glassEffectID` + `.glassEffectUnion`), and the tabs fade up 20 pt. Header background: solid at rest, `.scrollEdgeEffectStyle(.soft, for: .top)` when collapsed.
 
@@ -240,17 +241,26 @@ How the map works:
 
 ## 10. Social — `53:971`
 
-- Top bar per §4: the glass profile pill + add-friends circle, no search.
-- The "Friends ›" card header opens Friends (§16b).
+The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global top of every member; achievements stay as they are; the profile pill was too high, out of proportion and looked past the screen's edges.
+
+- **Member's bar** (the top row, §4; no search, no other control):
+  - like the tab bar: the same regular glass capsule (`.glassEffect(.regular.interactive(), in: .capsule)`), a little taller than the tab bar (64 pt);
+  - across the whole width less the tab bar's own side margins (20 pt each side), so it sits inside the screen's rounded corners;
+  - lower: 12 pt under the status bar and the Dynamic Island, never crammed at the top;
+  - avatar 44 + name (`.headline`) + "18 cats met" (`.footnote`, secondary) + chevron at the far end; the whole bar → Profile (§16a);
+  - scrolling down folds it to one line (48 pt, avatar 32, "cats met" gone): it shrinks in height, never in width, and the room it takes stays, so nothing under it jumps; scrolling up opens it again (§4's thresholds and spring).
 - **Achievements card** (glass, tap → §11):
   - trophy + "1,240 points";
   - "Level 4" + progress bar;
   - row of earned badges.
   - Nothing behind it: the soft orange glow was taken out (the owner, 2026-12-02).
-- **Friends:**
-  - "This month";
-  - podium of avatar + name + count, block heights by rank;
-  - first place orange, "You" in orange text.
+- **Top** (`GET /top`): every member with points, most first, one solid content card (`secondarySystemBackground`, radius 24, hairlines between rows), up to fifty:
+  - each row: rank (`.headline`, monospaced; rank 1 orange) · avatar 40 · name (`.body` semibold) · points + small orange `trophy.fill`; nothing else;
+  - the same points share a rank (1, 2, 2, 4);
+  - **your row** has an orange 12 % tint and your name in orange; VoiceOver says "You";
+  - when you are not among them, your row comes under the list after a small gap (`ellipsis`), with your rank ("–" while you have no points);
+  - tap a row → that person's page (§16a's layout without settings; Block and Report in its `ellipsis` menu).
+  - Nobody a block keeps apart from you, either way, and nobody banned; ranks are counted among the people shown.
 - **My posts:** count + 3-column grid.
 
 ## 11. Achievements pop-up — `53:1153`
@@ -343,16 +353,17 @@ Pushed from the Social profile pill; tab bar visible (Social).
 
 - Avatar 104 pt with a glass pencil badge → change photo.
 - Name (large title) — tap to edit. "@test.member".
-- Stats card, three equal columns: **Cats** 18 · **Posts** 18 · **Friends** 8 (Friends → §16b).
+- Stats card, two equal columns: **Cats** 18 · **Posts** 18 (Friends went on 2026-12-02).
 - **Cats met ›**: a row of round cat photos with names, the last one is "+14" → the full list.
 - Settings as an inset-grouped list, iOS-style colored icon tiles:
-  - Phone number "Add" (so friends who have your number can find you; never shown on the profile);
   - Language "English";
   - Appearance "Dark".
   - Then Privacy, then **Sign out** and **Delete account** in red (delete asks for confirmation).
-- A friend's profile uses the same layout without settings, with **Remove friend** in the `ellipsis` menu.
+- A person's page (from a row of Social's top or a post's author) uses the same layout without settings: Cats only, and **Block** and **Report** in the `ellipsis` menu.
 
-## 16b. Friends — `60:1380`
+## 16b. Friends — `60:1380` (removed)
+
+**Removed on 2026-12-02** with every other part of friends (§1, §10): taken out of the app. What follows is kept for the record only.
 
 Pushed from Social (Friends card) or Profile (Friends stat).
 
@@ -367,7 +378,9 @@ Pushed from Social (Friends card) or Profile (Friends stat).
 - Search: `.searchable` hidden until you pull down.
 - Long-press (context menu): Remove from friends, Block, Report.
 
-## 16c. Add friends — `60:1575`
+## 16c. Add friends — `60:1575` (removed)
+
+**Removed on 2026-12-02** with friends (§1, §10): no invite, no search by username, no contacts. Kept for the record only.
 
 - Top: back · "Add friends".
 - Glass search pill "Username" → results inline, each with **Add**.
@@ -388,7 +401,7 @@ Pushed from Social (Friends card) or Profile (Friends stat).
 8. **Which cat → You met → Post** (§13, §14, §16). Recording of the whole chain, with nothing cut.
 9. **Browse all + New cat + Emergency case** (§15, §9).
 10. **Map** (§9a). Evidence: screenshot next to `58:1289` + recording of filter clear, marker tap and locate-me. Test that no API response contains raw sighting coordinates.
-11. **Profile + Friends + Add friends + gallery sort menu** (§16a–c, §6). Next to `59:1338`, `60:1380`, `60:1575`, `57:1230`.
+11. **Profile + gallery sort menu** (§16a, §6). Next to `59:1338`, `57:1230`. (Friends and Add friends, §16b–c, were removed on 2026-12-02.)
 12. **(Optional) Calm expand** (§4 Phase 2), behind a debug toggle.
 
 Not designed yet — build plain placeholders titled with the screen name: report emergency, report missing, the three settings detail screens, full "Cats met" list.

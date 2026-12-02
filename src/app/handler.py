@@ -1299,6 +1299,130 @@ def _get_achievements(user, **_):
 
 
 # --------------------------------------------------------------------------
+# The global top (the owner's word of 2026-12-02)
+# --------------------------------------------------------------------------
+#
+# Every member with points, most first: Social's list in the iPhone app.
+# The events Lambda keeps each person's `STATS#ALL` item on GSI2 as
+# `TOP#ALL` / `{points, ten digits}#{userId}` (`place_on_top` in
+# src/events/handler.py), so the first of them are one Query, highest
+# first. Nobody with no points, and nobody banned, is on it.
+
+TOP_PK = "TOP#ALL"
+TOP_SIZE = 50
+# Entries read at a time: more than the top holds, for the people a block
+# or an account going away leaves out of it.
+TOP_READ = 100
+
+
+def _top_points(key):
+    """The points in an entry's sort key."""
+    return int(key.split("#", 1)[0])
+
+
+def _ranked(entries):
+    """Ranks as a race's: one more than the people above, so people with
+    the same points share a place (1, 2, 2, 4)."""
+    rank, last = 0, None
+    for place, entry in enumerate(entries, 1):
+        if entry["points"] != last:
+            rank, last = place, entry["points"]
+        entry["rank"] = rank
+    return entries
+
+
+def _top_row(profile, points, me):
+    """A person on the top: what others see of them (`_person_brief`); the
+    caller's own row as they see themselves elsewhere (`GET /me`)."""
+    row = {**_person_brief(profile), "points": points, "me": profile["userId"] == me}
+    if row["me"]:
+        row["displayName"] = profile.get("pendingName") or profile["displayName"]
+        row["avatar"] = _avatar_url(
+            profile.get("pendingAvatarKey") or profile.get("avatarKey")
+        )
+    return row
+
+
+def _get_top(user, **_):
+    """`GET /top`: the first fifty members by points, each with their rank,
+    and the caller's own row (`me`), with their rank wherever they are;
+    `rank` is null while they have no points. Never anyone a block keeps
+    apart from the caller, either way, and never an account that is not
+    active: they are left out, and the ranks are counted among the people
+    shown, so a gap never says that someone was left out."""
+    me = user["userId"]
+    hidden = _hidden(me)
+    shown, start = [], None
+    while len(shown) < TOP_SIZE:
+        page = social_table.query(
+            IndexName="GSI2",
+            KeyConditionExpression=Key("GSI2PK").eq(TOP_PK),
+            ScanIndexForward=False,
+            Limit=TOP_READ,
+            **({"ExclusiveStartKey": start} if start else {}),
+        )
+        entries = [
+            (i["PK"].removeprefix("USER#"), _top_points(i["GSI2SK"]))
+            for i in page["Items"]
+        ]
+        wanted = [user_id for user_id, _ in entries if user_id not in hidden]
+        profiles = {
+            p["userId"]: p
+            for p in _batch_get(
+                social_table, [{"PK": f"USER#{i}", "SK": "PROFILE"} for i in wanted]
+            )
+        }
+        for user_id, points in entries:
+            profile = profiles.get(user_id)
+            if profile and profile.get("status") == "active":
+                shown.append(_top_row(profile, points, me))
+        start = page.get("LastEvaluatedKey")
+        if not start:
+            break
+    _ranked(shown)
+    people = shown[:TOP_SIZE]
+    mine = next((row for row in shown if row["me"]), None)
+    if mine is None:
+        mine = _my_place(user, hidden)
+    return {"people": people, "me": mine}
+
+
+def _my_place(user, hidden):
+    """The caller's row when the top as read does not reach them: their
+    points, and one more than the people above them on the whole top, less
+    those a block keeps apart. (An account in the minute its deletion takes
+    may still be counted above.)"""
+    stats = tables.get_one(social_table, user["PK"], "STATS#ALL") or {}
+    points = _number(stats.get("points")) + _number(stats.get("fedPoints"))
+    row = {**_top_row(user, points, user["userId"]), "rank": None}
+    if points <= 0:
+        return row
+    above = 0
+    kwargs = {
+        "IndexName": "GSI2",
+        "KeyConditionExpression": Key("GSI2PK").eq(TOP_PK)
+        & Key("GSI2SK").gte(f"{points + 1:010d}"),
+        "Select": "COUNT",
+    }
+    while True:
+        page = social_table.query(**kwargs)
+        above += page["Count"]
+        if "LastEvaluatedKey" not in page:
+            break
+        kwargs["ExclusiveStartKey"] = page["LastEvaluatedKey"]
+    theirs = _batch_get(
+        social_table, [{"PK": f"USER#{i}", "SK": "STATS#ALL"} for i in sorted(hidden)]
+    )
+    above -= sum(
+        1
+        for i in theirs
+        if i.get("GSI2PK") == TOP_PK and _top_points(i["GSI2SK"]) > points
+    )
+    row["rank"] = above + 1
+    return row
+
+
+# --------------------------------------------------------------------------
 # Feedings (B7c, D10)
 # --------------------------------------------------------------------------
 
@@ -3542,6 +3666,7 @@ ROUTES = (
     ("GET", r"^/api/v1/me/cats$", _my_cats, "user"),
     ("GET", r"^/api/v1/me/invite$", _get_invite, "user"),
     ("GET", r"^/api/v1/achievements$", _get_achievements, "user"),
+    ("GET", r"^/api/v1/top$", _get_top, "user"),
     ("POST", r"^/api/v1/invites/(?P<code>[a-z0-9]{1,32})/accept$", _accept_invite, "user"),
     ("GET", r"^/api/v1/friends$", _get_friends, "user"),
     ("POST", r"^/api/v1/reports$", _report, "user"),

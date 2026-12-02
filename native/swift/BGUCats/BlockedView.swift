@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Blocked people (`GET /blocks`; the web app's `Blocked` in
-/// web/social/friends.js, and its `block.*` words), opened from Profile:
+/// Blocked people (`GET /blocks`; the web app's `Blocked` and its
+/// `block.*` words), opened from Profile:
 /// the people the member blocked, newest first, each with Unblock. Read
 /// each time the page opens. A row does not open the person's page: while
 /// the block stands the server answers `gone` for it. The system's own
@@ -161,9 +161,8 @@ final class BlockedModel: ObservableObject {
         }
     }
 
-    /// Unblock. They are not friends again, and the page does not say they
-    /// are. Asks no terms: the API needs none. The rest of the app hears of
-    /// it, so the feed and the friends page read again.
+    /// Unblock. Asks no terms: the API needs none. The rest of the app hears
+    /// of it, so the feed and Social's top read again.
     func lift(_ person: Person) async {
         guard !lifting.contains(person.userId) else { return }
         lifting.insert(person.userId)
@@ -172,12 +171,12 @@ final class BlockedModel: ObservableObject {
             try await world.backend.unblock(userId: person.userId)
             world.trail.mark("block: lifted")
             people.removeAll { $0.id == person.userId }
-            lifted = FriendsWords.fill(BlockedWords.lifted, ["name": person.shownName])
+            lifted = PeopleWords.fill(BlockedWords.lifted, ["name": person.shownName])
             People.post(person.userId, .unblocked)
         } catch {
             world.trail.mark("block: lift failed (\((error as? ApiError)?.status ?? 0))")
             if FeedModel.signInEnded(error) { return }
-            note = FriendsWords.failure((error as? ApiError)?.message ?? "Try again.")
+            note = PeopleWords.failure((error as? ApiError)?.message ?? "Try again.")
         }
     }
 }

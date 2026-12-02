@@ -23,9 +23,6 @@ struct Me: Equatable {
     /// The same for a new profile photo: `avatar` is already the new one
     /// for its owner, everyone else sees it once it has been checked.
     var avatarPending: Bool = false
-    /// The code of the member's invite link (`GET /me`'s `inviteCode`, the
-    /// same as `GET /me/invite`): the link is built on the phone from it.
-    var inviteCode: String? = nil
     /// The account's `achievements` flag (`GET /me`'s `flags`): Profile
     /// has its Achievements row only while it is on, as the web app's card.
     var achievements: Bool = false
@@ -260,21 +257,30 @@ struct Person: Hashable, Identifiable {
     }
 }
 
-/// `GET /friends?period=…`: whose cats are counted, this month (an Israel
-/// month) or in all.
-enum FriendsPeriod: String {
-    case month, all
-}
-
-/// One person of `GET /friends`: the member (`me`) or one of their
-/// friends, with how many cats they found in the period. The server sends
-/// them most found first, so the podium is the first three.
-struct Friend: Equatable, Identifiable {
+/// One member on the global top (`GET /top`): who, their points, and
+/// their place, one more than the people above them, so the same points
+/// share one. `rank` is nil on the member's own row while they have no
+/// points.
+struct TopEntry: Equatable, Identifiable {
     let person: Person
-    let found: Int
+    let points: Int
+    let rank: Int?
+    /// The row is the member's own.
     let me: Bool
 
     var id: String { person.userId }
+}
+
+/// `GET /top`: the first members by points, most first, and the member's
+/// own row, with their rank wherever they are.
+struct Top: Equatable {
+    let people: [TopEntry]
+    let me: TopEntry?
+
+    /// The member's own row is not among `people`: it is shown under them.
+    var meBelow: TopEntry? {
+        people.contains(where: \.me) ? nil : me
+    }
 }
 
 /// `GET /users/{userId}`: a person as others see them.
@@ -283,12 +289,6 @@ struct PersonDetail: Equatable {
     /// Cats found, in all.
     let found: Int
     let me: Bool
-    /// They and the member are friends (`friend == "yes"`), and since when.
-    var friend: Bool
-    var friendSince: Date?
-    /// How many friends the two have in common, never who; nil on one's
-    /// own page.
-    let mutual: Int?
 }
 
 struct Photo: Equatable, Identifiable {
@@ -313,8 +313,8 @@ struct Post: Equatable, Identifiable {
     /// Its author alone is told: it names a new cat an admin has not
     /// confirmed yet (the proposal is still open), so nobody else sees it.
     var heldForNewCat: Bool = false
-    /// The campus area it was met in, a place's id (`region` on the card;
-    /// the server sends it to the author and their friends alone).
+    /// The campus area it was met in, a place's id (`region` on the card,
+    /// when the server sends it). No card shows it (docs/ui-v4-spec.md, §1).
     var region: String? = nil
     /// The cat's id (`cat.catId` on the card), which its name on the card
     /// opens; nil when the card carries none.
@@ -571,66 +571,15 @@ enum Campus {
     }
 }
 
-/// Friends' votes on one cat's name, as the feed sends them (`type:
-/// "vote"`, `_vote_card` in src/app/handler.py): what the newest of the
-/// friends' votes says and which friends say it, over the poll as `GET
-/// /cats/{catId}/names` answers it, each name with the friends who chose
-/// it. A vote from the card answers with the poll alone, which says
-/// nothing of friends: the card keeps who chose what (`withFriends` in
-/// web/social/feed.js).
-struct NameVote: Equatable, Identifiable {
-    /// `cardId`: one card per cat, "vote-{catId}".
-    let id: String
-    let createdAt: Date?
-    let catId: String
-    /// The name the cat goes by now, as the poll makes it; nil for none.
-    var catName: String?
-    let cover: URL?
-    /// The name the newest of the friends' votes is for.
-    let name: String
-    /// The friends who chose `name`, newest first; never empty.
-    let voters: [Person]
-    /// How many friends have a vote on this cat's name, on any option.
-    let friendsVoted: Int
-    var poll: Poll
-    /// The friends who chose each name, by its key.
-    let friends: [String: [Person]]
-
-    /// The caller has a vote on this cat's name.
-    var voted: Bool {
-        poll.options.contains { $0.mine }
-    }
-
-    /// The names the card shows: the first three live ones, and always the
-    /// one the card is about, in the last place if it is not among them
-    /// (`shown` in web/social/feed.js).
-    var shown: [Poll.Option] {
-        let live = poll.options.filter { !$0.pending }
-        var first = Array(live.prefix(3))
-        if let about = live.first(where: { $0.name == name }), !first.contains(where: { $0.nameKey == about.nameKey }), !first.isEmpty {
-            first[first.count - 1] = about
-        }
-        return first
-    }
-
-    /// An option's share of the votes, a whole percent, rounded as
-    /// JavaScript's `Math.round` does for these.
-    func percent(_ option: Poll.Option) -> Int {
-        guard let total = poll.total, total > 0 else { return 0 }
-        return Int((Double(option.votes) / Double(total) * 100).rounded())
-    }
-}
-
-/// One card of a list: a post, or friends' votes on a cat's name (the
-/// feed's alone).
+/// One card of a list: a post. A card of any other kind the server sends
+/// (the feed's name-vote cards, gone from the app since 2026-12-02) is
+/// skipped (`Read.page`).
 enum FeedCard: Equatable, Identifiable {
     case post(Post)
-    case vote(NameVote)
 
     var id: String {
         switch self {
         case .post(let post): "post.\(post.id)"
-        case .vote(let vote): "vote.\(vote.id)"
         }
     }
 
@@ -641,7 +590,7 @@ enum FeedCard: Equatable, Identifiable {
 }
 
 struct FeedPage {
-    /// In the server's order, posts and vote cards mixed.
+    /// In the server's order.
     let cards: [FeedCard]
     /// Absent on the last page.
     let cursor: String?
@@ -701,7 +650,6 @@ enum Read {
             termsCurrent: text(terms?["current"]),
             namePending: (json["namePending"] as? Bool) ?? false,
             avatarPending: (json["avatarPending"] as? Bool) ?? false,
-            inviteCode: text(json["inviteCode"]),
             achievements: ((json["flags"] as? [String: Any])?["achievements"] as? Bool) ?? false,
             feeding: ((json["flags"] as? [String: Any])?["feeding"] as? Bool) ?? false,
             casesOpen: ((json["cases"] as? [String: Any])?["open"] as? Bool) ?? false,
@@ -987,13 +935,19 @@ enum Read {
         )
     }
 
-    /// `GET /friends`: the people in the server's order. One with no id is
-    /// skipped.
-    static func friends(_ json: [String: Any]) -> [Friend] {
-        (json["people"] as? [[String: Any]] ?? []).compactMap { row in
-            guard text(row["userId"]) != nil else { return nil }
-            return Friend(person: person(row), found: int(row["found"]), me: (row["me"] as? Bool) ?? false)
-        }
+    /// `GET /top`: the people in the server's order, and the member's own
+    /// row. One with no id is skipped; a rank left out or null is nil.
+    static func top(_ json: [String: Any]) -> Top {
+        Top(
+            people: (json["people"] as? [[String: Any]] ?? []).compactMap { topEntry($0) },
+            me: (json["me"] as? [String: Any]).flatMap { topEntry($0) }
+        )
+    }
+
+    /// One row of `GET /top`.
+    static func topEntry(_ row: [String: Any]) -> TopEntry? {
+        guard text(row["userId"]) != nil else { return nil }
+        return TopEntry(person: person(row), points: int(row["points"]), rank: number(row["rank"]), me: (row["me"] as? Bool) ?? false)
     }
 
     /// `GET /blocks`: the people the member blocked, in the server's order
@@ -1029,48 +983,7 @@ enum Read {
         return PersonDetail(
             person: person(body),
             found: int(body["found"]),
-            me: (body["me"] as? Bool) ?? false,
-            friend: text(body["friend"]) == "yes",
-            friendSince: date(body["friendSince"]),
-            mutual: number(body["mutual"])
-        )
-    }
-
-    /// Friends' votes on a cat's name. One with a field left out (no
-    /// card id, no cat, no name, no voters, no poll, or a name that is not
-    /// one of the poll's) is nil: skipped, never drawn half.
-    static func vote(_ json: [String: Any]) -> NameVote? {
-        guard text(json["type"]) == "vote",
-              let cardId = text(json["cardId"]),
-              let cat = json["cat"] as? [String: Any],
-              let catId = text(cat["catId"]),
-              let name = text(json["name"]),
-              let pollJson = json["poll"] as? [String: Any],
-              let poll = Read.poll(pollJson)
-        else { return nil }
-        let voters = (json["voters"] as? [[String: Any]] ?? [])
-            .filter { text($0["userId"]) != nil }
-            .map { person($0) }
-        guard !voters.isEmpty, poll.options.contains(where: { !$0.pending }) else { return nil }
-        var friends: [String: [Person]] = [:]
-        for option in pollJson["options"] as? [[String: Any]] ?? [] {
-            guard let key = text(option["nameKey"]) else { continue }
-            friends[key] = (option["friends"] as? [[String: Any]] ?? [])
-                .filter { text($0["userId"]) != nil }
-                .map { person($0) }
-        }
-        let cover = cat["cover"] as? [String: Any]
-        return NameVote(
-            id: cardId,
-            createdAt: date(json["createdAt"]),
-            catId: catId,
-            catName: text(cat["name"]),
-            cover: url(cover?["thumb"]) ?? url(cover?["medium"]),
-            name: name,
-            voters: voters,
-            friendsVoted: max(int(json["friendsVoted"]), voters.count),
-            poll: poll,
-            friends: friends
+            me: (body["me"] as? Bool) ?? false
         )
     }
 
@@ -1080,8 +993,7 @@ enum Read {
         let cards = json["cards"] as? [[String: Any]] ?? []
         return FeedPage(
             cards: cards.compactMap { card -> FeedCard? in
-                if let vote = vote(card) { return .vote(vote) }
-                return post(card).map(FeedCard.post)
+                post(card).map(FeedCard.post)
             },
             cursor: text(json["cursor"])
         )

@@ -164,8 +164,7 @@ struct CatsView: View {
         }
     }
 
-    /// All cats or the collection: the system's segmented control, as
-    /// Friends' "This month · All time".
+    /// All cats or the collection: the system's segmented control.
     private var showingPicker: some View {
         Picker(CollectionWords.showing, selection: $showing) {
             ForEach(CatsShowing.allCases) { option in

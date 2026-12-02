@@ -56,7 +56,7 @@ struct ReportView: View {
         self.world = world
     }
 
-    /// A person, from a friend's menu or their page (`targetType: "user"`).
+    /// A person, from their page's menu (`targetType: "user"`).
     init(person: Person, world: World) {
         targetType = "user"
         targetId = person.userId
