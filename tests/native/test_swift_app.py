@@ -653,6 +653,8 @@ def test_every_screen_is_kept_in_light_and_in_dark():
     assert 'keep(signedOut, "sign-in-\\(look)")' in tests and 'keep(app, "home-liked-\\(look)")' in tests
     assert 'keep(app, "home-\\(look)")' in tests and 'keep(app, "app-info-\\(look)")' in tests
     assert 'keep(app, "profile-\\(look)")' in tests
+    # Social, the third tab's first page (issue 232), before Profile.
+    assert 'keep(app, "social-\\(look)")' in tests
     # Cats (issue 143): the gallery, a search with one cat and with none, a
     # cat's page and its post, and the page of the cat with no name.
     for name in ("cats", "cats-search", "cats-search-none", "cat", "cat-post", "cat-unnamed"):
@@ -927,10 +929,19 @@ def test_a_menu_is_opened_once_it_can_be_and_again_if_the_tap_was_lost():
     assert 'NSPredicate(format: "hittable == true")' in helper and "timeout: patience" in helper
     assert helper.count("button.tap()") == 2
     assert helper.index("button.tap()") < helper.index("if !entry.waitForExistence(timeout: patience), button.isHittable {")
-    # The menus the walk opens: a friend's, a person's, the profile photo's.
-    for button in ("third", "second", "firstMenu", "menu", "photo"):
+    # The menus the walk opens: a person's and the profile photo's.
+    for button in ("menu", "photo"):
         assert f"openMenu({button}, in: app, until: " in tests, button
         assert f"        {button}.tap()\n" not in tests, f"{button} tapped bare"
+    # A friend's row has its menu when held down (docs/ui-v4-spec.md,
+    # §16b), through `holdMenu`, the same way: once the row can be held,
+    # and once more only if its item has not come.
+    hold = tests.split("private func holdMenu(_ row: XCUIElement, in app: XCUIApplication, until words: String) -> XCUIElement {")[1].split("\n    }\n")[0]
+    assert 'NSPredicate(format: "hittable == true")' in hold and "timeout: patience" in hold
+    assert hold.count("row.press(forDuration: 1.2)") == 2
+    assert hold.index("row.press(") < hold.index("if !entry.waitForExistence(timeout: patience), row.isHittable {")
+    for row in ("third", "second", "firstRow"):
+        assert f"holdMenu({row}, in: app, until: " in tests, row
 
 
 def test_the_walk_waits_with_one_patience_for_what_it_expects():
@@ -1818,7 +1829,18 @@ def test_the_profile_is_built_on_the_systems_own_controls():
     profile = sources()["ProfileView.swift"]
     for control in ("List {", "TextField(ProfileWords.namePlaceholder", "TextField(ProfileWords.username", ".alert(ProfileWords.deleteTitle", "NavigationLink {"):
         assert control in profile, control
-    assert "glass" not in profile.lower()
+    # One glass surface, the pencil on the photo (docs/ui-v4-spec.md,
+    # §16a), and it is the system's: no material, no blur.
+    assert profile.count(".glassEffect(") == 1 and ".glassEffect(.regular, in: .circle)" in profile
+    assert ".buttonStyle(.glass" not in profile
+    assert "Material" not in profile and ".blur(" not in profile
+    # Pushed from Social's pill: no stack of its own, the tab bar stays.
+    assert "NavigationStack" not in profile and ".toolbar(.hidden" not in profile
+    assert "ProfileView(world: world, session: session, me: account)" in sources()["SocialView.swift"]
+    # Name and username are typed in place, under the photo.
+    header = profile.split("private var header: some View {")[1].split("\n    }\n")[0]
+    assert header.index("photoMenu") < header.index("nameField") < header.index("usernameField")
+    assert ".font(.largeTitle.bold())" in profile.split("private var nameField: some View {")[1].split("\n    }\n")[0]
     # Delete account is last in the list, and destructive.
     rows = profile.split("List {")[1].split(".navigationTitle(")[0]
     assert re.sub(r"[\s}]+$", "", rows).endswith('.accessibilityIdentifier("profile.delete-account")')
@@ -2230,16 +2252,21 @@ def test_friends_use_the_web_apps_words():
 def test_friends_are_built_on_the_systems_own_controls():
     code = sources()
     friends, person = code["FriendsView.swift"], code["PersonView.swift"]
-    for control in ("List {", ".pickerStyle(.segmented)", ".searchable(", "Menu {", ".navigationDestination(item: $opened)"):
+    for control in ("List {", ".pickerStyle(.segmented)", ".searchable(", ".contextMenu {", ".navigationDestination(item: $opened)"):
         assert control in friends, control
+    # The search is hidden until the list is pulled down (§16b).
+    assert ".searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic)" in friends
     # The confirmations are the system's alerts, with the web app's words.
     assert ".alert(\n                FriendsWords.fill(FriendsWords.removeTitle" in friends
     assert ".alert(\n                FriendsWords.fill(FriendsWords.blockTitle" in friends
     assert "Button(FriendsWords.removeButton, role: .destructive)" in friends
     assert "Button(FriendsWords.blockButton, role: .destructive)" in friends
-    # Each menu: Remove, Block, then Report, last and red; on a person's
-    # page Remove only while they are friends.
-    for menu in (friends.split("Menu {")[1].split("} label:")[0], person.split("Menu {")[1].split("} label:")[0]):
+    # Each menu: Remove, Block, then Report, last and red; a friend's row
+    # has it when held down, the member's own none; on a person's page
+    # Remove only while they are friends.
+    held = friends.split(".contextMenu {")[1].split(".listRowBackground(")[0]
+    assert "if !friend.me {" in held
+    for menu in (held, person.split("Menu {")[1].split("} label:")[0]):
         assert menu.index("FriendsWords.remove") < menu.index("FriendsWords.block") < menu.index("FriendsWords.report")
         assert 'Button(FriendsWords.report, systemImage: "flag", role: .destructive)' in menu
     assert "if detail.friend {" in person.split("Menu {")[1].split("FriendsWords.block")[0]
@@ -2249,9 +2276,20 @@ def test_friends_are_built_on_the_systems_own_controls():
     assert 'targetType = "user"' in report and "targetId = person.userId" in report
     assert "PostCard(post: post, world: world, model: posts)" in person
     assert "glass" not in friends.lower().replace(".glassprominent", "")
-    # Profile has the row.
+    # One ranked list: the rank, the first orange; the member's row tinted
+    # orange 12 %, their name orange; the count with a small orange paw.
+    row = friends.split("private func row(_ friend: Friend, rank: Int) -> some View {")[1].split("\n    }\n")[0]
+    assert "rank == 1 ? Color.orange : Color.secondary" in row
+    assert ".listRowBackground(friend.me ? Color.orange.opacity(0.12) : nil)" in row
+    assert "friend.me ? Color.orange : Color.primary" in row
+    assert 'Image(systemName: "pawprint.fill")' in row
+    # Profile's Friends counter opens it, and Social's card.
     assert "FriendsView(world: world, session: session)" in code["ProfileView.swift"]
     assert '.accessibilityIdentifier("row.friends")' in code["ProfileView.swift"]
+    assert "FriendsView(world: world, session: session)" in code["SocialView.swift"]
+    # The podium is Social's: first place orange, "You" orange.
+    podium = friends.split("struct FriendsPodium: View {")[1]
+    assert 'place == 1 ? Color.orange : Color(.tertiarySystemFill)' in podium and "friend.me ? Color.orange : Color.primary" in podium
 
 
 def test_removing_and_blocking_take_a_person_off_at_once_and_ask_no_terms():
@@ -2316,6 +2354,125 @@ def test_the_friends_walk_is_a_launch_of_its_own_in_both_looks():
     stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
     friends = stand_in.split("private static let madeUpFriends = [")[1].split("]\n")[0]
     assert re.findall(r'displayName: "(\w+ Tester)"', friends) == ["First Tester", "Second Tester", "Third Tester", "Fourth Tester"]
+
+
+# ------------------------------------------------- Social and Profile, v4
+
+
+def test_social_is_the_third_tabs_first_page_with_the_designs_top_row():
+    # docs/ui-v4-spec.md, §4 and §10 (issue 232): the profile pill and the
+    # add-friends circle, regular glass, no search; then the achievements
+    # card, the friends of this month and My posts.
+    code = sources()
+    root = code["RootView.swift"]
+    assert 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social) {\n                SocialView(world: world, session: session, me: me)' in root
+    social = code["SocialView.swift"]
+    assert "NavigationStack {" in social and ".toolbar(.hidden, for: .navigationBar)" in social
+    assert ".safeAreaInset(edge: .top) {\n                topRow" in social
+    assert ".searchable(" not in social
+    top = social.split("private var topRow: some View {")[1].split("\n    }\n")[0]
+    assert top.index("ProfileView(") < top.index("InviteView(")
+    assert ".glassEffect(.regular.interactive(), in: .capsule)" in top and ".glassEffect(.regular.interactive(), in: .circle)" in top
+    assert ".frame(minHeight: 52)" in top and "size: 40" in top and "SocialWords.catsMet(account.catsMet)" in top
+    assert 'Image(systemName: "person.crop.circle.badge.plus")' in top and 'Image(systemName: "chevron.right")' in top
+    assert '.accessibilityIdentifier("social.profile")' in top and '.accessibilityIdentifier("social.add-friends")' in top
+    # The card: the trophy and the points, the level and its bar, the
+    # badges earned; the glow behind it a gradient, never a blur.
+    card = social.split("private var achievementsCard: some View {")[1].split("\n    }\n")[0]
+    assert card.index('Image(systemName: "trophy.fill")') < card.index("AchievementsWords.levelNumber(") < card.index(".filter(\\.earned)")
+    assert ".glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))" in card and "RadialGradient(" in card
+    assert ".blur(" not in social and "Material" not in social
+    # The friends of this month, on Social's podium; "Friends ›" opens the
+    # ranked list.
+    friends = social.split("private var friendsCard: some View {")[1].split("\n    }\n")[0]
+    assert friends.index("FriendsView(world: world, session: session)") < friends.index("Text(FriendsWords.month)") < friends.index("FriendsPodium(")
+    assert "await friends.load(.month)" in social
+    # My posts: the count and three columns, each opening My posts.
+    posts = social.split("private var postsSection: some View {")[1].split("\n    }\n")[0]
+    assert "count: 3)" in posts and posts.count("MyPostsView(world: world, session: session)") == 2
+    assert "FeedModel(world: world, session: session, source: .mine)" in social
+    # Read again each time the page shows.
+    assert ".task {\n                await reload()\n            }" in social
+    assert 'static let catsMetOne = "{count} cat met"' in social and 'static let catsMetOther = "{count} cats met"' in social
+    # The card's words: "1,240 points", grouped, and "Level 4".
+    words = code["AchievementsView.swift"]
+    assert 'fill(points == 1 ? pointsOne : pointsOther, ["count": points.formatted()])' in words
+    assert 'static let earn = "Earn"' in words
+
+
+def test_profile_is_the_designs_page_with_its_settings_in_order():
+    # docs/ui-v4-spec.md, §16a (issue 232): the photo, the name and the
+    # username, the counters, Cats met, then the settings with the
+    # system's tiles, Sign out and Delete account last.
+    profile = sources()["ProfileView.swift"]
+    rows = profile.split("List {")[1].split(".navigationTitle(")[0]
+    order = [
+        "private var header",
+        '"row.my-proposals"',
+        '"row.language"',
+        '"row.appearance"',
+        '"row.privacy"',
+        '"row.app-info"',
+        '"profile.sign-out"',
+        '"profile.delete-account"',
+    ]
+    order[0] = "header\n"
+    found = [rows.index(row) for row in order]
+    assert found == sorted(found), order
+    assert rows.index("counters\n") < rows.index("catsMetRow") < rows.index('"row.my-proposals"')
+    # Cats, Posts (My posts) and Friends (the ranked list), equal columns.
+    counters = profile.split("private var counters: some View {")[1].split("\n    }\n")[0]
+    assert counters.index("ProfileWords.cats") < counters.index("ProfileWords.posts") < counters.index("FriendsWords.title")
+    assert "showsPosts = true" in counters and "showsFriends = true" in counters
+    assert '.accessibilityIdentifier("row.my-posts")' in counters and '.accessibilityIdentifier("row.friends")' in counters
+    assert ".navigationDestination(isPresented: $showsPosts) {\n            MyPostsView(world: world, session: session)" in profile
+    # The photo 104 pt; Cats met with "+N" for the rest.
+    assert "size: 104" in profile.split("private var photoMenu: some View {")[1].split("private var photoNotes")[0]
+    assert "let more = max(me.catsMet - shown.count, 0)" in profile and 'Text("+\\(more)")' in profile
+    # Blocked people is under Privacy; the settings are the system's
+    # colours, never a hex; the phone number and the contacts wait for an
+    # Info.plist sentence, an owner path.
+    privacy = profile.split("private struct PrivacyView: View {")[1].split("\n}\n")[0]
+    assert "BlockedView(world: world)" in privacy and '.accessibilityIdentifier("row.blocked")' in privacy
+    assert "Color(red:" not in profile and "Color(hex" not in profile
+    assert "Phone" not in profile and "ontacts" not in profile
+    for name, said in (("language", "Language"), ("english", "English"), ("appearance", "Appearance"), ("privacy", "Privacy"), ("catsMet", "Cats met")):
+        assert f'static let {name} = "{said}"' in profile, name
+    # The pages not designed yet say their name and nothing else (§17).
+    assert profile.count("PlaceholderPage(title: ") == 3
+
+
+def test_a_persons_page_is_profiles_layout_without_its_settings():
+    person = sources()["PersonView.swift"]
+    header = person.split("private func header(_ detail: PersonDetail) -> some View {")[1].split("\n    }\n")[0]
+    assert "size: 104" in header and ".font(.largeTitle.bold())" in header
+    assert header.index('id: "found"') < header.index('id: "since"') < header.index('id: "mutual"')
+    assert '.accessibilityIdentifier("person.stat.\\(id)")' in person
+    assert "SettingsRow" not in person and "row.privacy" not in person
+    assert 'Image(systemName: "ellipsis")' in person
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    assert 'find(app, "person.stat.found")' in tests and '"person.chip.' not in tests
+
+
+def test_the_walk_reaches_profile_by_the_pill_and_friends_by_social():
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    profile = tests.split("private func openProfile(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
+    assert "socialRoot(app)" in profile and 'app.buttons["social.profile"].firstMatch' in profile
+    friends = tests.split("private func openFriends(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
+    assert "socialRoot(app)" in friends and 'app.buttons["social.friends"].firstMatch' in friends
+    info = tests.split("private func appInfo(_ app: XCUIApplication) -> String {")[1].split("\n    }\n")[0]
+    assert "openProfile(app)" in info and "reveal(row, in: app)" in info
+    # No launch reaches Profile by the tab alone any more.
+    assert 'app.tabBars.buttons["Social"]' not in tests
+    assert '"row.achievements"' not in tests
+    # The friends walk: Social's podium first, then the list from
+    # Profile's Friends counter, the member's own row as "You".
+    walk = tests.split("private func friends(look: String) {")[1].split("\n    private func ")[0]
+    assert walk.index('XCTAssertEqual(first.label, "1. First Tester, 6 cats")') < walk.index("openProfile(app)") < walk.index('keep(app, "friends-\\(look)")')
+    assert '"2. You, @test.member, 4 cats"' in walk
+    # Blocked people is found under Privacy.
+    blocked = tests.split("private func openBlocked(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
+    assert blocked.index('"row.privacy"') < blocked.index('"row.blocked"')
 
 
 # ------------------------------------------------------- blocked people
@@ -2508,12 +2665,10 @@ def test_the_invite_goes_by_its_route_and_asks_the_terms_first():
     for refusal, key in (("gone", "linkGone"), ("own_invite", "linkOwn"), ("rate_limited", "slowDown")):
         assert f'case "{refusal}":\n                    said = InviteWords.{key}' in accept, refusal
     assert 'gone: "friends.linkGone",\n  own_invite: "friends.linkOwn",\n  rate_limited: "poll.slowDown",' in web
-    # The sheet has the terms' dialog of its own: the root's cannot come up
-    # over a sheet. While the sheet is up the root's stays down, so one
-    # dialog alone holds the question and none closed unseen is a "no".
-    assert ".termsDialog(session, inSheet: true)" in invite
-    assert ".onAppear { session.termsSheet(true) }" in invite
-    assert ".onDisappear { session.termsSheet(false) }" in invite
+    # Add friends is a page pushed on the tab's stack, not a sheet
+    # (docs/ui-v4-spec.md, §16c): the root's dialog comes up over it, so it
+    # has none of its own, and one dialog alone holds the question.
+    assert ".termsDialog(" not in invite and "termsSheet(" not in invite and "NavigationStack" not in invite
     assert ".termsDialog(session)\n" in code["RootView.swift"]
     terms = code["Terms.swift"]
     assert "session.termsAsked && (inSheet || session.termsSheets == 0)" in terms
@@ -2560,12 +2715,9 @@ def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
     invite = sources()["InviteView.swift"]
     for name, key in (
         ("appName", "app.name"),
-        ("title", "friends.invite"),
-        ("body", "friends.inviteBody"),
         ("note", "friends.inviteNote"),
         ("copy", "friends.copy"),
         ("copied", "friends.copied"),
-        ("share", "friends.share"),
         ("shareText", "friends.shareText"),
         ("haveLink", "friends.haveLink"),
         ("pasteHere", "friends.pasteHere"),
@@ -2576,19 +2728,37 @@ def test_the_invite_uses_the_web_apps_words_and_the_systems_controls():
         ("slowDown", "poll.slowDown"),
     ):
         assert f'static let {name} = "{words[key]}"' in invite, name
-    # The system's share sheet, with the web app's text and the link.
-    assert "ShareLink(\n                            item: link,\n                            subject: Text(InviteWords.appName),\n                            message: Text(InviteWords.shareText)" in invite
+    # The design's words for the page and its card (docs/ui-v4-spec.md,
+    # §16c), which the web app does not have.
+    for name, said in (
+        ("pageTitle", "Add friends"),
+        ("cardTitle", "Invite with a link"),
+        ("cardBody", "They join as your friend"),
+        ("shareButton", "Share"),
+    ):
+        assert f'static let {name} = "{said}"' in invite, name
+    # The system's share sheet, with the web app's text and the link,
+    # behind the card's prominent orange Share.
+    assert re.search(r"ShareLink\(\s+item: link,\s+subject: Text\(InviteWords\.appName\),\s+message: Text\(InviteWords\.shareText\)", invite)
+    card = invite.split("private var card: some View {")[1].split("\n    }\n")[0]
+    assert card.index("InviteWords.cardTitle") < card.index("InviteWords.cardBody") < card.index("ShareLink(")
+    assert ".buttonStyle(.glassProminent)\n                .tint(.orange)" in card
     assert 'text: t("friends.shareText"), url: link' in (REPO / "web" / "social" / "friends.js").read_text()
     for control in ("List {", "TextField(InviteWords.pasteHere", ".textInputAutocapitalization(.never)", ".autocorrectionDisabled()"):
         assert control in invite, control
-    # The friends page: the entry always, the note while there is no friend.
+    assert ".navigationTitle(InviteWords.pageTitle)" in invite
+    # Opened from the friends page's circle and Social's, each a page
+    # pushed; the friends page says who is a friend now, and the web app's
+    # sentence while there is none; Social's card the web app's note.
     friends = sources()["FriendsView.swift"]
-    section = friends.split("private var inviteSection: some View {")[1].split("\n    }\n")[0]
-    assert "Label(InviteWords.title" in section and "if model.loaded && model.people.allSatisfy(\\.me) {" in section
-    assert "Text(InviteWords.note)" in section.split("footer:")[1]
-    assert "inviteSection\n" in friends.split("var body: some View {")[1].split("if model.loaded {")[0]
-    assert "InviteView(world: world, session: session)" in friends
+    assert 'Button(InviteWords.pageTitle, systemImage: "person.crop.circle.badge.plus")' in friends
+    assert ".navigationDestination(isPresented: $inviting) {\n            InviteView(world: world, session: session)" in friends
+    note = friends.split("@ViewBuilder private var noteSection: some View {")[1].split("\n    }\n")[0]
+    assert "let alone = model.loaded && model.people.allSatisfy(\\.me)" in note and "Text(FriendsWords.empty)" in note
     assert "FriendsWords.fill(InviteWords.added, [\"name\": person.shownName])" in friends
+    social = sources()["SocialView.swift"]
+    assert '.accessibilityIdentifier("social.add-friends")' in social and "InviteView(world: world, session: session)" in social
+    assert "if friends.people.allSatisfy(\\.me) {\n                    Text(InviteWords.note)" in social
 
 
 def test_the_trail_marks_the_invite_and_never_a_code_a_link_or_a_name():
@@ -2660,9 +2830,9 @@ def test_achievements_are_read_field_by_field_as_the_server_writes_them():
     assert '"flags": FLAGS' in handler
     variables = (REPO / "infra" / "main" / "variables.tf").read_text()
     assert re.search(r"^\s+achievements = (true|false)$", variables, flags=re.MULTILINE)
-    profile = sources()["ProfileView.swift"]
-    assert "if me.achievements {\n                        achievementsRow\n                    }" in profile
-    assert "guard me.achievements else { return }" in profile
+    social = sources()["SocialView.swift"]
+    assert "if account.achievements {\n                        achievementsCard\n                    }" in social
+    assert "if account.achievements, let answer = try? await world.backend.achievements() {" in social
 
 
 def test_the_levels_badges_and_rules_are_the_servers_with_the_web_apps_words():
@@ -2734,9 +2904,31 @@ def test_achievements_use_the_web_apps_words():
 
 def test_achievements_are_built_on_the_systems_own_controls():
     page = sources()["AchievementsView.swift"]
-    for control in ("List {", "ProgressView(value:", "ContentUnavailableView {", "LazyVGrid(", ".refreshable {", '"Try again"'):
+    for control in ("ScrollView {", "ViewThatFits(in: .vertical) {", "ProgressView(value:", "ContentUnavailableView {", "LazyVGrid(", '"Try again"'):
         assert control in page, control
-    assert "glass" not in page.lower().replace(".glassprominent", "")
+    # The pop-up (docs/ui-v4-spec.md, §11): clear glass, the system's, and
+    # its xmark the one regular glass circle; and inside the glass the
+    # system's material, since clear glass alone let Social's words run
+    # into the points and badges. No blur of its own.
+    assert ".glassEffect(.clear, in: .rect(cornerRadius: 34))" in page
+    assert page.count(".glassEffect(") == 2
+    assert ".glassEffect(.regular.interactive(), in: .circle)" in page
+    assert ".background(.regularMaterial, in: .rect(cornerRadius: 34))\n        .glassEffect(.clear" in page
+    assert ".blur(" not in page
+    # Closed by its xmark or a swipe down on its top; Social dims the
+    # screen by 45 %, closes it on a tap outside, and grows it out of the
+    # card, a cross-fade with Reduce Motion.
+    assert '.accessibilityIdentifier("achievements.close")' in page and "Button(action: close)" in page
+    assert "if drag.translation.height > 90 {\n                        close()" in page
+    social = sources()["SocialView.swift"]
+    popup = social.split("private var achievementsPopup: some View {")[1].split("\n    }\n")[0]
+    assert "Color.black.opacity(0.45)" in popup and "closeAchievements()" in popup.split(".onTapGesture {")[1]
+    assert "AchievementsView(world: world) {" in popup
+    assert ".transition(reduceMotion ? AnyTransition.opacity : AnyTransition.scale(scale: 0.6, anchor: .top).combined(with: .opacity))" in popup
+    assert ".animation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86), value: achievementsOpen)" in popup
+    # Earn: the rules two to a row, each its symbol, name and points only.
+    rules = page.split("@ViewBuilder private func rules(")[1].split("\n    }\n")[0]
+    assert "count: 2)" in rules and "words.how" not in rules and "AchievementsWords.earn" in rules
     # Read each time the page opens; the second tile is cats fed only
     # when the server sends them; an unknown badge or rule is left out.
     assert ".task {\n            await model.open()\n        }" in page
@@ -2745,11 +2937,11 @@ def test_achievements_are_built_on_the_systems_own_controls():
     assert "shown.rules.filter { AchievementsWords.rule($0.id) != nil }" in page
     # A tap on a badge says how it is earned.
     assert "model.tell(badge)" in page and 'fill(badge.earned ? badgeEarned : badgeLocked, ["how": words.how])' in page
-    # Profile's row opens the page, with or without its numbers.
-    profile = sources()["ProfileView.swift"]
-    assert "AchievementsView(world: world)" in profile
-    assert '.accessibilityIdentifier("row.achievements")' in profile
-    assert "if let answer = try? await world.backend.achievements()" in profile
+    # Social's card opens the pop-up, with or without its numbers; Profile
+    # no longer has a row for it.
+    assert '.accessibilityIdentifier("social.achievements")' in social
+    assert "if let answer = try? await world.backend.achievements()" in social
+    assert "Achievements" not in sources()["ProfileView.swift"]
 
 
 def test_the_trail_marks_achievements_and_never_a_number_of_points():
@@ -2760,12 +2952,14 @@ def test_the_trail_marks_achievements_and_never_a_number_of_points():
     for mark in re.findall(r"trail\.mark\((.*)\)", page):
         for taken in re.findall(r"\\\((.*?)\)", mark):
             assert taken == "status", mark
-    assert "trail" not in sources()["ProfileView.swift"].split("private var achievementsRow")[1].split("\n    }\n")[0]
+    # Social's card says it was opened, never with what.
+    card = sources()["SocialView.swift"].split("private var achievementsCard: some View {")[1].split("\n    }\n")[0]
+    assert re.findall(r"trail\.mark\((.*)\)", card) == ['"social: achievements"']
 
 
 def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
-    walk = tests.split("private func walk(")[1].split("    /// Achievements, from Profile's row")[0]
+    walk = tests.split("private func walk(")[1].split("    /// Achievements, Social's card and its pop-up")[0]
     # Launches of their own after the invite's, in both looks: the walk
     # was cut off at ten minutes on a slow Mac (#180).
     assert "achievements(" not in walk and "achievementsFailed(" not in walk
@@ -2774,8 +2968,12 @@ def test_the_walk_pictures_achievements_and_their_failure_in_both_looks():
     for look in ("light", "dark"):
         pair = tests.split(f"func testInviteBeforeTermsIn{look.title()}() {{")[1].split("\n    }\n")[0]
         assert f'achievementsLaunch(look: "{look}")' in pair and f'achievementsFailed(look: "{look}")' in pair, look
-    # The profile is kept with its row's numbers.
-    assert walk.index('"120 points · 2 badges"') < walk.index('keep(app, "profile-\\(look)")')
+    # Social is kept with its card's numbers, then Profile.
+    assert walk.index('"120 points · 2 badges"') < walk.index('keep(app, "social-\\(look)")') < walk.index('keep(app, "profile-\\(look)")')
+    # The pop-up closes by its xmark, then by a swipe down on its top.
+    popup = tests.split("private func achievements(_ app: XCUIApplication, look: String) {")[1].split("\n    }\n")[0]
+    assert popup.index("close.tap()") < popup.index("thenDragTo:")
+    assert popup.count("XCTAssertTrue(gone(popup)") == 2
     for name in ("achievements", "achievements-badge", "achievements-failed"):
         assert f'keep(app, "{name}-\\(look)")' in tests, name
     assert 'app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]' in tests
@@ -3540,7 +3738,7 @@ def test_cases_show_only_for_the_circle():
     line = met.split("if session.me?.casesMember == true, outbox.flow != nil {")[1].split('.accessibilityIdentifier("scan.case")')[0]
     assert "CasesWords.line" in line and ".alert" not in line and ".badge" not in line
     profile = code["ProfileView.swift"]
-    assert "if me.casesMember {\n                        NavigationLink {\n                            MyCasesView(world: world, session: session)" in profile
+    assert "if me.casesMember {\n                    NavigationLink {\n                        MyCasesView(world: world, session: session)" in profile
     assert [name for name, text in code.items() if "MyCasesView(" in text and name != "Cases.swift"] == ["ProfileView.swift"]
     # The stand-in member is in the circle unless told otherwise.
     assert "casesMember: !casesOff" in code["Backend.swift"]
@@ -3661,7 +3859,7 @@ def test_the_responders_go_by_the_routes_of_the_api():
 def test_the_responders_side_shows_only_for_a_responder():
     code = sources()
     profile = code["ProfileView.swift"]
-    assert "if me.casesResponder {\n                        NavigationLink {\n                            ResponderCasesView(world: world, session: session)" in profile
+    assert "if me.casesResponder {\n                    NavigationLink {\n                        ResponderCasesView(world: world, session: session)" in profile
     assert profile.index('"row.my-cases"') < profile.index('"row.responder-cases"')
     assert [name for name, text in code.items() if "ResponderCasesView(" in text and name != "CasesResponders.swift"] == ["ProfileView.swift"]
     # A responder's page only from the responders' lists.

@@ -1,111 +1,193 @@
 import SwiftUI
 
-/// Achievements (`GET /achievements`; the web app's `AchievementsSheet` in
-/// web/social/achievements.js, and its words), opened from Profile's row:
-/// the points and the level they make, the bar to the next level, three
-/// tiles, every badge earned or locked (a tap says how it is earned), and
-/// how points are earned. All of it is the server's; nothing is counted
-/// here. Read each time the page opens. A badge or a rule whose id this
-/// app does not know is left out, never shown as a raw id. The system's
-/// own `List`, `ProgressView` and `ContentUnavailableView`.
+/// Achievements, the pop-up over Social (docs/ui-v4-spec.md, §11; `GET
+/// /achievements`, and the web app's words from its `AchievementsSheet` in
+/// web/social/achievements.js): a clear-glass island, frosted inside so
+/// the screen behind does not show through, with the points, the
+/// level they make and the bar to the next one, three tiles, every badge
+/// earned or locked (a tap says how it is earned), and Earn: how points
+/// are earned, a tile for each rule the server sends. All of it is the
+/// server's; nothing is counted here. Read each time it opens. A badge or
+/// a rule whose id this app does not know is left out, never shown as a
+/// raw id. Closed by its `xmark` or a swipe down on its top; Social closes
+/// it on a tap outside.
 struct AchievementsView: View {
     let world: World
+    /// Social takes the pop-up away.
+    let close: () -> Void
     @StateObject private var model: AchievementsModel
+    /// How far its top has been pulled down.
+    @State private var pulled: CGFloat = 0
 
-    init(world: World) {
+    init(world: World, close: @escaping () -> Void) {
         self.world = world
+        self.close = close
         _model = StateObject(wrappedValue: AchievementsModel(world: world))
     }
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
+            top
             if let shown = model.shown {
-                top(shown)
-                tiles(shown)
-                badges(shown)
-                rules(shown)
-            }
-        }
-        .overlay {
-            switch model.phase {
-            case .loading:
-                ProgressView("Loading…")
-                    .accessibilityIdentifier("achievements.loading")
-            case .failed(let why):
-                ContentUnavailableView {
-                    Label(AchievementsWords.failed, systemImage: "wifi.exclamationmark")
-                } description: {
-                    Text(why)
-                } actions: {
-                    Button("Try again") {
-                        Task { await model.load() }
+                // As tall as what it holds, so the dimmed screen shows
+                // around it; scrolled only when that does not fit.
+                ViewThatFits(in: .vertical) {
+                    details(shown)
+                    ScrollView {
+                        details(shown)
                     }
-                    .buttonStyle(.glassProminent)
-                    .accessibilityIdentifier("achievements.retry")
+                    .scrollBounceBehavior(.basedOnSize)
                 }
-            case .loaded:
-                EmptyView()
+            } else {
+                Color.clear
+                    .frame(height: 320)
+                    .overlay {
+                        switch model.phase {
+                        case .loading:
+                            ProgressView("Loading…")
+                                .accessibilityIdentifier("achievements.loading")
+                        case .failed(let why):
+                            ContentUnavailableView {
+                                Label(AchievementsWords.failed, systemImage: "wifi.exclamationmark")
+                            } description: {
+                                Text(why)
+                            } actions: {
+                                Button("Try again") {
+                                    Task { await model.load() }
+                                }
+                                .buttonStyle(.glassProminent)
+                                .accessibilityIdentifier("achievements.retry")
+                            }
+                        case .loaded:
+                            EmptyView()
+                        }
+                    }
             }
         }
-        .navigationTitle(AchievementsWords.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await model.load()
-        }
+        .frame(maxWidth: .infinity)
+        // A tap on the island is the island's, never the dim's behind it.
+        .contentShape(.rect(cornerRadius: 34))
+        // Clear glass alone leaves Social sharp behind the island, and its
+        // words ran into the points, the badges and Earn: the system's
+        // material, inside the glass, hides what is behind it.
+        .background(.regularMaterial, in: .rect(cornerRadius: 34))
+        .glassEffect(.clear, in: .rect(cornerRadius: 34))
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 16)
+        .offset(y: pulled)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier("achievements.popup")
         .task {
             await model.open()
         }
     }
 
-    /// The points, the level by its name, and the bar to the next one.
-    private func top(_ shown: Achievements) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(AchievementsWords.fill(AchievementsWords.number, ["count": "\(shown.points)"]))
-                        .font(.system(size: 44, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                    Text(AchievementsWords.plural(AchievementsWords.socialPointsOne, AchievementsWords.socialPointsOther, shown.points))
-                        .foregroundStyle(.secondary)
+    /// Everything the server sent, in the design's order.
+    private func details(_ shown: Achievements) -> some View {
+        VStack(alignment: .leading, spacing: 22) {
+            points(shown)
+            tiles(shown)
+            badges(shown)
+            rules(shown)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 24)
+    }
+
+    /// The grabber, the title and the `xmark`; pulled down far enough, it
+    /// closes the pop-up.
+    private var top: some View {
+        VStack(spacing: 8) {
+            Capsule()
+                .fill(.secondary)
+                .frame(width: 36, height: 5)
+                .accessibilityHidden(true)
+            HStack {
+                Text(AchievementsWords.title)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button(action: close) {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(AchievementsWords.pointsSaid(shown.points))
-                .accessibilityIdentifier("achievements.points")
-                if let level = shown.level {
-                    HStack(alignment: .firstTextBaseline) {
-                        Text(AchievementsWords.levelLine(level.level))
-                            .font(.headline)
-                            .accessibilityIdentifier("achievements.level")
-                        Spacer()
-                        Text(AchievementsWords.nextLine(level, points: shown.points))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.trailing)
-                            .accessibilityIdentifier("achievements.next")
-                    }
-                    ProgressView(value: AchievementsWords.done(level, points: shown.points))
-                        .accessibilityLabel(AchievementsWords.progress)
-                        .accessibilityIdentifier("achievements.progress")
-                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("achievements.close")
             }
-            .padding(.vertical, 4)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 10)
+                .onChanged { drag in
+                    pulled = max(drag.translation.height, 0)
+                }
+                .onEnded { drag in
+                    if drag.translation.height > 90 {
+                        close()
+                    } else {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.86)) {
+                            pulled = 0
+                        }
+                    }
+                }
+        )
+    }
+
+    /// The points, the level by its name, and the bar to the next one.
+    private func points(_ shown: Achievements) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(AchievementsWords.fill(AchievementsWords.number, ["count": "\(shown.points)"]))
+                    .font(.largeTitle.bold())
+                    .fontDesign(.rounded)
+                    .monospacedDigit()
+                Text(AchievementsWords.plural(AchievementsWords.socialPointsOne, AchievementsWords.socialPointsOther, shown.points))
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(AchievementsWords.pointsSaid(shown.points))
+            .accessibilityIdentifier("achievements.points")
+            if let level = shown.level {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(AchievementsWords.levelLine(level.level))
+                        .font(.headline)
+                        .accessibilityIdentifier("achievements.level")
+                    Spacer()
+                    Text(AchievementsWords.nextLine(level, points: shown.points))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing)
+                        .accessibilityIdentifier("achievements.next")
+                }
+                ProgressView(value: AchievementsWords.done(level, points: shown.points))
+                    .tint(.orange)
+                    .accessibilityLabel(AchievementsWords.progress)
+                    .accessibilityIdentifier("achievements.progress")
+            }
         }
     }
 
     /// Cats met; cats fed when the server sends them, encounters when it
     /// does not; posts.
     private func tiles(_ shown: Achievements) -> some View {
-        Section {
-            HStack(spacing: 0) {
-                tile("catsMet", shown.catsMet, AchievementsWords.catsMetOne, AchievementsWords.catsMetOther)
-                if let fed = shown.catsFed {
-                    tile("catsFed", fed, AchievementsWords.catsFedOne, AchievementsWords.catsFedOther)
-                } else {
-                    tile("encounters", shown.encounters, AchievementsWords.encountersOne, AchievementsWords.encountersOther)
-                }
-                tile("posts", shown.posts, AchievementsWords.postsOne, AchievementsWords.postsOther)
+        HStack(spacing: 0) {
+            tile("catsMet", shown.catsMet, AchievementsWords.catsMetOne, AchievementsWords.catsMetOther)
+            if let fed = shown.catsFed {
+                tile("catsFed", fed, AchievementsWords.catsFedOne, AchievementsWords.catsFedOther)
+            } else {
+                tile("encounters", shown.encounters, AchievementsWords.encountersOne, AchievementsWords.encountersOther)
             }
-            .padding(.vertical, 4)
+            tile("posts", shown.posts, AchievementsWords.postsOne, AchievementsWords.postsOther)
         }
     }
 
@@ -131,25 +213,24 @@ struct AchievementsView: View {
     @ViewBuilder private func badges(_ shown: Achievements) -> some View {
         let known = AchievementsWords.knownBadges(shown)
         if !known.isEmpty {
-            Section {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(AchievementsWords.badges)
+                        .font(.headline)
+                    Spacer()
+                    Text(AchievementsWords.badgesOf(shown))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("achievements.badges-of")
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 14) {
                     ForEach(known) { badge in
                         badgeButton(badge)
                     }
                 }
-                .padding(.vertical, 8)
-            } header: {
-                HStack {
-                    Text(AchievementsWords.badges)
-                    Spacer()
-                    Text(AchievementsWords.badgesOf(shown))
-                        .accessibilityIdentifier("achievements.badges-of")
-                }
-                // The web app's words as they are, not in capitals.
-                .textCase(nil)
-            } footer: {
                 if let told = model.told {
                     Text(told)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                         .accessibilityIdentifier("achievements.how")
                 }
             }
@@ -165,18 +246,18 @@ struct AchievementsView: View {
                 ZStack {
                     if badge.earned {
                         Circle()
-                            .fill(.tint)
+                            .fill(Color.orange)
                     } else {
                         Circle()
                             .strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
                     }
                     Image(systemName: badge.earned ? (words?.symbol ?? "star.fill") : "lock.fill")
-                        .font(badge.earned ? .title2 : .title3)
+                        .font(badge.earned ? .title3 : .body)
                         .foregroundStyle(badge.earned ? AnyShapeStyle(Color.white) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
                 }
-                .frame(width: 54, height: 54)
+                .frame(width: 50, height: 50)
                 Text(words?.name ?? "")
-                    .font(.caption)
+                    .font(.caption2)
                     .foregroundStyle(badge.earned ? HierarchicalShapeStyle.primary : HierarchicalShapeStyle.secondary)
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
@@ -184,7 +265,6 @@ struct AchievementsView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        // In a list row, a button of its own: a tap on one is that one's.
         .buttonStyle(.plain)
         .accessibilityLabel(words?.name ?? "")
         .accessibilityValue(badge.earned ? "earned" : "locked")
@@ -192,32 +272,36 @@ struct AchievementsView: View {
         .accessibilityIdentifier("badge.\(badge.id)")
     }
 
-    /// How points are earned, each rule this app knows by its id.
+    /// Earn: a small tile for each rule this app knows by its id, two to a
+    /// row, its symbol, its name and its points only, as the server sends
+    /// them.
     @ViewBuilder private func rules(_ shown: Achievements) -> some View {
         let known = shown.rules.filter { AchievementsWords.rule($0.id) != nil }
         if !known.isEmpty {
-            Section(AchievementsWords.howPoints) {
-                ForEach(known) { rule in
-                    if let words = AchievementsWords.rule(rule.id) {
-                        HStack(spacing: 12) {
-                            Image(systemName: words.symbol)
-                                .font(.title3)
-                                .foregroundStyle(.tint)
-                                .frame(width: 28)
-                            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(AchievementsWords.earn)
+                    .font(.headline)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                    ForEach(known) { rule in
+                        if let words = AchievementsWords.rule(rule.id) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: words.symbol)
+                                    .font(.title3)
+                                    .foregroundStyle(.orange)
                                 Text(words.name)
-                                Text(words.how)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(2)
+                                Text(AchievementsWords.fill(AchievementsWords.plus, ["points": "\(rule.points)"]))
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(.orange)
+                                    .monospacedDigit()
                             }
-                            Spacer()
-                            Text(AchievementsWords.fill(AchievementsWords.plus, ["points": "\(rule.points)"]))
-                                .font(.headline)
-                                .foregroundStyle(.tint)
-                                .monospacedDigit()
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 16))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("rule.\(rule.id)")
                         }
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("rule.\(rule.id)")
                     }
                 }
             }
@@ -264,6 +348,8 @@ enum AchievementsWords {
     static let badgeEarned = "Earned. {how}"
     static let badgeLocked = "Not yet. {how}"
     static let howPoints = "How you earn points"
+    /// The design's title over the rules (docs/ui-v4-spec.md, §11).
+    static let earn = "Earn"
     static let plus = "+{points}"
 
     /// `level.1` … `level.6`, level 1 first.
@@ -340,6 +426,16 @@ enum AchievementsWords {
         return min(max(Double(points - level.from) / Double(next - level.from), 0), 1)
     }
 
+    /// "1,240 points": Social's card (§10), the number grouped.
+    static func points(_ points: Int) -> String {
+        fill(points == 1 ? pointsOne : pointsOther, ["count": points.formatted()])
+    }
+
+    /// "Level 4", the number alone: Social's card (§10).
+    static func levelNumber(_ number: Int) -> String {
+        fill("Level {level}", ["level": "\(number)"])
+    }
+
     /// "120 social points", for VoiceOver and the walk.
     static func pointsSaid(_ points: Int) -> String {
         "\(points) " + plural(socialPointsOne, socialPointsOther, points)
@@ -364,7 +460,7 @@ enum AchievementsWords {
     }
 }
 
-/// What the page reads, and the badge last tapped.
+/// What the pop-up reads, and the badge last tapped.
 @MainActor
 final class AchievementsModel: ObservableObject {
     enum Phase: Equatable {
@@ -385,7 +481,7 @@ final class AchievementsModel: ObservableObject {
         self.world = world
     }
 
-    /// The page is open: it reads the server again.
+    /// The pop-up is open: it reads the server again.
     func open() async {
         world.trail.mark("achievements: opened")
         await load()

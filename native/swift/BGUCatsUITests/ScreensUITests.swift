@@ -127,13 +127,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [recounted], timeout: patience), .completed, "The second like was not counted. \(onScreen(asking))")
 
         // The trail says what was asked and answered, never who.
-        switchTab(asking, "Social")
-        let info = asking.descendants(matching: .any)["row.app-info"].firstMatch
-        XCTAssertTrue(info.waitForExistence(timeout: patience), "Profile has no App info row.")
-        info.tap()
-        let told = asking.descendants(matching: .any)["app-info.text"].firstMatch
-        XCTAssertTrue(told.waitForExistence(timeout: patience), "App info did not open.")
-        let lines = told.label + "\n" + (told.value as? String ?? "")
+        let lines = appInfo(asking)
         for line in ["terms: asked", "terms: declined", "terms: accepted"] {
             XCTAssertTrue(lines.contains(line), "App info did not keep \"\(line)\".")
         }
@@ -211,10 +205,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noDrawn"]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        openProfile(app)
         let photo = app.buttons["profile.photo"].firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: patience), "Profile has no photo button. \(onScreen(app))")
         openMenu(photo, in: app, until: "Choose from library")
@@ -319,25 +310,36 @@ final class ScreensUITests: XCTestCase {
 
         // Scan a cat has its own walk below, and Cats comes last in this
         // one, after App info: a search leaves the keyboard over the tabs.
-        switchTab(app, "Social")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "The tab Profile did not open.")
-        // The Achievements row, with the web card's numbers once read.
-        let achievementsRow = app.buttons["row.achievements"].firstMatch
-        XCTAssertTrue(achievementsRow.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
+        // Social (docs/ui-v4-spec.md, §10): the pill says who is signed in,
+        // the achievements card has the web card's numbers once read, the
+        // podium is this month's, and My posts are a grid.
+        socialRoot(app)
+        let pill = app.buttons["social.profile"].firstMatch
+        XCTAssertTrue(pill.label.hasPrefix("Test Member, "), "The pill does not say who is signed in: \(pill.label)")
+        XCTAssertTrue(pill.label.hasSuffix(" cats met"), "The pill does not say how many cats were met: \(pill.label)")
+        XCTAssertTrue(app.buttons["social.add-friends"].firstMatch.exists, "Social has no way to Add friends. \(onScreen(app))")
+        let card = app.buttons["social.achievements"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: patience), "Social has no achievements card. \(onScreen(app))")
         let summed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@ OR label CONTAINS %@", "120 points · 2 badges", "120 points · 2 badges"),
-            object: achievementsRow
+            object: card
         )
-        XCTAssertEqual(XCTWaiter().wait(for: [summed], timeout: patience), .completed, "The Achievements row does not say \"120 points · 2 badges\". \(onScreen(app))")
-        keep(app, "profile-\(look)")
+        XCTAssertEqual(XCTWaiter().wait(for: [summed], timeout: patience), .completed, "The achievements card does not say \"120 points · 2 badges\". \(onScreen(app))")
+        XCTAssertTrue(find(app, "podium.1").waitForExistence(timeout: patience), "Social has no podium. \(onScreen(app))")
+        XCTAssertTrue(find(app, "social.friends").exists, "Social has no way to Friends. \(onScreen(app))")
+        XCTAssertTrue(find(app, "social.my-posts").exists, "Social has no My posts. \(onScreen(app))")
+        XCTAssertFalse(app.searchFields.firstMatch.exists, "Social has a search. \(onScreen(app))")
+        keep(app, "social-\(look)")
 
-        // Profile says who is signed in.
-        XCTAssertTrue(app.staticTexts["Test Member"].exists || app.descendants(matching: .any)["profile.me"].firstMatch.exists, "Profile does not say who is signed in.")
+        // Profile, from the pill, says who is signed in.
+        openProfile(app)
+        keep(app, "profile-\(look)")
+        XCTAssertTrue(find(app, "profile.me").exists, "Profile does not say who is signed in.")
         XCTAssertTrue(signOutBelow(app), "Profile has no way to sign out.")
 
         // Profile, then "App info".
-        let row = app.descendants(matching: .any)["row.app-info"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
+        let row = find(app, "row.app-info")
+        reveal(row, in: app)
         row.tap()
         let text = app.descendants(matching: .any)["app-info.text"].firstMatch
         XCTAssertTrue(text.waitForExistence(timeout: patience), "App info did not open.")
@@ -442,14 +444,18 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(atFeed(app), "Back did not come to Home. \(onScreen(app))")
     }
 
-    /// Achievements, from Profile's row: the made-up member part-way
-    /// through level 2, two badges earned and four locked, the badge and
-    /// the rule this app does not know left out; a tap on a locked badge
-    /// and on an earned one says how each is earned. Back to Profile.
+    /// Achievements, Social's card and its pop-up (docs/ui-v4-spec.md,
+    /// §10, §11): the made-up member part-way through level 2, two badges
+    /// earned and four locked, the badge and the rule this app does not
+    /// know left out; a tap on a locked badge and on an earned one says how
+    /// each is earned. Closed by its `xmark`, then opened again and closed
+    /// by a swipe down on its top: Social as it was.
     private func achievements(_ app: XCUIApplication, look: String) {
-        let row = app.buttons["row.achievements"].firstMatch
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Achievements"].waitForExistence(timeout: patience), "Achievements did not open. \(onScreen(app))")
+        let card = app.buttons["social.achievements"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: patience), "Social has no achievements card. \(onScreen(app))")
+        card.tap()
+        let popup = find(app, "achievements.popup")
+        XCTAssertTrue(popup.waitForExistence(timeout: patience), "The achievements card did not open its pop-up. \(onScreen(app))")
         let points = find(app, "achievements.points")
         XCTAssertTrue(points.waitForExistence(timeout: patience), "Achievements did not show the points. \(onScreen(app))")
         XCTAssertEqual(points.label, "120 social points")
@@ -482,26 +488,34 @@ final class ScreensUITests: XCTestCase {
         earned.tap()
         expect(app, "achievements.how", "Earned. Save your first encounter with a cat.")
 
-        // How points are earned: the one rule it knows, not the other.
+        // Earn: the one rule it knows, its name and its points, not the other.
         let rule = find(app, "rule.post")
         reveal(rule, in: app)
         XCTAssertTrue(rule.label.contains("Meet & post a cat") && rule.label.contains("+5"), "The rule is not in the web app's words: \(rule.label)")
         XCTAssertFalse(find(app, "rule.grade").exists, "A rule this app does not know is shown. \(onScreen(app))")
 
-        app.navigationBars["Achievements"].buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        // Closed by its xmark.
+        let close = app.buttons["achievements.close"].firstMatch
+        reveal(close, in: app)
+        close.tap()
+        XCTAssertTrue(gone(popup), "The pop-up stayed after its xmark. \(onScreen(app))")
+        XCTAssertTrue(card.isHittable, "Social is not as it was under the pop-up. \(onScreen(app))")
+
+        // Again, and closed by a swipe down on its top.
+        card.tap()
+        XCTAssertTrue(close.waitForExistence(timeout: patience), "The achievements card did not open its pop-up again. \(onScreen(app))")
+        let grip = close.coordinate(withNormalizedOffset: CGVector(dx: -3, dy: 0.5))
+        grip.press(forDuration: 0.1, thenDragTo: grip.withOffset(CGVector(dx: 0, dy: 260)))
+        XCTAssertTrue(gone(popup), "A swipe down did not close the pop-up. \(onScreen(app))")
     }
 
     /// Achievements, a launch of its own (out of the every-screen walk,
-    /// #180): the page from Profile's row, and what App info kept of it.
+    /// #180): the pop-up from Social's card, and what App info kept of it.
     private func achievementsLaunch(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
-        XCTAssertTrue(app.buttons["row.achievements"].firstMatch.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
+        socialRoot(app)
         achievements(app, look: look)
         let shown = appInfo(app)
         XCTAssertTrue(shown.contains("achievements: opened"), "App info did not keep that Achievements opened.")
@@ -510,18 +524,16 @@ final class ScreensUITests: XCTestCase {
     }
 
     /// A launch of its own, where `GET /achievements` always fails: the
-    /// row has no numbers and still opens the page, which says it could
+    /// card has no numbers and still opens the pop-up, which says it could
     /// not load them, with Try again; Try again reads once more.
     private func achievementsFailed(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-achievementsFail"]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
-        let row = app.buttons["row.achievements"].firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no Achievements row. \(onScreen(app))")
-        row.tap()
+        socialRoot(app)
+        let card = app.buttons["social.achievements"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: patience), "Social has no achievements card. \(onScreen(app))")
+        card.tap()
         let retry = app.buttons["achievements.retry"].firstMatch
         XCTAssertTrue(retry.waitForExistence(timeout: patience), "Achievements that failed offer no Try again. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["Your achievements could not be loaded."].exists, "The failure is not in the web app's words. \(onScreen(app))")
@@ -529,8 +541,10 @@ final class ScreensUITests: XCTestCase {
         keep(app, "achievements-failed-\(look)")
         retry.tap()
         XCTAssertTrue(retry.waitForExistence(timeout: patience), "Try again did not come back after a second failure. \(onScreen(app))")
+        app.buttons["achievements.close"].firstMatch.tap()
+        XCTAssertTrue(gone(retry), "The pop-up stayed after its xmark. \(onScreen(app))")
 
-        // The row's call, the page's and Try again's: three at least.
+        // The card's call, the pop-up's and Try again's: three at least.
         let shown = appInfo(app)
         let asked = served(shown).filter { $0.hasPrefix("achievements") }
         XCTAssertGreaterThanOrEqual(asked.count, 3, "Try again did not read again: \(asked)")
@@ -706,8 +720,19 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(back.waitForExistence(timeout: patience), "Profile is not on App info as the walk left it. \(onScreen(app))")
         back.tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
-        for row in ["profile.me", "profile.name", "profile.username", "row.my-posts", "row.app-info"] {
+        // The list is where App info left it, scrolled down past the
+        // header (the photo and the large name): back up to the top.
+        let me = find(app, "profile.me")
+        for _ in 0..<6 where !(me.exists && me.isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        for row in ["profile.me","profile.name", "profile.username", "row.my-posts", "row.friends"] {
             XCTAssertTrue(find(app, row).waitForExistence(timeout: patience), "Profile has no \(row). \(onScreen(app))")
+        }
+        // The settings, below the fold: a list draws no row it has not
+        // scrolled to.
+        for row in ["row.my-proposals", "row.language", "row.appearance", "row.privacy", "row.app-info"] {
+            reveal(find(app, row), in: app)
         }
         XCTAssertTrue(signOutBelow(app), "Profile has no profile.sign-out. \(onScreen(app))")
 
@@ -786,9 +811,13 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(find(app, "profile.photo-pending").exists, "A removed photo still says it is being checked. \(onScreen(app))")
         keep(app, "profile-photo-removed-\(look)")
 
-        // My posts: two, the one being checked says so, the public one
-        // says nothing.
-        find(app, "row.my-posts").tap()
+        // My posts, from the Posts counter: two, the one being checked
+        // says so, the public one says nothing.
+        let postsCounter = find(app, "row.my-posts")
+        reveal(postsCounter, in: app)
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "2"), object: postsCounter)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: patience), .completed, "The Posts counter is not the member's two posts. \(onScreen(app))")
+        postsCounter.tap()
         let checking = find(app, "post.state.p2")
         XCTAssertTrue(checking.waitForExistence(timeout: patience), "My posts does not mark the post being checked. \(onScreen(app))")
         XCTAssertEqual(checking.label, "Being checked")
@@ -892,10 +921,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
+        openProfile(app)
         myProposals(app, look: look)
         let shown = appInfo(app)
         let asks = served(shown)
@@ -980,9 +1006,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-noProposals"]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
+        openProfile(app)
         let row = find(app, "row.my-proposals")
         XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no My proposals row. \(onScreen(app))")
         reveal(row, in: app)
@@ -1094,16 +1118,12 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
         openFriends(app)
-        let invite = find(app, "friends.invite")
-        XCTAssertTrue(invite.waitForExistence(timeout: patience), "The friends page has no Invite friends. \(onScreen(app))")
-        reveal(invite, in: app)
+        let invite = app.buttons["friends.invite"].firstMatch
+        XCTAssertTrue(invite.waitForExistence(timeout: patience), "The friends page has no Add friends. \(onScreen(app))")
         invite.tap()
         let link = find(app, "invite.link")
-        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open. \(onScreen(app))")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "Add friends did not open. \(onScreen(app))")
         let friendsLink = link.label.replacingOccurrences(of: "mykey23456", with: "newmate234")
         retype(app.textFields["invite.field"].firstMatch, friendsLink)
 
@@ -1113,7 +1133,7 @@ final class ScreensUITests: XCTestCase {
         keep(app, "invite-terms-\(look)")
         answer(terms, "Accept and go on")
         XCTAssertTrue(gone(terms), "The terms' dialog stayed after Accept. \(onScreen(app))")
-        XCTAssertTrue(gone(link), "The invite sheet stayed after the terms and a friend's link. \(onScreen(app))")
+        XCTAssertTrue(gone(link), "Add friends stayed after the terms and a friend's link. \(onScreen(app))")
         expect(app, "friends.added", "You and Fifth Tester are friends now")
         // This launch's member has five friends, so the new one's row is
         // below the screen's edge, and a list does not make a row it has
@@ -1133,53 +1153,61 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Friends, a launch of its own: the page from Profile, this month and
-    /// in all; a friend's menu; Remove and Block, each cancelled first and
-    /// then confirmed; Report with a person as its target; a friend's page
-    /// with its chips and posts, and the page of one who left; the invite
-    /// (the member's link, Copy link, and links pasted: not a link, their
-    /// own, a dead one, a friend's whole link and the same code alone);
-    /// then what the made-up server was asked, and the search that finds
-    /// nobody.
+    /// Friends, a launch of its own: Social's podium of this month; the
+    /// ranked list from Profile's Friends counter, this month and in all,
+    /// the member's own row among them; a friend's menu, held down; Remove
+    /// and Block, each cancelled first and then confirmed; Report with a
+    /// person as its target; a friend's page with its counters and posts,
+    /// and the page of one who left; Add friends (the member's link, Copy
+    /// link, and links pasted: not a link, their own, a dead one, a
+    /// friend's whole link and the same code alone); then what the made-up
+    /// server was asked, and the search, pulled down, that finds nobody.
     private func friends(look: String) {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        let tab = app.tabBars.buttons["Social"]
-        XCTAssertTrue(tab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(app))")
-        tab.tap()
-        openFriends(app)
 
-        // This month: First Tester first, the member second, as the
-        // stand-in answers; every friend in the list, the member not.
+        // Social's podium, this month: First Tester first, the member
+        // second as "You", as the stand-in answers.
+        socialRoot(app)
         let first = find(app, "podium.1")
-        XCTAssertTrue(first.waitForExistence(timeout: patience), "The friends page has no podium. \(onScreen(app))")
+        XCTAssertTrue(first.waitForExistence(timeout: patience), "Social has no podium. \(onScreen(app))")
         XCTAssertEqual(first.label, "1. First Tester, 6 cats")
         XCTAssertEqual(find(app, "podium.2").label, "2. You, 4 cats", "The member is not on the podium as \"You\".")
         XCTAssertEqual(find(app, "podium.3").label, "3. Second Tester, 2 cats")
+
+        // The ranked list, from Profile's Friends counter: everyone, the
+        // member among them, in the stand-in's order.
+        openProfile(app)
+        let counter = find(app, "row.friends")
+        XCTAssertTrue(counter.waitForExistence(timeout: patience), "Profile has no Friends counter. \(onScreen(app))")
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "4"), object: counter)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: patience), .completed, "The Friends counter is not the member's four friends. \(onScreen(app))")
+        tapUntil(counter, in: app, shows: app.navigationBars["Friends"])
+        XCTAssertTrue(app.navigationBars["Friends"].waitForExistence(timeout: patience), "The Friends counter did not open Friends. \(onScreen(app))")
         let firstRow = find(app, "friend.u-a")
         XCTAssertTrue(firstRow.waitForExistence(timeout: patience), "The friends list has no First Tester. \(onScreen(app))")
-        XCTAssertEqual(firstRow.label, "First Tester, @first.tester, found 6 cats")
-        XCTAssertFalse(find(app, "friend.u-test").exists, "The member is in their own friends list. \(onScreen(app))")
-        XCTAssertTrue(app.searchFields.firstMatch.exists, "The friends page has no search field. \(onScreen(app))")
+        XCTAssertEqual(firstRow.label, "1. First Tester, @first.tester, 6 cats")
+        XCTAssertEqual(find(app, "friend.u-test").label, "2. You, @test.member, 4 cats", "The member's own row is not in the list as \"You\".")
+        XCTAssertEqual(find(app, "friend.u-b").label, "3. Second Tester, @second.tester, 2 cats")
         keep(app, "friends-\(look)")
 
         // All time: another order, the stand-in's.
         app.segmentedControls.buttons["All time"].firstMatch.tap()
-        expect(app, "podium.1", "1. Second Tester, 14 cats")
-        XCTAssertEqual(find(app, "podium.2").label, "2. First Tester, 9 cats")
-        XCTAssertEqual(find(app, "podium.3").label, "3. You, 7 cats")
-        let order = ["u-b", "u-a", "u-c", "u-d"].map { find(app, "friend.\($0)") }
+        expect(app, "friend.u-b", "1. Second Tester, @second.tester, 14 cats")
+        XCTAssertEqual(find(app, "friend.u-a").label, "2. First Tester, @first.tester, 9 cats")
+        XCTAssertEqual(find(app, "friend.u-test").label, "3. You, @test.member, 7 cats")
+        let order = ["u-b", "u-a", "u-test", "u-c", "u-d"].map { find(app, "friend.\($0)") }
         for (above, below) in zip(order, order.dropFirst()) {
             reveal(below, in: app)
             XCTAssertLessThan(above.frame.minY, below.frame.minY, "The list is not in the stand-in's order. \(onScreen(app))")
         }
         keep(app, "friends-all-time-\(look)")
 
-        // A friend's menu: Remove from friends, Block, and Report.
-        let third = app.buttons["friend.menu.u-c"].firstMatch
+        // A friend's menu, held down: Remove from friends, Block, and Report.
+        let third = find(app, "friend.u-c")
         reveal(third, in: app)
-        let removeItem = openMenu(third, in: app, until: "Remove from friends")
+        let removeItem = holdMenu(third, in: app, until: "Remove from friends")
         XCTAssertTrue(item(app, "Block").exists, "A friend's menu has no Block. \(onScreen(app))")
         XCTAssertTrue(item(app, "Report").exists, "A friend's menu has no Report. \(onScreen(app))")
         keep(app, "friends-menu-\(look)")
@@ -1193,30 +1221,29 @@ final class ScreensUITests: XCTestCase {
         answer(removing, "Cancel")
         XCTAssertTrue(gone(removing), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-c").exists, "Cancel took the friend off the list. \(onScreen(app))")
-        openMenu(third, in: app, until: "Remove from friends").tap()
+        holdMenu(third, in: app, until: "Remove from friends").tap()
         XCTAssertTrue(removing.waitForExistence(timeout: patience), "Remove did not ask the second time. \(onScreen(app))")
         answer(removing, "Remove")
         XCTAssertTrue(gone(find(app, "friend.u-c")), "A friend removed is still in the list. \(onScreen(app))")
         keep(app, "friends-removed-\(look)")
 
         // Block: the same, with its own words.
-        let second = app.buttons["friend.menu.u-b"].firstMatch
+        let second = find(app, "friend.u-b")
         reveal(second, in: app)
-        openMenu(second, in: app, until: "Block").tap()
+        holdMenu(second, in: app, until: "Block").tap()
         let blocking = app.alerts["Block Second Tester?"]
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
         answer(blocking, "Cancel")
         XCTAssertTrue(gone(blocking), "The confirmation stayed after Cancel.")
         XCTAssertTrue(find(app, "friend.u-b").exists, "Cancel blocked the friend. \(onScreen(app))")
-        openMenu(second, in: app, until: "Block").tap()
+        holdMenu(second, in: app, until: "Block").tap()
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask the second time. \(onScreen(app))")
         answer(blocking, "Block")
         XCTAssertTrue(gone(find(app, "friend.u-b")), "A friend blocked is still in the list. \(onScreen(app))")
 
         // Report: the report sheet, for a person.
-        let firstMenu = app.buttons["friend.menu.u-a"].firstMatch
-        reveal(firstMenu, in: app)
-        openMenu(firstMenu, in: app, until: "Report").tap()
+        reveal(firstRow, in: app)
+        holdMenu(firstRow, in: app, until: "Report").tap()
         XCTAssertTrue(app.navigationBars["Report First Tester"].waitForExistence(timeout: patience), "The report sheet is not about the person. \(onScreen(app))")
         let harassment = find(app, "reason.harassment")
         XCTAssertTrue(harassment.waitForExistence(timeout: patience), "The report sheet has no reasons. \(onScreen(app))")
@@ -1227,15 +1254,15 @@ final class ScreensUITests: XCTestCase {
         find(app, "report.done").tap()
         XCTAssertTrue(thanks.waitForNonExistence(timeout: patience), "Done did not close the report. \(onScreen(app))")
 
-        // A friend's page: the chips, and their post on the feed's card.
+        // A friend's page: the counters, and their post on the feed's card.
         reveal(firstRow, in: app)
         firstRow.tap()
-        let found = find(app, "person.chip.found")
+        let found = find(app, "person.stat.found")
         XCTAssertTrue(found.waitForExistence(timeout: patience), "A friend's page did not open. \(onScreen(app))")
         XCTAssertEqual(found.label, "9 cats found")
-        XCTAssertTrue(find(app, "person.chip.since").label.hasPrefix("Friends since "), "A friend's page does not say since when. \(onScreen(app))")
-        XCTAssertEqual(find(app, "person.chip.mutual").label, "2 friends in common")
-        XCTAssertFalse(find(app, "person.chip.you").exists, "A friend's page says it is the member's. \(onScreen(app))")
+        XCTAssertTrue(find(app, "person.stat.since").label.hasPrefix("Friends since "), "A friend's page does not say since when. \(onScreen(app))")
+        XCTAssertEqual(find(app, "person.stat.mutual").label, "2 friends in common")
+        XCTAssertFalse(find(app, "person.you").exists, "A friend's page says it is the member's. \(onScreen(app))")
         XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "A friend's page has no post. \(onScreen(app))")
         XCTAssertTrue(find(app, "person.menu").exists, "A friend's page has no menu. \(onScreen(app))")
         keep(app, "person-\(look)")
@@ -1253,19 +1280,21 @@ final class ScreensUITests: XCTestCase {
         keep(app, "person-gone-\(look)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
-        // Invite friends: the member's link, Share… (the system's sheet,
-        // only found here), Copy link and the field.
+        // Add friends, from the circle in the bar: the invite card with
+        // Share (the system's sheet, only found here), the member's link,
+        // Copy link and the field.
         XCTAssertTrue(find(app, "friend.u-a").waitForExistence(timeout: patience), "Back did not come to the friends page. \(onScreen(app))")
-        let invite = find(app, "friends.invite")
-        reveal(invite, in: app)
+        let invite = app.buttons["friends.invite"].firstMatch
         invite.tap()
         let link = find(app, "invite.link")
-        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open. \(onScreen(app))")
-        let own = link.label
-        XCTAssertTrue(own.hasPrefix("https://") && own.hasSuffix("/app.html?invite=mykey23456"), "The link is not the member's: \(own)")
-        XCTAssertTrue(app.buttons["invite.share"].firstMatch.exists, "The invite sheet has no Share…. \(onScreen(app))")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "Add friends did not open. \(onScreen(app))")
+        XCTAssertTrue(app.navigationBars["Add friends"].exists, "Add friends is not called so. \(onScreen(app))")
+        let ownLink = link.label
+        XCTAssertTrue(ownLink.hasPrefix("https://") && ownLink.hasSuffix("/app.html?invite=mykey23456"), "The link is not the member's: \(ownLink)")
+        XCTAssertTrue(app.buttons["invite.share"].firstMatch.exists, "Add friends has no Share. \(onScreen(app))")
+        XCTAssertTrue(app.staticTexts["Invite with a link"].exists && app.staticTexts["They join as your friend"].exists, "The invite card is not in the design's words. \(onScreen(app))")
         let paste = app.textFields["invite.field"].firstMatch
-        XCTAssertTrue(paste.exists, "The invite sheet has no field for a link. \(onScreen(app))")
+        XCTAssertTrue(paste.exists, "Add friends has no field for a link. \(onScreen(app))")
         expect(app, "invite.copy", "Copy link")
         keep(app, "invite-\(look)")
         app.buttons["invite.copy"].firstMatch.tap()
@@ -1276,28 +1305,27 @@ final class ScreensUITests: XCTestCase {
         // the member's own link, and a dead code, each say why.
         retype(paste, "not a link!")
         expect(app, "invite.said", "That link does not work.")
-        retype(paste, own)
+        retype(paste, ownLink)
         expect(app, "invite.said", "That is your own link.")
         keep(app, "invite-own-\(look)")
         retype(paste, "deadkey234")
         expect(app, "invite.said", "That link does not work.")
         keep(app, "invite-gone-\(look)")
 
-        // A friend's whole link: friends now, the sheet closes and the
-        // page reads again with them in it.
-        retype(paste, own.replacingOccurrences(of: "mykey23456", with: "newmate234"))
-        XCTAssertTrue(gone(link), "The invite sheet stayed after a friend was made. \(onScreen(app))")
+        // A friend's whole link: friends now, back on the friends page,
+        // which reads again with them in it.
+        retype(paste, ownLink.replacingOccurrences(of: "mykey23456", with: "newmate234"))
+        XCTAssertTrue(gone(link), "Add friends stayed after a friend was made. \(onScreen(app))")
         expect(app, "friends.added", "You and Fifth Tester are friends now")
         let fifth = find(app, "friend.u-e")
         XCTAssertTrue(fifth.waitForExistence(timeout: patience), "The new friend is not in the list. \(onScreen(app))")
         keep(app, "friends-after-invite-\(look)")
 
         // The same code alone: friends already, the same answer.
-        reveal(invite, in: app)
         invite.tap()
-        XCTAssertTrue(link.waitForExistence(timeout: patience), "The invite sheet did not open again. \(onScreen(app))")
+        XCTAssertTrue(link.waitForExistence(timeout: patience), "Add friends did not open again. \(onScreen(app))")
         retype(app.textFields["invite.field"].firstMatch, "newmate234")
-        XCTAssertTrue(gone(link), "The invite sheet stayed after a friend's code. \(onScreen(app))")
+        XCTAssertTrue(gone(link), "Add friends stayed after a friend's code. \(onScreen(app))")
         expect(app, "friends.added", "You and Fifth Tester are friends now")
 
         // What the made-up server was asked: each once, Cancel nothing.
@@ -1337,12 +1365,17 @@ final class ScreensUITests: XCTestCase {
             XCTAssertFalse(trail.contains(word), "The trail holds \"\(word)\".")
         }
 
-        // The search, on the phone, last: it leaves the keyboard up. Three
-        // friends are left, and a search that finds none says so.
+        // The search, on the phone, last: it leaves the keyboard up. It is
+        // hidden until the list is pulled down (§16b). Three friends are
+        // left, and a search that finds none says so.
         app.navigationBars["App info"].buttons.element(boundBy: 0).tap()
         openFriends(app)
         XCTAssertTrue(find(app, "friend.u-a").waitForExistence(timeout: patience), "The friends page did not open again. \(onScreen(app))")
         let field = app.searchFields.firstMatch
+        for _ in 0..<3 where !(field.exists && field.isHittable) {
+            app.swipeDown(velocity: .slow)
+        }
+        XCTAssertTrue(field.exists && field.isHittable, "Pulled down, the friends page has no search field. \(onScreen(app))")
         field.tap()
         field.typeText("Nobody")
         XCTAssertTrue(gone(find(app, "friend.u-a")), "A search for nobody left a friend. \(onScreen(app))")
@@ -1351,14 +1384,30 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// From Profile, the Friends row, below the others.
+    /// From Social, the Friends card's "Friends ›".
     private func openFriends(_ app: XCUIApplication) {
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
-        let row = find(app, "row.friends")
-        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
-        reveal(row, in: app)
-        row.tap()
-        XCTAssertTrue(app.navigationBars["Friends"].waitForExistence(timeout: patience), "Friends did not open. \(onScreen(app))")
+        socialRoot(app)
+        let header = app.buttons["social.friends"].firstMatch
+        XCTAssertTrue(header.waitForExistence(timeout: patience), "Social has no way to Friends. \(onScreen(app))")
+        let page = app.navigationBars["Friends"]
+        tapUntil(header, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "Friends did not open. \(onScreen(app))")
+    }
+
+    /// Holds a row down until its menu shows `words`, as `openMenu` taps
+    /// a menu's button: once it can be, and once more only if the item has
+    /// not come after the walk's patience.
+    @discardableResult
+    private func holdMenu(_ row: XCUIElement, in app: XCUIApplication, until words: String) -> XCUIElement {
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: row)
+        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: patience), .completed, "\(row) cannot be held. \(onScreen(app))")
+        row.press(forDuration: 1.2)
+        let entry = item(app, words)
+        if !entry.waitForExistence(timeout: patience), row.isHittable {
+            row.press(forDuration: 1.2)
+        }
+        XCTAssertTrue(entry.waitForExistence(timeout: patience), "\(row.label)'s menu has no \(words). \(onScreen(app))")
+        return entry
     }
 
     // A test pair of its own (#172): the friends walk is near its limit
@@ -1435,7 +1484,7 @@ final class ScreensUITests: XCTestCase {
                        "Unblocking says they are friends. \(onScreen(app))")
         keep(app, "blocked-lifted-\(look)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
+        XCTAssertTrue(app.navigationBars["Privacy"].waitForExistence(timeout: patience), "Back did not come to Privacy. \(onScreen(app))")
 
         // Their post is back in the feed.
         switchTab(app, "Feed")
@@ -1466,16 +1515,19 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// From Profile, the Blocked people row, below Friends.
+    /// From Profile, Privacy in its settings, then Blocked people.
     private func openBlocked(_ app: XCUIApplication) {
-        switchTab(app, "Social")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
-        // The List draws a row only near the screen, and Blocked people
-        // sits below the fold: Friends, above it, says Profile is drawn,
-        // and the row is scrolled to before it is looked for.
-        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
+        openProfile(app)
+        // The List draws a row only near the screen, and Privacy sits
+        // below the fold: Friends, above it, says Profile is drawn, and the
+        // row is scrolled to before it is looked for.
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends counter. \(onScreen(app))")
+        let privacy = find(app, "row.privacy")
+        reveal(privacy, in: app)
+        tapUntil(privacy, in: app, shows: app.navigationBars["Privacy"])
+        XCTAssertTrue(app.navigationBars["Privacy"].waitForExistence(timeout: patience), "Privacy did not open. \(onScreen(app))")
         let row = find(app, "row.blocked")
-        reveal(row, in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: patience), "Privacy has no Blocked people. \(onScreen(app))")
         row.tap()
         XCTAssertTrue(app.navigationBars["Blocked people"].waitForExistence(timeout: patience), "Blocked people did not open. \(onScreen(app))")
     }
@@ -1895,11 +1947,9 @@ final class ScreensUITests: XCTestCase {
         scanOne(app)
         XCTAssertTrue(find(app, "met.done").exists, "Scan a cat did not reach the cat met. \(onScreen(app))")
         XCTAssertFalse(find(app, "scan.case").exists, "A member outside the circle is offered a case. \(onScreen(app))")
-        switchTab(app, "Social")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
-        // My cases would be just above Sign out: scrolled to, it is drawn.
-        reveal(find(app, "profile.sign-out"), in: app)
-        XCTAssertTrue(find(app, "row.blocked").exists, "Profile is not scrolled to its last rows. \(onScreen(app))")
+        openProfile(app)
+        // My cases would be just under My proposals: scrolled to, it is drawn.
+        reveal(find(app, "row.my-proposals"), in: app)
         XCTAssertFalse(find(app, "row.my-cases").exists, "A member outside the circle has My cases. \(onScreen(app))")
         XCTAssertFalse(find(app, "row.responder-cases").exists, "A member who is not a responder has Cases to look at. \(onScreen(app))")
         let trail = appInfo(app)
@@ -2451,9 +2501,8 @@ final class ScreensUITests: XCTestCase {
 
     /// Profile, then Cases to look at, below My cases.
     private func openResponderCases(_ app: XCUIApplication) {
-        switchTab(app, "Social")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
-        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
+        openProfile(app)
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends counter. \(onScreen(app))")
         let row = find(app, "row.responder-cases")
         reveal(row, in: app)
         XCTAssertEqual(row.label, "Cases to look at")
@@ -2462,12 +2511,11 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(page.waitForExistence(timeout: patience), "Cases to look at did not open. \(onScreen(app))")
     }
 
-    /// Profile, then My cases, the last row of Friends' section: below the
-    /// fold, where a list draws no row until it is scrolled to.
+    /// Profile, then My cases, under My proposals: below the fold, where a
+    /// list draws no row until it is scrolled to.
     private func openMyCases(_ app: XCUIApplication) {
-        switchTab(app, "Social")
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Profile did not open. \(onScreen(app))")
-        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends row. \(onScreen(app))")
+        openProfile(app)
+        XCTAssertTrue(find(app, "row.friends").waitForExistence(timeout: patience), "Profile has no Friends counter. \(onScreen(app))")
         let row = find(app, "row.my-cases")
         reveal(row, in: app)
         // Tapped again if the page did not open: an open tab tapped scrolls
@@ -3003,11 +3051,31 @@ final class ScreensUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: within ?? patience), .completed, "\(id) does not say \"\(label)\". \(onScreen(app))")
     }
 
-    /// Profile, then App info: its whole text.
-    private func appInfo(_ app: XCUIApplication) -> String {
+    /// Social's first page: the tab, and the tab once more if a page
+    /// pushed on it is still up (the open tab, tapped, goes back to its
+    /// first page). Its pill is there.
+    private func socialRoot(_ app: XCUIApplication) {
         switchTab(app, "Social")
+        let pill = app.buttons["social.profile"].firstMatch
+        if !pill.exists {
+            tabButton(app, "Social").tap()
+        }
+        XCTAssertTrue(pill.waitForExistence(timeout: patience), "Social has no profile pill. \(onScreen(app))")
+    }
+
+    /// Profile, by Social's pill (docs/ui-v4-spec.md, §4, §16a).
+    private func openProfile(_ app: XCUIApplication) {
+        socialRoot(app)
+        let page = app.navigationBars["Profile"]
+        tapUntil(app.buttons["social.profile"].firstMatch, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "The pill did not open Profile. \(onScreen(app))")
+    }
+
+    /// Profile, then App info, in its settings: its whole text.
+    private func appInfo(_ app: XCUIApplication) -> String {
+        openProfile(app)
         let row = find(app, "row.app-info")
-        XCTAssertTrue(row.waitForExistence(timeout: patience), "Profile has no App info row.")
+        reveal(row, in: app)
         let text = find(app, "app-info.text")
         tapUntil(row, in: app, shows: text)
         XCTAssertTrue(text.waitForExistence(timeout: patience), "App info did not open.")
@@ -3098,7 +3166,8 @@ final class ScreensUITests: XCTestCase {
         // An open menu dims it the same way.
         let dimmed = name.hasPrefix("terms-") || name.hasPrefix("delete-account-") || name.hasPrefix("profile-photo-menu-")
             || name.hasPrefix("friends-menu-") || name.hasPrefix("friends-remove-")
-            // A sheet leaves a dimmed strip of the page above it.
+            // A sheet leaves a dimmed strip of the page above it; Add
+            // friends (`invite-`) is kept under the terms' dialog too.
             || name.hasPrefix("invite-") || name.hasPrefix("feeding-")
             // The case's form and its page after "Send" are a sheet; the
             // closed case's page has its photos under its steps.
@@ -3110,9 +3179,14 @@ final class ScreensUITests: XCTestCase {
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.
-        // Home's posts are 4:5 since the v4 card (#230), a photo taller
-        // than the screen is half of.
-        let photos = name.hasPrefix("my-posts-") || name.hasPrefix("person-") || name.hasPrefix("home-")
+        // Social has the member's posts as a grid of photos. Home's posts
+        // are 4:5 since the v4 card (#230), a photo taller than the
+        // screen is half of.
+        let photos = name.hasPrefix("my-posts-") || name.hasPrefix("person-") || name.hasPrefix("social-") || name.hasPrefix("home-")
+        // The achievements pop-up (docs/ui-v4-spec.md, §11) dims the whole
+        // screen by 45 % under clear glass: a light one is about half as
+        // bright as the page, still far above dark.
+        let popup = name.hasPrefix("achievements-")
         // The map is Apple's tiles, which a simulator may draw or leave
         // blank, under the sheet: both looks are kept a little further
         // from the middle's grey than a screen of the app's own.
@@ -3123,7 +3197,7 @@ final class ScreensUITests: XCTestCase {
         let camera = name.hasPrefix("camera-")
         let overPhoto = name.hasPrefix("which-")
         let hero = name.hasPrefix("met-") || name.hasPrefix("post-")
-        let light = map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
+        let light = popup ? 0.4 : map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
         if name.hasSuffix("-dark") {
             XCTAssertLessThan(bright, map || overPhoto ? 0.42 : 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
         } else if !camera {

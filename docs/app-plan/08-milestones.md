@@ -1543,6 +1543,28 @@ What landed before the list below is in the roadmap.
   their data (`10-lost.md`). No change to the API. Pictured in a
   simulator only (`home`, `home-search`, `home-folded`, `home-help`,
   `home-help-menu`, `home-help-responder`): not tried on a phone yet.
+- **Social, Profile, Friends and Add friends, the v4 design** (#232,
+  built 2026-12-02; `docs/ui-v4-spec.md`, §4, §10, §11, §16a–c). The
+  Social tab's first page is `SocialView.swift`: the profile pill and the
+  add-friends circle in regular glass, the achievements card (glass over
+  an orange glow) whose clear-glass pop-up dims the screen and grows out
+  of it (`AchievementsView.swift`, which was a page from a Profile row),
+  this month's podium with "Friends ›", and My posts as a grid. Profile
+  is pushed from the pill: the photo at 104 pt with a glass pencil, the
+  name and the username typed in place, the counters Cats, Posts and
+  Friends, Cats met, My proposals and the cases' rows, the settings with
+  coloured tiles (Language and Appearance, pages not designed yet;
+  Privacy, with Blocked people; App info), Sign out and Delete account.
+  Friends is one ranked list, the member's row tinted, a friend's menu
+  held down, the search pulled down; Add friends (`InviteView.swift`) is
+  a page with the invite card and its Share. A person's page has
+  Profile's layout without the settings. Earn shows the two rules the
+  server sends today, not the design's four. Left out, as the issue
+  says: the phone number and friends from contacts (an `Info.plist`
+  sentence, the owner's lane, and an API) and a search by username (an
+  API). No change to the API or the project. The walk reaches each page
+  by Social and the pill and keeps `social`, `achievements`, `profile`,
+  `friends` and `invite` (Add friends) in both looks.
 
 ---
 

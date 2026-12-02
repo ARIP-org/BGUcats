@@ -2,15 +2,22 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Profile (the web app's `Profile` in web/social/home.js, and its words):
-/// who is signed in, with the profile photo taken with the camera, chosen,
-/// replaced or removed from a menu on it; the display name and the
-/// username changed in their rows, the counters, My posts, My proposals, App info, Sign out, and Delete account
-/// last. The system's own `List`, fields, menu, camera, picker and alerts.
+/// Profile (docs/ui-v4-spec.md, §16a; the web app's `Profile` in
+/// web/social/home.js, and its words), pushed from Social's pill with the
+/// tab bar still there: the profile photo, 104 pt, with a glass pencil on
+/// it, taken with the camera, chosen, replaced or removed from its menu;
+/// the display name as a large title and "@username", each typed in
+/// place; the counters (Cats, Posts, opening My posts, and Friends,
+/// opening the friends page); the cats met; My proposals and the cases'
+/// rows; the settings with the system's coloured tiles (Language,
+/// Appearance, Privacy with Blocked people, App info); Sign out, and
+/// Delete account last. The system's own `List`, fields, menu, camera,
+/// picker and alerts.
 struct ProfileView: View {
     let world: World
     @ObservedObject var session: Session
-    let me: Me
+    /// The account when the page was opened; the page follows the session.
+    private let opening: Me
     @StateObject private var model: ProfileModel
 
     /// What the fields hold while they are typed in.
@@ -37,186 +44,203 @@ struct ProfileView: View {
     @State private var removeAsked = false
     /// Under UI tests: how many drawn pictures were handed out.
     @State private var drawn = 0
-    /// The Achievements row's numbers, read when Profile shows; nil until
-    /// they come, or when they could not be read (the row opens the page
-    /// all the same).
-    @State private var achieved: Achievements?
+    /// The member's posts and how many friends they have, read each time
+    /// the page shows; nil until they come, and the counter says "–".
+    @State private var mine: [Post]?
+    @State private var friendCount: Int?
+    /// The pages the counters and "Cats met" open.
+    @State private var showsPosts = false
+    @State private var showsFriends = false
+    @State private var showsCatsMet = false
 
     init(world: World, session: Session, me: Me) {
         self.world = world
         self.session = session
-        self.me = me
+        self.opening = me
         _model = StateObject(wrappedValue: ProfileModel(world: world, session: session))
         _name = State(initialValue: me.displayName)
         _username = State(initialValue: me.username ?? "")
     }
 
+    /// The account as the server last answered.
+    private var me: Me {
+        session.me ?? opening
+    }
+
     var body: some View {
-        NavigationStack {
-            List {
+        List {
+            Section {
+                header
+            }
+            .listRowBackground(Color.clear)
+
+            Section {
+                counters
+            }
+
+            if me.catsMet > 0 || !metCats.isEmpty {
                 Section {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 14) {
-                            photoMenu
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(me.displayName)
-                                    .font(.headline)
-                                if let username = me.username {
-                                    Text("@\(username)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                            .accessibilityElement(children: .combine)
-                            .accessibilityIdentifier("profile.me")
+                    catsMetRow
+                } header: {
+                    Button {
+                        showsCatsMet = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(ProfileWords.catsMet)
+                                .font(.headline)
+                            Image(systemName: "chevron.right")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.secondary)
                         }
-                        photoNotes
+                        .foregroundStyle(Color.primary)
                     }
-                    LabeledContent("Cats met", value: "\(me.catsMet)")
-                    LabeledContent("Encounters", value: "\(me.encounters)")
-                    if me.achievements {
-                        achievementsRow
-                    }
-                }
-
-                Section(ProfileWords.account) {
-                    nameRow
-                    usernameRow
-                }
-
-                Section {
-                    NavigationLink {
-                        MyPostsView(world: world, session: session)
-                    } label: {
-                        Label(ProfileWords.myPosts, systemImage: "square.grid.2x2")
-                    }
-                    .accessibilityIdentifier("row.my-posts")
-                    NavigationLink {
-                        AppInfoView(world: world)
-                    } label: {
-                        Label("App info", systemImage: "info.circle")
-                    }
-                    .accessibilityIdentifier("row.app-info")
-                    // After App info, so the rows above stay where the
-                    // walks find them.
-                    NavigationLink {
-                        MyProposalsView(world: world, session: session)
-                    } label: {
-                        Label(MyProposalsWords.title, systemImage: "pawprint")
-                    }
-                    .accessibilityIdentifier("row.my-proposals")
-                }
-
-                // A section of its own, below the two rows above, so they
-                // stay where the account's walk finds them.
-                Section {
-                    NavigationLink {
-                        FriendsView(world: world, session: session)
-                    } label: {
-                        Label(FriendsWords.title, systemImage: "person.2")
-                    }
-                    .accessibilityIdentifier("row.friends")
-                    NavigationLink {
-                        BlockedView(world: world)
-                    } label: {
-                        Label(BlockedWords.listTitle, systemImage: "hand.raised")
-                    }
-                    .accessibilityIdentifier("row.blocked")
-                    // Only for the small circle (`GET /me`'s `cases.member`):
-                    // for everyone else Profile is as it was. Last of its
-                    // section, so the rows above stay where the walks find them.
-                    if me.casesMember {
-                        NavigationLink {
-                            MyCasesView(world: world, session: session)
-                        } label: {
-                            Label(CasesWords.myCases, systemImage: "cross.case")
-                        }
-                        .accessibilityIdentifier("row.my-cases")
-                    }
-                    // Only for responders (`GET /me`'s `cases.responder`), after
-                    // My cases: the open cases, most urgent first (H3).
-                    if me.casesResponder {
-                        NavigationLink {
-                            ResponderCasesView(world: world, session: session)
-                        } label: {
-                            Label(CasesWords.toLookAt, systemImage: "stethoscope")
-                        }
-                        .accessibilityIdentifier("row.responder-cases")
-                    }
-                }
-
-                Section {
-                    Button("Sign out", role: .destructive) {
-                        session.signOut()
-                    }
-                    .accessibilityIdentifier("profile.sign-out")
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        world.trail.mark("account: delete asked")
-                        deleteAsked = true
-                    } label: {
-                        HStack {
-                            Text(ProfileWords.deleteAccount)
-                            if model.deleting {
-                                Spacer()
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .disabled(model.deleting)
-                    .accessibilityIdentifier("profile.delete-account")
+                    .buttonStyle(.plain)
+                    .textCase(nil)
+                    .accessibilityIdentifier("profile.cats-met")
                 }
             }
-            .navigationTitle("Profile")
-            // The system's confirmation, with the plan's sentence (D14).
-            // Deleting asks no terms: the API needs none for it.
-            .alert(ProfileWords.deleteTitle, isPresented: $deleteAsked) {
-                Button(ProfileWords.deleteAccount, role: .destructive) {
-                    Task { await model.deleteAccount() }
+
+            // What the member sent: the new cats proposed, and the cases
+            // for the small circle (`GET /me`'s `cases.member`) and the
+            // responders (`cases.responder`, H3); for everyone else, the
+            // proposals alone.
+            Section {
+                NavigationLink {
+                    MyProposalsView(world: world, session: session)
+                } label: {
+                    SettingsRow(title: MyProposalsWords.title, symbol: "pawprint.fill", color: .orange)
                 }
-                Button("Cancel", role: .cancel) {
-                    world.trail.mark("account: delete cancelled")
+                .accessibilityIdentifier("row.my-proposals")
+                if me.casesMember {
+                    NavigationLink {
+                        MyCasesView(world: world, session: session)
+                    } label: {
+                        SettingsRow(title: CasesWords.myCases, symbol: "cross.case.fill", color: .red)
+                    }
+                    .accessibilityIdentifier("row.my-cases")
                 }
-            } message: {
-                Text(ProfileWords.deleteBody)
-            }
-            // Removing the photo asks first, with the system's alert. It
-            // asks no terms: the API needs none for it.
-            .alert(ProfileWords.photoRemoveTitle, isPresented: $removeAsked) {
-                Button(ProfileWords.photoRemove, role: .destructive) {
-                    Task { await model.removePhoto() }
+                if me.casesResponder {
+                    NavigationLink {
+                        ResponderCasesView(world: world, session: session)
+                    } label: {
+                        SettingsRow(title: CasesWords.toLookAt, symbol: "stethoscope", color: .pink)
+                    }
+                    .accessibilityIdentifier("row.responder-cases")
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text(ProfileWords.photoRemoveBody)
             }
-            // The camera the scan uses, front first: what it hands over
-            // goes the way a chosen picture goes. Cancel changes nothing.
-            .fullScreenCover(isPresented: $camera) {
-                CameraView(front: true, took: { image in
-                    world.trail.mark("profile photo: taken")
-                    Task { await model.takePhoto(image) }
-                }, cancelled: {
-                    world.trail.mark("profile photo: camera cancelled")
-                }, close: {
-                    camera = false
-                })
-                .ignoresSafeArea()
+
+            // The settings (§16a), each with the system's coloured tile.
+            // Language and Appearance have no page designed yet.
+            Section {
+                NavigationLink {
+                    PlaceholderPage(title: ProfileWords.language, symbol: "globe")
+                } label: {
+                    SettingsRow(title: ProfileWords.language, symbol: "globe", color: .blue, value: ProfileWords.english)
+                }
+                .accessibilityIdentifier("row.language")
+                NavigationLink {
+                    PlaceholderPage(title: ProfileWords.appearance, symbol: "circle.lefthalf.filled")
+                } label: {
+                    SettingsRow(title: ProfileWords.appearance, symbol: "circle.lefthalf.filled", color: .indigo, value: appearance)
+                }
+                .accessibilityIdentifier("row.appearance")
+                NavigationLink {
+                    PrivacyView(world: world)
+                } label: {
+                    SettingsRow(title: ProfileWords.privacy, symbol: "hand.raised.fill", color: .blue)
+                }
+                .accessibilityIdentifier("row.privacy")
+                NavigationLink {
+                    AppInfoView(world: world)
+                } label: {
+                    SettingsRow(title: "App info", symbol: "info", color: .gray)
+                }
+                .accessibilityIdentifier("row.app-info")
             }
-            .alert("That did not work", isPresented: noteShown) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(model.note ?? "")
+
+            Section {
+                Button("Sign out", role: .destructive) {
+                    session.signOut()
+                }
+                .accessibilityIdentifier("profile.sign-out")
+            }
+
+            Section {
+                Button(role: .destructive) {
+                    world.trail.mark("account: delete asked")
+                    deleteAsked = true
+                } label: {
+                    HStack {
+                        Text(ProfileWords.deleteAccount)
+                        if model.deleting {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(model.deleting)
+                .accessibilityIdentifier("profile.delete-account")
             }
         }
-        // The Achievements row's numbers, while the flag is on: read each
-        // time Profile shows, as the web app's card each time Home does.
-        .task(id: me.achievements) {
-            guard me.achievements else { return }
-            if let answer = try? await world.backend.achievements() {
-                achieved = answer
+        .navigationTitle("Profile")
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationDestination(isPresented: $showsPosts) {
+            MyPostsView(world: world, session: session)
+        }
+        .navigationDestination(isPresented: $showsFriends) {
+            FriendsView(world: world, session: session)
+        }
+        .navigationDestination(isPresented: $showsCatsMet) {
+            PlaceholderPage(title: ProfileWords.catsMet, symbol: "cat")
+        }
+        // The system's confirmation, with the plan's sentence (D14).
+        // Deleting asks no terms: the API needs none for it.
+        .alert(ProfileWords.deleteTitle, isPresented: $deleteAsked) {
+            Button(ProfileWords.deleteAccount, role: .destructive) {
+                Task { await model.deleteAccount() }
+            }
+            Button("Cancel", role: .cancel) {
+                world.trail.mark("account: delete cancelled")
+            }
+        } message: {
+            Text(ProfileWords.deleteBody)
+        }
+        // Removing the photo asks first, with the system's alert. It
+        // asks no terms: the API needs none for it.
+        .alert(ProfileWords.photoRemoveTitle, isPresented: $removeAsked) {
+            Button(ProfileWords.photoRemove, role: .destructive) {
+                Task { await model.removePhoto() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(ProfileWords.photoRemoveBody)
+        }
+        // The camera the scan uses, front first: what it hands over
+        // goes the way a chosen picture goes. Cancel changes nothing.
+        .fullScreenCover(isPresented: $camera) {
+            CameraView(front: true, took: { image in
+                world.trail.mark("profile photo: taken")
+                Task { await model.takePhoto(image) }
+            }, cancelled: {
+                world.trail.mark("profile photo: camera cancelled")
+            }, close: {
+                camera = false
+            })
+            .ignoresSafeArea()
+        }
+        .alert("That did not work", isPresented: noteShown) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.note ?? "")
+        }
+        // The counters, each time the page shows: back from My posts or
+        // Friends, what changed there is counted.
+        .task {
+            if let page = try? await world.backend.myPosts() {
+                mine = page.posts
+            }
+            if let people = try? await world.backend.friends(period: .all) {
+                friendCount = people.filter { !$0.me }.count
             }
         }
         // The account as the server answered: the fields follow, but never
@@ -248,21 +272,121 @@ struct ProfileView: View {
         }
     }
 
-    /// "Achievements", with the web card's numbers ("120 points · 2
-    /// badges") once they are read; it opens the page either way.
-    private var achievementsRow: some View {
-        NavigationLink {
-            AchievementsView(world: world)
-        } label: {
-            LabeledContent {
-                Text(achieved.map(AchievementsWords.summary) ?? "")
-            } label: {
-                Label(AchievementsWords.title, systemImage: "trophy")
-            }
+    /// The photo, the name as a large title and "@username" under it, both
+    /// typed in place, and what the server said of each. One element for
+    /// VoiceOver and the walk, saying who is signed in, with the fields and
+    /// the photo's menu inside it.
+    private var header: some View {
+        VStack(spacing: 8) {
+            photoMenu
+                .padding(.bottom, 4)
+            nameField
+            usernameField
+            photoNotes
         }
-        .accessibilityLabel(AchievementsWords.title)
-        .accessibilityValue(achieved.map(AchievementsWords.summary) ?? "")
-        .accessibilityIdentifier("row.achievements")
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(me.username.map { "\(me.displayName), @\($0)" } ?? me.displayName)
+        .accessibilityIdentifier("profile.me")
+    }
+
+    /// Cats, Posts and Friends, three equal columns; Posts opens My posts
+    /// and Friends the friends page.
+    private var counters: some View {
+        HStack(spacing: 0) {
+            counter(ProfileWords.cats, me.catsMet)
+                .accessibilityIdentifier("profile.cats")
+            Divider()
+            Button {
+                showsPosts = true
+            } label: {
+                counter(ProfileWords.posts, mine?.count)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("row.my-posts")
+            Divider()
+            Button {
+                showsFriends = true
+            } label: {
+                counter(FriendsWords.title, friendCount)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("row.friends")
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func counter(_ title: String, _ value: Int?) -> some View {
+        VStack(spacing: 2) {
+            Text(value.map { "\($0)" } ?? "–")
+                .font(.title2.bold())
+                .monospacedDigit()
+                .foregroundStyle(Color.primary)
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityValue(value.map { "\($0)" } ?? "")
+    }
+
+    /// The cats the member's own posts are of, newest first, once each.
+    private var metCats: [MetCat] {
+        var seen = Set<String>()
+        var cats: [MetCat] = []
+        for post in mine ?? [] {
+            guard let cat = post.catName, !seen.contains(cat) else { continue }
+            seen.insert(cat)
+            cats.append(MetCat(name: cat, photo: post.photos.first?.thumb))
+        }
+        return cats
+    }
+
+    /// A row of round photos with names, the last "+N" for the cats met
+    /// that are not in it.
+    private var catsMetRow: some View {
+        let shown = Array(metCats.prefix(4))
+        let more = max(me.catsMet - shown.count, 0)
+        return HStack(alignment: .top, spacing: 12) {
+            ForEach(shown) { cat in
+                VStack(spacing: 6) {
+                    PhotoView(url: cat.photo, photos: world.photos)
+                        .frame(width: 56, height: 56)
+                        .clipShape(Circle())
+                    Text(cat.name)
+                        .font(.caption)
+                        .lineLimit(1)
+                }
+                .frame(width: 60)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(cat.name)
+            }
+            if more > 0 {
+                Circle()
+                    .fill(Color(.tertiarySystemFill))
+                    .frame(width: 56, height: 56)
+                    .overlay {
+                        Text("+\(more)")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(width: 60)
+                    .accessibilityLabel("+\(more)")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// The Settings app's look for a setting.
+    private var appearance: String {
+        switch world.look {
+        case .some(.dark): ProfileWords.dark
+        case .some(.light): ProfileWords.light
+        default: ProfileWords.system
+        }
     }
 
     /// The photo at the top, and the system's menu on it, in the web app's
@@ -295,7 +419,7 @@ struct ProfileView: View {
             AvatarView(
                 person: Person(userId: me.userId, username: me.username, displayName: me.displayName, avatar: me.avatar),
                 photos: world.photos,
-                size: 64
+                size: 104
             )
             .overlay {
                 if model.photoBusy {
@@ -306,10 +430,11 @@ struct ProfileView: View {
                 }
             }
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "pencil.circle.fill")
-                    .font(.title3)
-                    .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, .tint)
+                Image(systemName: "pencil")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 34, height: 34)
+                    .glassEffect(.regular, in: .circle)
                     .accessibilityHidden(true)
             }
         }
@@ -337,6 +462,7 @@ struct ProfileView: View {
             Text(note)
                 .font(.footnote)
                 .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
                 .accessibilityIdentifier("profile.photo-note")
             if model.photoRetry {
                 Button("Try again") {
@@ -350,12 +476,14 @@ struct ProfileView: View {
             Text(said)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .accessibilityIdentifier("profile.photo-said")
         }
         if me.avatarPending {
             Text(ProfileWords.photoChecking)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
                 .accessibilityIdentifier("profile.photo-pending")
         }
     }
@@ -386,71 +514,74 @@ struct ProfileView: View {
         }
     }
 
-    /// The display name, typed in place; under it, while the new one waits
-    /// to be checked, the web app's sentence, or why it was refused.
-    private var nameRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LabeledContent(ProfileWords.name) {
-                TextField(ProfileWords.namePlaceholder, text: $name)
-                    .multilineTextAlignment(.trailing)
-                    .textContentType(.nickname)
-                    .textInputAutocapitalization(.words)
-                    .submitLabel(.done)
-                    .focused($focus, equals: .name)
-                    .onSubmit { commit(.name) }
-                    .onChange(of: name) { _, now in
-                        if now.count > ProfileModel.nameLimit {
-                            name = String(now.prefix(ProfileModel.nameLimit))
-                        }
-                    }
-                    .accessibilityLabel(ProfileWords.nameLabel)
-                    .accessibilityIdentifier("profile.name")
+    /// The display name, a large title, typed in place: a tap on it edits
+    /// it. Under it, while the new one waits to be checked, the web app's
+    /// sentence, or why it was refused.
+    @ViewBuilder private var nameField: some View {
+        TextField(ProfileWords.namePlaceholder, text: $name)
+            .font(.largeTitle.bold())
+            .multilineTextAlignment(.center)
+            .textContentType(.nickname)
+            .textInputAutocapitalization(.words)
+            .submitLabel(.done)
+            .focused($focus, equals: .name)
+            .onSubmit { commit(.name) }
+            .onChange(of: name) { _, now in
+                if now.count > ProfileModel.nameLimit {
+                    name = String(now.prefix(ProfileModel.nameLimit))
+                }
             }
-            if let note = model.nameNote {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("profile.name-note")
-            } else if me.namePending {
-                Text(ProfileWords.nameChecking)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("profile.name-pending")
-            }
+            .accessibilityLabel(ProfileWords.nameLabel)
+            .accessibilityIdentifier("profile.name")
+        if let note = model.nameNote {
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("profile.name-note")
+        } else if me.namePending {
+            Text(ProfileWords.nameChecking)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("profile.name-pending")
         }
     }
 
-    /// The username, typed in place; under it, why it was refused, in the
+    /// "@username", typed in place; under it, why it was refused, in the
     /// web app's words, with the field keeping what was typed.
-    private var usernameRow: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            LabeledContent(ProfileWords.username) {
-                TextField(ProfileWords.username, text: $username)
-                    .multilineTextAlignment(.trailing)
-                    .textContentType(.username)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($focus, equals: .username)
-                    .onSubmit { commit(.username) }
-                    .onChange(of: username) { _, now in
-                        if now.count > ProfileModel.usernameLimit {
-                            username = String(now.prefix(ProfileModel.usernameLimit))
-                        }
+    @ViewBuilder private var usernameField: some View {
+        HStack(spacing: 0) {
+            Text(verbatim: "@")
+                .accessibilityHidden(true)
+            TextField(ProfileWords.username, text: $username)
+                .fixedSize()
+                .textContentType(.username)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.done)
+                .focused($focus, equals: .username)
+                .onSubmit { commit(.username) }
+                .onChange(of: username) { _, now in
+                    if now.count > ProfileModel.usernameLimit {
+                        username = String(now.prefix(ProfileModel.usernameLimit))
                     }
-                    .accessibilityIdentifier("profile.username")
-            }
-            if let note = model.usernameNote {
-                Text(note)
-                    .font(.footnote)
-                    .foregroundStyle(.red)
-                    .accessibilityIdentifier("profile.username-note")
-            } else if model.usernameSaved {
-                Text(ProfileWords.usernameSaved)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("profile.username-saved")
-            }
+                }
+                .accessibilityIdentifier("profile.username")
+        }
+        .font(.headline)
+        .foregroundStyle(.secondary)
+        if let note = model.usernameNote {
+            Text(note)
+                .font(.footnote)
+                .foregroundStyle(.red)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("profile.username-note")
+        } else if model.usernameSaved {
+            Text(ProfileWords.usernameSaved)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("profile.username-saved")
         }
     }
 
@@ -513,11 +644,80 @@ struct ProfileView: View {
     }
 }
 
+/// A row of the settings: the system's coloured tile with its symbol,
+/// the title, and the value when there is one, as the Settings app draws
+/// them.
+struct SettingsRow: View {
+    let title: String
+    let symbol: String
+    let color: Color
+    var value: String?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.white)
+                .frame(width: 29, height: 29)
+                .background(color, in: RoundedRectangle(cornerRadius: 7))
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(Color.primary)
+            Spacer(minLength: 8)
+            if let value {
+                Text(value)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// A page the design has not drawn yet (docs/ui-v4-spec.md, §17): its
+/// title and nothing else, in the system's words for an empty place.
+struct PlaceholderPage: View {
+    let title: String
+    let symbol: String
+
+    var body: some View {
+        ContentUnavailableView(title, systemImage: symbol, description: Text(ProfileWords.notDesigned))
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Privacy, from Profile's settings: Blocked people.
+private struct PrivacyView: View {
+    let world: World
+
+    var body: some View {
+        List {
+            Section {
+                NavigationLink {
+                    BlockedView(world: world)
+                } label: {
+                    SettingsRow(title: BlockedWords.listTitle, symbol: "hand.raised.fill", color: .red)
+                }
+                .accessibilityIdentifier("row.blocked")
+            }
+        }
+        .navigationTitle(ProfileWords.privacy)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A cat in Profile's "Cats met": its name and a photo of it from one of
+/// the member's posts.
+private struct MetCat: Identifiable {
+    let name: String
+    let photo: URL?
+
+    var id: String { name }
+}
+
 /// The web app's words for the profile (web/i18n/en.json), and the plan's
 /// for deleting an account (docs/app-plan/DECISIONS.md, D14), which the
 /// web app does not have yet. A Linux test holds them to both.
 enum ProfileWords {
-    static let account = "Account"
     static let name = "Name"
     static let nameLabel = "Display name"
     static let namePlaceholder = "Your name"
@@ -546,6 +746,19 @@ enum ProfileWords {
     static let deleteAccount = "Delete account"
     static let deleteTitle = "Delete your account?"
     static let deleteBody = "Your posts, badges, points and friends will be removed for good. The cat photos you took stay with the cats' records, with nothing left that points to you."
+    /// The design's words for the page (docs/ui-v4-spec.md, §16a), which
+    /// the web app does not have.
+    static let cats = "Cats"
+    static let posts = "Posts"
+    static let catsMet = "Cats met"
+    static let language = "Language"
+    static let english = "English"
+    static let appearance = "Appearance"
+    static let system = "System"
+    static let dark = "Dark"
+    static let light = "Light"
+    static let privacy = "Privacy"
+    static let notDesigned = "This page is not designed yet."
 }
 
 /// What the profile sends, and what it says when the server refuses.

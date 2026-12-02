@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Friends (`GET /friends`; the web app's `Friends` in
-/// web/social/friends.js, and its words), opened from Profile: who found the
-/// most cats this month or in all, as a podium of the first three (the
-/// member among them), then every friend with a search over the list the
-/// phone already holds. Each friend's menu removes them, blocks them or
-/// reports them; a row or a place on the podium opens their page
-/// (`PersonView`). "Invite friends" is always there and opens the invite
-/// sheet (`InviteView`). The system's own `List`, segmented `Picker`,
-/// search field, `Menu` and alerts.
+/// Friends (docs/ui-v4-spec.md, §16b; `GET /friends`, and the web app's
+/// words from its `Friends` in web/social/friends.js), pushed from Social's
+/// card or Profile's Friends: who found the most cats this month or in
+/// all, as one ranked list, the member's own row tinted orange. A row opens
+/// the person's page (`PersonView`); held down, a friend's row offers
+/// Remove from friends, Block and Report. The circle in the bar opens Add
+/// friends (`InviteView`). The search over the list the phone already
+/// holds is pulled down from under the bar. The system's own `List`,
+/// segmented `Picker`, search field, context menu and alerts.
 struct FriendsView: View {
     let world: World
     let session: Session
@@ -17,7 +17,7 @@ struct FriendsView: View {
     @State private var search = ""
     /// The person whose page is open.
     @State private var opened: Person?
-    /// The invite sheet is up.
+    /// Add friends is open.
     @State private var inviting = false
 
     init(world: World, session: Session) {
@@ -36,14 +36,11 @@ struct FriendsView: View {
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("friends.period")
             }
-            inviteSection
+            .listRowBackground(Color.clear)
+            .listRowInsets(EdgeInsets())
+            noteSection
             if model.loaded {
-                Section {
-                    Podium(people: Array(model.people.prefix(3)), photos: world.photos) { person in
-                        opened = person
-                    }
-                }
-                friendsSection
+                rankedSection
             }
         }
         .overlay {
@@ -69,11 +66,20 @@ struct FriendsView: View {
         }
         .navigationTitle(FriendsWords.title)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: FriendsWords.search)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(InviteWords.pageTitle, systemImage: "person.crop.circle.badge.plus") {
+                    inviting = true
+                }
+                .accessibilityIdentifier("friends.invite")
+            }
+        }
+        // Hidden until the list is pulled down (§16b).
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: FriendsWords.search)
         .navigationDestination(item: $opened) { person in
             PersonView(world: world, session: session, person: person)
         }
-        .sheet(isPresented: $inviting) {
+        .navigationDestination(isPresented: $inviting) {
             InviteView(world: world, session: session) { person in
                 model.befriended(person)
                 Task { await model.load(period) }
@@ -111,89 +117,93 @@ struct FriendsView: View {
         }
     }
 
-    /// "Invite friends", always; the web app's note while the member has
-    /// no friend; and, after a link pasted, who is a friend now.
-    private var inviteSection: some View {
-        Section {
-            Button {
-                inviting = true
-            } label: {
-                Label(InviteWords.title, systemImage: "person.badge.plus")
-            }
-            .accessibilityIdentifier("friends.invite")
-            if let added = model.added {
-                Text(added)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("friends.added")
-            }
-        } footer: {
-            if model.loaded && model.people.allSatisfy(\.me) {
-                Text(InviteWords.note)
-                    .accessibilityIdentifier("friends.invite-note")
-            }
-        }
-    }
-
-    /// Every friend (the member is on the podium only), filtered by the
-    /// search; the web app's words when there is nobody, or nobody matches.
-    @ViewBuilder private var friendsSection: some View {
-        let friends = model.people.filter { !$0.me }
-        if friends.isEmpty {
+    /// After a link pasted, who is a friend now; while the member has no
+    /// friend, the web app's sentence for it.
+    @ViewBuilder private var noteSection: some View {
+        let alone = model.loaded && model.people.allSatisfy(\.me)
+        if model.added != nil || alone {
             Section {
-                Text(FriendsWords.empty)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("friends.empty")
-            }
-        } else {
-            let listed = friends.filter { FriendsModel.matches($0.person, search) }
-            Section {
-                ForEach(listed) { friend in
-                    row(friend)
-                }
-                if listed.isEmpty {
-                    Text(FriendsWords.fill(FriendsWords.noMatch, ["search": search.trimmingCharacters(in: .whitespaces)]))
+                if let added = model.added {
+                    Text(added)
                         .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("friends.none")
+                        .accessibilityIdentifier("friends.added")
                 }
-            } header: {
-                HStack {
-                    Text(FriendsWords.all)
-                    Spacer()
-                    Text(FriendsWords.plural(FriendsWords.countOne, FriendsWords.countOther, friends.count))
+                if alone {
+                    Text(FriendsWords.empty)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("friends.empty")
                 }
             }
         }
     }
 
-    /// A friend: face, name, "@username · found 3 cats", opening their
-    /// page; and their menu, Report last and red.
-    private func row(_ friend: Friend) -> some View {
+    /// Everyone, the member among them, in the server's order, filtered by
+    /// the search; a rank is the place in the whole list, searched or not.
+    @ViewBuilder private var rankedSection: some View {
+        let ranked = model.people.enumerated().map { RankedFriend(rank: $0.offset + 1, friend: $0.element) }
+        let listed = ranked.filter { FriendsModel.matches($0.friend.person, search) }
+        Section {
+            ForEach(listed) { entry in
+                row(entry.friend, rank: entry.rank)
+            }
+            if listed.isEmpty {
+                Text(FriendsWords.fill(FriendsWords.noMatch, ["search": search.trimmingCharacters(in: .whitespaces)]))
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("friends.none")
+            }
+        }
+    }
+
+    /// A place in the list: the rank (the first orange), the face, the
+    /// name and "@username", and the cats found with a small orange paw.
+    /// The member's row is tinted orange and their name is orange. Held
+    /// down, a friend's row has their menu, Report last and red.
+    private func row(_ friend: Friend, rank: Int) -> some View {
         let name = friend.person.shownName
-        let found = FriendsWords.plural(FriendsWords.foundOne, FriendsWords.foundOther, friend.found)
-        let under = friend.person.username.map { "@\($0) · \(found)" } ?? found
-        return HStack(spacing: 12) {
-            Button {
-                opened = friend.person
-            } label: {
-                HStack(spacing: 12) {
-                    AvatarView(person: friend.person, photos: world.photos, size: 46)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(name)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(Color.primary)
-                        Text(under)
+        let cats = FriendsWords.plural(FriendsWords.catsOne, FriendsWords.catsOther, friend.found)
+        let said = [
+            "\(rank). \(FriendsWords.nameOf(friend))",
+            friend.person.username.map { "@\($0)" },
+            cats,
+        ].compactMap { $0 }.joined(separator: ", ")
+        return Button {
+            opened = friend.person
+        } label: {
+            HStack(spacing: 12) {
+                Text("\(rank)")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(rank == 1 ? Color.orange : Color.secondary)
+                    .frame(minWidth: 22)
+                AvatarView(person: friend.person, photos: world.photos, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(friend.me ? Color.orange : Color.primary)
+                        .lineLimit(1)
+                    if let username = friend.person.username {
+                        Text("@\(username)")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    Spacer(minLength: 0)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 8)
+                HStack(spacing: 4) {
+                    Text("\(friend.found)")
+                        .font(.headline)
+                        .monospacedDigit()
+                        .foregroundStyle(Color.primary)
+                    Image(systemName: "pawprint.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(friend.person.username.map { "\(name), @\($0), \(found)" } ?? "\(name), \(found)")
-            .accessibilityIdentifier("friend.\(friend.id)")
-
-            Menu {
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .contextMenu {
+            if !friend.me {
                 Button(FriendsWords.remove, systemImage: "person.badge.minus") {
                     model.toRemove = friend.person
                 }
@@ -203,23 +213,29 @@ struct FriendsView: View {
                 Button(FriendsWords.report, systemImage: "flag", role: .destructive) {
                     model.reporting = friend.person
                 }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
-            .foregroundStyle(.secondary)
-            .accessibilityLabel(FriendsWords.fill(FriendsWords.optionsFor, ["name": name]))
-            .accessibilityIdentifier("friend.menu.\(friend.id)")
         }
+        .listRowBackground(friend.me ? Color.orange.opacity(0.12) : nil)
+        .accessibilityLabel(said)
+        .accessibilityHint(friend.me ? "" : FriendsWords.fill(FriendsWords.optionsFor, ["name": name]))
+        .accessibilityIdentifier("friend.\(friend.id)")
     }
 }
 
-/// The first three, the first in the middle with a crown, each with their
-/// face and "N cats"; a tap opens their page. A place nobody holds is left
+/// A friend and their place in the whole list.
+private struct RankedFriend: Identifiable {
+    let rank: Int
+    let friend: Friend
+
+    var id: String { friend.id }
+}
+
+/// Social's podium (docs/ui-v4-spec.md, §10): the first three, the first
+/// in the middle, each with their face, name and cats found, on a block
+/// whose height is their place; the first's block orange, the member
+/// "You" in orange. A tap opens their page. A place nobody holds is left
 /// empty.
-private struct Podium: View {
+struct FriendsPodium: View {
     let people: [Friend]
     let photos: Photos
     let open: (Person) -> Void
@@ -231,7 +247,7 @@ private struct Podium: View {
             place(3)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
+        .padding(.top, 4)
     }
 
     @ViewBuilder private func place(_ place: Int) -> some View {
@@ -243,30 +259,33 @@ private struct Podium: View {
                 open(friend.person)
             } label: {
                 VStack(spacing: 6) {
-                    if place == 1 {
-                        Image(systemName: "crown.fill")
-                            .foregroundStyle(.yellow)
-                    }
-                    AvatarView(person: friend.person, photos: photos, size: place == 1 ? 56 : 48)
+                    AvatarView(person: friend.person, photos: photos, size: place == 1 ? 56 : 46)
                     Text(name)
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color.primary)
+                        .foregroundStyle(friend.me ? Color.orange : Color.primary)
                         .lineLimit(1)
-                    Text(cats)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 3) {
+                        Text("\(friend.found)")
+                            .font(.caption.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "pawprint.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.orange)
+                    }
                     RoundedRectangle(cornerRadius: 10)
-                        .fill(Color.accentColor.opacity(place == 1 ? 0.35 : 0.2))
+                        .fill(place == 1 ? Color.orange : Color(.tertiarySystemFill))
                         .frame(height: place == 1 ? 72 : place == 2 ? 52 : 38)
                         .overlay {
                             Text("\(place)")
                                 .font(.title3.weight(.bold))
-                                .foregroundStyle(Color.primary)
+                                .foregroundStyle(place == 1 ? Color.white : Color.primary)
                         }
                 }
                 .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .accessibilityLabel("\(place). \(name), \(cats)")
             .accessibilityIdentifier("podium.\(place)")
         } else {
