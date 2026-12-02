@@ -357,7 +357,9 @@ defined, one iOS version, nothing that signs.
   says which cat (or a new one); from "Ready" until then they are kept
   on the phone as a draft beside the queue (`Outbox.keepDraft`, its own
   `draft/` folder), so an app iOS closes while "Which cat is it?" is up
-  opens Scan on them again at the next launch. Then **the cat met**, with the photo
+  opens Scan on them again at the next launch. Retake drops the draft:
+  on the camera photos are taken out and added, and the next Ready keeps
+  them as they are then. Then **the cat met**, with the photo
   just taken across the top, its name, likes and grade, what is known
   of it, "Met by: You, Just now", the upload line (why a photo is
   retrying, said in words) and, for the cases' circle, the case line.
