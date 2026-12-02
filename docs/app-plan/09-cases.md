@@ -375,7 +375,8 @@ which stays the admins' until the next piece (it edits `CLAUDE.md`'s
 rule, in the owner's lane); an admin's view is a responder's of before.
 The first member other than the reporter to read a `sent` case's page
 makes it `seen` by itself, in a conditional write. "I'm going" (`PUT`
-and `DELETE /cases/{id}/going`, `goingBy`) moves a `sent` or `seen` case
+and `DELETE /cases/{id}/going`, `goingBy`), never the reporter's
+(`own_case`, so the names going never say who reported it), moves a `sent` or `seen` case
 to `going` the first time and never back. "The cat is OK" (`PUT` and
 `DELETE /cases/{id}/ok`, `okBy`), never the reporter's (`own_case`):
 the second different person's closes the case as `ok`, its place
