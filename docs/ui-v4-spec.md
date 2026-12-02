@@ -1,7 +1,10 @@
 # BGU Cats — UI v4 build spec (SwiftUI, iOS 26+)
 
 > For the builder agent. Put this file in the repo at `docs/ui-v4-spec.md`. It replaces the v2 and v3 specs.
-> Work one task per PR (see §17). Every PR needs the evidence listed in §18.
+> Work in the order of §17, up to three of its tasks to a pull request when
+> they belong together (CLAUDE.md, "Workflow": one issue is a feature of up
+> to three parts, the owner's rule of 2026-11-30, which wins over this
+> file's "one task per PR"). Every PR needs the evidence listed in §18.
 
 > Added to the repository on 2026-12-01 from the owner's file, as it asks.
 > The people in its examples are the UI tests' made-up ones (`StandInBackend`):
@@ -351,7 +354,7 @@ Pushed from Social (Friends card) or Profile (Friends stat).
   - Before access is granted, this section is one row "Find friends from contacts ›" → system permission.
   - Numbers are only matched, never stored.
 
-## 17. Tasks (one PR each, in order)
+## 17. Tasks (in order; up to three to a pull request, CLAUDE.md)
 
 1. **Shell + native tab bar**, Scan as action (§3). Evidence: tab bar on Feed, Gallery and Cat profile; minimized circle; Scan cover with the tab unchanged.
 2. **Top bars + feed tabs + scroll collapse** (§4, §5 tabs).
