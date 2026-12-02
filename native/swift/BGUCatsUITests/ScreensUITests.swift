@@ -2374,6 +2374,7 @@ final class ScreensUITests: XCTestCase {
         find(app, "scan.gallery").tap()
         expect(app, "scan.count", "6 photos")
         XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "scan.mark.gallery").count, 2, "The two gallery photos are not marked. \(onScreen(app))")
+        within(app, ["scan.close", "scan.send", "scan.take", "scan.flip", "scan.gallery"])
         keep(app, "camera-photos-\(look)")
 
         // One can be taken out before "Ready".
@@ -2409,6 +2410,7 @@ final class ScreensUITests: XCTestCase {
         // five go on.
         expect(app, "met.name", "Shachor")
         XCTAssertTrue(find(app, "met.done").exists && find(app, "met.post").exists, "The cat met has no Done or Post. \(onScreen(app))")
+        within(app, ["met.back", "met.name", "met.done", "met.post"])
         let retrying = find(app, "scan.retrying")
         XCTAssertTrue(retrying.waitForExistence(timeout: patience), "A failed upload is not said on screen. \(onScreen(app))")
         // Its words, read at once: asked for after the retry, the line is
@@ -2684,6 +2686,17 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(asked.contains { $0.hasPrefix("complete ") }, "The photo was not sent: \(asked)")
         XCTAssertFalse(asked.contains { $0.hasPrefix("pick") || $0.hasPrefix("proposal") || $0.hasPrefix("post") }, "Photos with no cat said made a pick, a proposal or a post: \(asked)")
         third.terminate()
+    }
+
+    /// Each element lies inside the screen: a photo scaled to fill once made
+    /// the cat met wider than the phone, its buttons past both edges, and
+    /// nothing failed but the reviewer's eye on the pictures (#233).
+    private func within(_ app: XCUIApplication, _ ids: [String]) {
+        let screen = app.windows.firstMatch.frame
+        for id in ids {
+            let frame = find(app, id).frame
+            XCTAssertTrue(screen.contains(frame), "\(id) runs past the screen's edge: \(frame) in \(screen). \(onScreen(app))")
+        }
     }
 
     /// A menu's choice: the picker, then the item, found by its words.
