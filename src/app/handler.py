@@ -2587,6 +2587,9 @@ def _cases_info(user, role, **_):
         "stopped": stopped,
         "number": call_info["number"] if call_info else None,
         "label": call_info["label"] if call_info else None,
+        # Who reads an open case's exact place (CA3), so the form can say
+        # it before sending without guessing which server it talks to.
+        "placeShownTo": cases.PLACE_SHOWN_TO,
     }
 
 
@@ -2697,10 +2700,12 @@ def case_view(item, settings, viewer_id=None, admin=False):
     Every member: the photos, what is wrong, the words, urgency, `canStay`,
     the cat, the status and its history with when, `waiting`, the
     messages, who said "I'm going" and "The cat is OK" (by their name in
-    the app), and how it ended. Who reported it (`reporter`) and who made
-    each change are an admin's alone; so is the exact place, until the
-    next issue shows it to every member (CLAUDE.md's rule). An admin's
-    view is the whole case, as a responder's was."""
+    the app), how it ended, and where the cat was seen (`place`: exactly
+    as the phone gave it while the case is open, rounded with no accuracy
+    once it is closed, none once deleted; the owner's CA3 of 2026-12-01,
+    CLAUDE.md's one exception to rounding). Who reported it (`reporter`)
+    and who made each change are an admin's alone. An admin's view is
+    the whole case, as a responder's was."""
     gallery = set(item.get("galleryPhotoIds") or ())
     messages = _case_messages(item["caseId"])
     history = item.get("history") or []
@@ -2750,6 +2755,10 @@ def case_view(item, settings, viewer_id=None, admin=False):
         "ok": [w for w in map(who, oks) if w],
         "okByMe": bool(viewer_id) and viewer_id in oks,
         "mine": bool(viewer_id) and item.get("reporterId") == viewer_id,
+        # Every member, the reporter too (CA3): the exact place while the
+        # case is open; the close rounded it and the delete erased it in
+        # the stored item, so what is stored is what is shown. Never logged.
+        "place": _place_view(item.get("place")),
         # "a member": who reported it is an admin's to see.
         "reporter": None,
     }
@@ -2769,9 +2778,6 @@ def case_view(item, settings, viewer_id=None, admin=False):
             for h in history
         ]
         view["falseReports"] = _false_reports_before(item)
-        # The exact place the phone gave, while the case is open; rounded
-        # once it is closed (CA3). Only ever in an admin's view, here.
-        view["place"] = _place_view(item.get("place"))
     return view
 
 
@@ -2790,8 +2796,8 @@ def _create_case(user, role, body, **_):
     are not stopped. Its id is made on the phone, so the same request
     again answers the same case. It points at the caller's own encounter
     (CA3) and writes nothing to the dataset. It may hold the exact place
-    the phone gave (`place`, CA3), stored as sent, shown to admins only
-    here, and rounded when the case closes; the encounter keeps its own
+    the phone gave (`place`, CA3), stored as sent, shown to every member
+    while the case is open, and rounded when the case closes; the encounter keeps its own
     rounded place as before. Never logged. Moderation never holds it
     (CA8): nothing here waits on a check."""
     _require_cases(user)
