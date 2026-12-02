@@ -8,10 +8,13 @@ the phone as it lands. **It is being redrawn to the owner's v4 design**
 the system's own bar tinted orange; Scan opens over everything as a task
 with an end; the cats' gallery is pushed from Feed, and Social holds the
 member's pill, achievements, friends and posts, with Profile, Friends
-and Add friends pushed from it. Built so far: the frame, signing in, Home (Feed) with the feed
-(posts, their photos, the area where the cat was met, a like, the terms asked before the first like,
+and Add friends pushed from it. Built so far: the frame, signing in, Home (Feed, v4:
+a pinned row of glass with the gallery, "Search" and "+", folding as the
+feed scrolls, and two tabs, Feed and Help needed) with the feed
+(posts, their photos, the cat each names, a like, the terms asked before the first like,
 a post's menu: Delete on one's own, Report on anyone else's, the
-author opening their page, and friends' votes on a cat's name), Scan a
+author opening their page, and friends' votes on a cat's name) and
+Help needed (the open cases the member may see, as emergency cards), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
@@ -51,6 +54,7 @@ for both sides.
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `VoteCard.swift` | the feed's card of friends' votes on a cat's name, and its words |
+| `HelpNeeded.swift` | Feed's Help needed: the open cases it reads (`HelpModel`), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
@@ -271,18 +275,62 @@ defined, one iOS version, nothing that signs.
   the same thank you. Neither asks for the terms: the API does not. The
   trail says "post: deleted" and "report: sent (spam)", never which post
   or what the note said.
-- **A post's card says where the cat was met** (the web card's
-  `post-place` in `web/social/feed.js`). When the card from the API
-  carries `region` (the server sends it to the author and their friends
-  alone), the line under the name reads "@name · when", the system's
-  pin and the area's name from `Campus.places` (the copy of
-  `web/regions.json`), in English. No `region`, or an id this app does
-  not know: nothing at all, never the raw id (`Post.area`). It is text,
-  not a button: there is no map here yet. The line is one element, read
-  "@name · when, at {area}" (`PostCard.spoken`), under
-  `post.when.{postId}`. The stand-in's first post has one, the second
-  none, the third an id that is not a place; the walk holds all three.
-  The trail gains nothing, and neither does the privacy manifest.
+- **Feed is the v4 design** (`docs/ui-v4-spec.md`, §4, §5; #230). No
+  navigation title: a row pinned with `.safeAreaInset(edge: .top)`, of
+  regular glass only: a 44 pt circle (`square.grid.2x2.fill`) that
+  pushes the gallery (`feed.gallery`), the "Search" pill, and a 44 pt
+  "+" (`feed.new`). The search filters the cards on the phone, a post by
+  its cat or its words, a vote card by its cat or the name voted for, a
+  case by its title, cat or words; while it is used no further page is
+  read. "+" opens Scan (the composer is reached from Scan until the
+  camera flow's pull request), and on Help needed it is a menu: "Report
+  emergency" (Scan in its case mode, `ScanView(asCase:)`, for whoever
+  may open a case; the mode rides in the cover's item, `ScanOpening`) and "Report missing", a placeholder page titled with
+  its name (not designed yet). **Scrolling folds the row** (`BarFold`,
+  §4's phase 1): after more than 24 pt down past the last change of
+  direction once above 60 pt; open again at 8 pt or less or after more
+  than 24 pt up; the design's spring, a 0.2 s cross-fade with Reduce
+  Motion. Folded, the pill is a magnifier joined to "+" in one piece of
+  glass (`GlassEffectContainer`, `glassEffectID`, `glassEffectUnion`;
+  both pieces capsules, since a union is drawn in its pieces' shape and
+  two circles came out as one empty circle between the glyphs), the
+  tabs fade up 20 pt, and the solid header gives way to a soft scroll
+  edge. **Two tabs under the row**, Feed and Help needed, `.headline`,
+  the chosen one primary with a 3 pt line as wide as its word that
+  slides (`matchedGeometryEffect`), a red dot after Help needed while a
+  case is open. Help needed is there only for whoever may see cases
+  (`cases.member` or `cases.responder`): Feed reads them once as it
+  opens, for the dot, and again when the tab is chosen or pulled.
+  **The post card** (`26:248`): the author's photo, "{name} met {cat}"
+  with the cat in orange and a button to its page on Feed's stack
+  (`post.cat.{postId}`; not on a cat's own page, and not for a new cat
+  an admin has not confirmed), the time alone ("2 hr. ago", "Just now";
+  never a place, though the server still sends `region` to the author
+  and their friends, and `Post.area` still reads it), the ellipsis menu;
+  the photos 4:5 with corners of 28 and the cat's name on a glass chip;
+  the like; the words. Today's identifiers stay (`like.`, `author.`,
+  `author.name.`, `menu.`, `post.when.`, `post.state.`). **Help needed**
+  (`HelpModel`): a responder reads every open case (`GET
+  /cases?state=open`), anyone else in the circle their own (`GET
+  /cases/mine`), the open ones, newest first. **The emergency card**
+  (`26:274`, no photo, `case.{caseId}`): the red "EMERGENCY" tag and how
+  long ago ("12 min"; no distance: the phone's place is not read here),
+  a title from the first kind ("Injured cat"), "Possibly {cat} ›" to the
+  cat's page, the words, a green "On the way" once a responder said so
+  (the API says that someone is going, not how many), and the actions:
+  "I can help" (red, prominent glass) and the map (Apple's Maps at the
+  exact place) for a responder alone, who sees that place on the case's
+  page already; Share (the title and the cat, never a place) for
+  everyone. A tap opens the case's page, a responder's for a responder.
+  The trail says "help: 3 open", "feed: help needed", "help: opened a
+  case", "feed: opened a cat", "feed: report emergency", "feed: report
+  missing", never which. No change to the API. The walk, as launches of
+  the cases' and the responders' tests (the step holds eighteen tests,
+  seventeen before this): the search, the fold, a post's cat, Help
+  needed with its dot and three cards, a case opened, both menu items;
+  and a responder's "I can help". Feed's read of the cases at the start
+  is passed over where a flow's first call is checked
+  (`ScreensUITests.feedReads`).
 - **Friends' votes on a name, in the feed** (`VoteCard.swift`; the web
   app's `VoteCard` in `web/social/feed.js`, and its `vote.*` words).
   `GET /feed` sends posts and vote cards mixed (`type: "vote"`, one per
@@ -315,7 +363,7 @@ defined, one iOS version, nothing that signs.
 - **A post's author opens their page** (`openAuthor` in
   `web/social/feed.js`): on Home and on a cat's page, the author's photo
   ("Open {name}'s page") and name are each a button that pushes
-  `PersonView` on the stack, and "@name · when" stays text; one's own post opens one's own page with
+  `PersonView` on the stack, and the time stays text; one's own post opens one's own page with
   "This is you", as on the web. On a person's page and in My posts the
   author is not a link: their page is already open, or it is the
   member's own list. The trail says "feed: opened an author" or "cat:

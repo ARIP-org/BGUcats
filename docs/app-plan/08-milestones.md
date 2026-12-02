@@ -1525,6 +1525,24 @@ What landed before the list below is in the roadmap.
   change to the API or the project. Pictured in a simulator only
   (`profile-photo-taken`, `profile-photo-menu`): the real camera not
   tried on a phone yet.
+- **Feed, the v4 design: the top bar, Feed and Help needed, the cards**
+  (#230, built 2026-12-02; `docs/ui-v4-spec.md`, §4 and §5, on the
+  Swift app). Feed has no title: a pinned row of regular glass (the
+  gallery, "Search" filtering the cards on the phone, "+"), folding as
+  the feed scrolls down (§4's phase 1); under it Feed and Help needed,
+  with a sliding line under the chosen one and a red dot while a case
+  is open. "+" opens Scan until the composer is reached from Feed; on
+  Help needed it is "Report emergency" (Scan in its case mode) and
+  "Report missing" (a placeholder: not designed yet). The post card is
+  the design's encounter: "{name} met {cat}", the cat opening its page,
+  the time alone (the area #174 showed is gone: §1, no place names),
+  photos 4:5. Help needed holds the open cases the member may see (a
+  responder all, anyone else in the circle their own; nothing, and no
+  tab, outside it), as emergency cards with no photo and no place; "I
+  can help" and the map are a responder's. Missing animals wait for
+  their data (`10-lost.md`). No change to the API. Pictured in a
+  simulator only (`home`, `home-search`, `home-folded`, `home-help`,
+  `home-help-menu`, `home-help-responder`): not tried on a phone yet.
 - **Social, Profile, Friends and Add friends, the v4 design** (#232,
   built 2026-12-02; `docs/ui-v4-spec.md`, §4, §10, §11, §16a–c). The
   Social tab's first page is `SocialView.swift`: the profile pill and the
@@ -1627,6 +1645,26 @@ with its milestones: **cases** for a cat that is hurt or sick
   `cases` flag once that is deployed.
   What needs a clock (the 30-minute reminder, the reporter's push at two
   hours) is a question to the owner.
+  **H6, first piece (#235, built 2026-12-02): open to every member,** in
+  the member API. No circle and no responders: with the `cases` flag on,
+  every member opens a case, lists the open and closed ones and reads
+  any, with who is going and who said the cat is OK by their names, but
+  not who reported it, who changed it or the place (an admin reads all
+  of it). The first other member to read a `sent` case makes it `seen`.
+  "I'm going" (`PUT`/`DELETE /cases/{id}/going`) moves it to `going`;
+  "The cat is OK" (`PUT`/`DELETE /cases/{id}/ok`) from two people other
+  than the reporter closes it as `ok`, place rounded, in the one write;
+  an admin closes alone with any outcome (`/status`, now admins only).
+  Every member writes on a case; the reporter's messages name nobody.
+  The reporter deletes their case (`DELETE /cases/{id}`): a tombstone
+  off every list, its place erased, its messages deleted, still one of
+  the day's three. `GET /me`'s `cases` keeps `member` and `responder`
+  for the iPhone app until H7, and says `open`. The desk's People screen
+  lost its two switches; `casesMember`, `casesResponder` and the
+  responders' pointer are retired. A new case is told to the admins
+  until the volunteers' switch comes. Next in H6: the exact place to
+  every member (the owner's lane, `CLAUDE.md`'s rule), then the
+  volunteers' switch and Report on a case. H7 is the iPhone app's.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.

@@ -299,6 +299,9 @@ struct Post: Equatable, Identifiable {
     /// The campus area it was met in, a place's id (`region` on the card;
     /// the server sends it to the author and their friends alone).
     var region: String? = nil
+    /// The cat's id (`cat.catId` on the card), which its name on the card
+    /// opens; nil when the card carries none.
+    var catId: String? = nil
 
     /// The area's name in the web app's words (web/regions.json), if it is
     /// a campus place this app knows; nil otherwise, and the card shows
@@ -843,7 +846,8 @@ enum Read {
             mine: (json["mine"] as? Bool) ?? false,
             state: text(json["state"]),
             heldForNewCat: text((json["proposal"] as? [String: Any])?["status"]) == "open",
-            region: text(json["region"])
+            region: text(json["region"]),
+            catId: text((json["cat"] as? [String: Any])?["catId"])
         )
     }
 

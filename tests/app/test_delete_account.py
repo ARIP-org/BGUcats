@@ -210,13 +210,8 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=THIRD,
         )
     )
-    # A case for the cat of the third encounter (H1): HELPER is in the
-    # circle, and a made-up number is set.
-    campus["social"].update_item(
-        Key={"PK": f"USER#{ids[HELPER]}", "SK": "PROFILE"},
-        UpdateExpression="SET casesMember = :on",
-        ExpressionAttributeValues={":on": True},
-    )
+    # A case for the cat of the third encounter (H1): every member opens
+    # one (H6), and a made-up number is set.
     ok(desk_call("PUT", "/api/cases/settings", {"number": "555 0100", "label": "Made up"}))
     ok(
         call(
@@ -235,8 +230,8 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=HELPER,
         )
     )
-    # On their case they wrote a message, and the admin (a responder with
-    # the flag on) answered and saw it (H1, third piece).
+    # On their case they wrote a message, and the admin answered and, by
+    # reading it, saw it (H6).
     ok(
         call(
             "POST",
@@ -253,13 +248,9 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=ADMIN,
         )
     )
-    ok(call("PUT", f"/api/v1/cases/{CASE}/status", {"status": "seen"}, email=ADMIN))
-    # And as a responder they moved on, and wrote on, the admin's case.
-    campus["social"].update_item(
-        Key={"PK": f"USER#{ids[HELPER]}", "SK": "PROFILE"},
-        UpdateExpression="SET casesResponder = :on",
-        ExpressionAttributeValues={":on": True},
-    )
+    ok(call("GET", f"/api/v1/cases/{CASE}", email=ADMIN))
+    # And on the admin's case they said "I'm going" and "The cat is OK",
+    # and wrote on it.
     ok(
         call(
             "POST",
@@ -275,7 +266,8 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=ADMIN,
         )
     )
-    ok(call("PUT", f"/api/v1/cases/{ADMINS_CASE}/status", {"status": "going"}, email=HELPER))
+    ok(call("PUT", f"/api/v1/cases/{ADMINS_CASE}/going", email=HELPER))
+    ok(call("PUT", f"/api/v1/cases/{ADMINS_CASE}/ok", email=HELPER))
     ok(
         call(
             "POST",
@@ -453,19 +445,22 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
     assert theirs["text"] == "Still under the bench." and "GSI1PK" not in theirs
     admins = get(social, f"CASE#{CASE}", f"MSG#{ADMINS_MESSAGE}")
     assert admins["authorId"] == world["ids"][ADMIN]
-    # As a responder: their change of status on the admin's case names
-    # `deleted`, and their message there is cut out of the same way.
+    # On the admin's case: their "I'm going" names `deleted` in the
+    # history, they leave who is going and who said it is OK (H6), and
+    # their message there is cut out of the same way.
     other = get(social, f"CASE#{ADMINS_CASE}", "META")
     assert [h["by"] for h in other["history"]] == [world["ids"][ADMIN], events.DELETED]
     assert other["reporterId"] == world["ids"][ADMIN] and other["status"] == "going"
+    assert "goingBy" not in other and "okBy" not in other
     answer = get(social, f"CASE#{ADMINS_CASE}", f"MSG#{RESPONDERS_MESSAGE}")
-    assert (answer["authorId"], answer["from"]) == (events.DELETED, "responder")
+    assert (answer["authorId"], answer["from"]) == (events.DELETED, "member")
     # Read by the admin: the deleted person is nobody.
     status, read = call("GET", f"/api/v1/cases/{ADMINS_CASE}", email=ADMIN)
     assert status == 200, read
     assert read["case"]["history"][1]["by"] is None
     assert read["case"]["messages"][0]["name"] is None
-    assert read["case"]["messages"][0]["from"] == "responder"
+    assert read["case"]["messages"][0]["from"] == "member"
+    assert read["case"]["going"] == [] and read["case"]["ok"] == []
     # The proposal stays for the desk, with no proposer.
     proposal = get(social, f"PROPOSAL#{PROPOSAL}", "META")
     assert proposal["status"] == "open" and "proposerId" not in proposal
@@ -840,11 +835,12 @@ def test_with_no_cognito_user_recorded_the_job_still_runs(pool):
 
 
 def test_the_job_knows_every_status_a_case_can_have():
-    """The job finds a responder's changes through the list of cases by
-    status (`CASES#{status}`): it must know every status there is."""
+    """The job finds a person's changes, "I'm going" and "OK" through the
+    list of cases by status (`CASES#{status}`): it must know every status
+    there is, a deleted case's included."""
     from common import cases
 
-    assert events.CASE_STATUSES == cases.STATUSES
+    assert events.CASE_STATUSES == (*cases.STATUSES, cases.DELETED)
 
 
 def test_the_job_rounds_a_place_as_a_close_does():

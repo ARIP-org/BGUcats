@@ -222,16 +222,19 @@ final class ScreensUITests: XCTestCase {
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
 
-        // Signed in, it opens on Home: the feed.
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "The app did not open on Home.")
+        // Signed in, it opens on Home: the feed, under its row of glass.
+        XCTAssertTrue(atFeed(app), "The app did not open on Home. \(onScreen(app))")
         let first = app.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["By the library steps again, asleep in the sun."].exists, "The first post's words are not on screen. \(onScreen(app))")
-        // The area it was met in, after the time, read with it as one
-        // phrase: the first post has one (`library`).
+        // The v4 card (#230): "First Tester met Mitzi", the cat a button
+        // to its page, and the time alone. Never a place, though the
+        // server sent the first post's (`library`): docs/ui-v4-spec.md, §1.
         let met = find(app, "post.when.p1")
-        XCTAssertTrue(met.label.hasPrefix("@first.tester · "), "The first post's line does not start with its author. \(met.label)")
-        XCTAssertTrue(met.label.hasSuffix(", at Aranne Library"), "The first post does not say where it was met. \(met.label)")
+        XCTAssertTrue(met.label.hasSuffix(" ago"), "The first post's line is not its time alone. \(met.label)")
+        XCTAssertFalse(met.label.contains("@") || met.label.contains("Aranne"), "The first post's line says more than when. \(met.label)")
+        XCTAssertEqual(find(app, "post.cat.p1").label, "Open Mitzi", "The first post's cat is not a way to its page. \(onScreen(app))")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Aranne Library")).firstMatch.exists, "A place's name is on Home. \(onScreen(app))")
         // The author first, while the feed is at its top: scrolled back
         // up to it, the first post's author stops under the navigation
         // bar, and a tap there lands on the bar (the light walk,
@@ -270,9 +273,9 @@ final class ScreensUITests: XCTestCase {
         let other = app.descendants(matching: .any)["menu.p3"].firstMatch
         reveal(other, in: app)
         // The third's area is an id this app does not know: no place, and
-        // never the id.
+        // never the id; its line is its time alone, as every post's.
         let unknown = find(app, "post.when.p3").label
-        XCTAssertTrue(unknown.hasPrefix("@second.tester · "), "The third post's line is not there. \(onScreen(app))")
+        XCTAssertTrue(unknown.hasSuffix(" ago"), "The third post's line is not there. \(onScreen(app))")
         XCTAssertFalse(unknown.contains(", at ") || unknown.contains("old-quad"), "A post with an unknown area shows one. \(unknown)")
         XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "old-quad")).firstMatch.exists, "An area's raw id is on screen. \(onScreen(app))")
         XCTAssertFalse(app.descendants(matching: .any)["like.p2"].firstMatch.exists, "The deleted post came back. \(onScreen(app))")
@@ -420,7 +423,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: patience), "The vote card's cat did not open its page. \(onScreen(app))")
         XCTAssertEqual(name.label, "Shachor")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Back did not come to Home. \(onScreen(app))")
+        XCTAssertTrue(atFeed(app), "Back did not come to Home. \(onScreen(app))")
     }
 
     /// A post's author, photo and name, opens their page on Home's stack;
@@ -438,7 +441,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertFalse(find(app, "author.p1").exists, "On the author's own page, the author is a link to it. \(onScreen(app))")
         keep(app, "person-from-feed-\(look)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Back did not come to Home. \(onScreen(app))")
+        XCTAssertTrue(atFeed(app), "Back did not come to Home. \(onScreen(app))")
     }
 
     /// Achievements, Social's card and its pop-up (docs/ui-v4-spec.md,
@@ -1433,7 +1436,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "The app did not open on Home.")
+        XCTAssertTrue(atFeed(app), "The app did not open on Home. \(onScreen(app))")
         XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         // Second Tester's post, the last: scrolled to, as a list does not
         // make a card it has not drawn.
@@ -1459,7 +1462,7 @@ final class ScreensUITests: XCTestCase {
         let blocking = app.alerts["Block Second Tester?"]
         XCTAssertTrue(blocking.waitForExistence(timeout: patience), "Block did not ask first. \(onScreen(app))")
         answer(blocking, "Block")
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "A person blocked left their page up. \(onScreen(app))")
+        XCTAssertTrue(atFeed(app), "A person blocked left their page up. \(onScreen(app))")
         XCTAssertTrue(gone(post), "A person blocked still has their post in the feed. \(onScreen(app))")
 
         // In Blocked people, with Unblock; the row is not a link.
@@ -1487,7 +1490,7 @@ final class ScreensUITests: XCTestCase {
         switchTab(app, "Feed")
         // The feed reads again; the post is the last card, so it is looked
         // for downwards until the read has come, within the one patience.
-        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: patience), "Home did not open. \(onScreen(app))")
+        XCTAssertTrue(atFeed(app), "Home did not open. \(onScreen(app))")
         let back = find(app, "like.p3")
         let until = Date().addingTimeInterval(patience)
         while !(back.exists && back.isHittable) && Date() < until {
@@ -1767,6 +1770,8 @@ final class ScreensUITests: XCTestCase {
         // #221: a launch after these, not a pair of its own (the step
         // holds eighteen tests, seventeen already).
         caseAlone(look: look)
+        // #230: Feed's search and its Help needed, the same way.
+        helpNeeded(look: look)
     }
 
     /// One photo sent and posted as Mitzi; the encounter's line, the form
@@ -2081,6 +2086,146 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Feed's v4 top bar and its two tabs (#230), a launch of its own: the
+    /// search leaves the cards it matches; scrolling down folds the row to
+    /// a magnifier beside "+", and back at the top it opens; a post's cat
+    /// opens its page. Help needed, with its red dot, holds the member's
+    /// open cases, newest first, as emergency cards with no "I can help"
+    /// (not a responder) and no place; a card opens its case. "+" there is
+    /// a menu: "Report emergency" opens Scan in its case mode, "Report
+    /// missing" a page of its own.
+    private func helpNeeded(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look]
+        app.launch()
+        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
+        let first = find(app, "like.p1")
+        XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
+        let switcher = find(app, "feed.switch")
+        XCTAssertTrue(switcher.exists, "Feed has no Feed and Help needed. \(onScreen(app))")
+        XCTAssertTrue(find(app, "feed.tab.feed").isSelected, "Feed is not the tab chosen first. \(onScreen(app))")
+
+        // The search: Shachor's vote card stays, Mitzi's post goes.
+        let search = find(app, "feed.search")
+        search.tap()
+        search.typeText("Shachor\n")
+        XCTAssertTrue(gone(first), "A post the search does not match is still there. \(onScreen(app))")
+        XCTAssertTrue(find(app, "vote.foot.c2").waitForExistence(timeout: patience), "The card the search matches is not there. \(onScreen(app))")
+        keep(app, "home-search-\(look)")
+        app.buttons["feed.search.clear"].firstMatch.tap()
+        XCTAssertTrue(first.waitForExistence(timeout: patience), "Clearing the search did not bring the feed back. \(onScreen(app))")
+
+        // Down the feed the row folds; at the top it opens again.
+        reveal(find(app, "like.p3"), in: app)
+        XCTAssertTrue(find(app, "feed.search.open").waitForExistence(timeout: patience), "Scrolling down did not fold the row. \(onScreen(app))")
+        XCTAssertTrue(app.buttons["feed.new"].firstMatch.exists, "The folded row has no \"+\". \(onScreen(app))")
+        keep(app, "home-folded-\(look)")
+        for _ in 0..<8 where !search.exists {
+            app.swipeDown(velocity: .fast)
+        }
+        XCTAssertTrue(search.waitForExistence(timeout: patience), "Back at the top the row did not open. \(onScreen(app))")
+
+        // A post's cat opens its page on Feed's stack.
+        let cat = find(app, "post.cat.p1")
+        reveal(cat, in: app)
+        let name = find(app, "cat.name")
+        tapUntil(cat, in: app, shows: name)
+        expect(app, "cat.name", "Mitzi")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
+
+        // Help needed, with its red dot: the member's open cases.
+        let help = find(app, "feed.tab.help")
+        expect(app, "feed.tab.help", "Help needed, cases open")
+        help.tap()
+        let card = { (tail: String) in self.find(app, "case.01JC0000000000000000000\(tail)") }
+        XCTAssertTrue(card("CA4").waitForExistence(timeout: patience), "Help needed does not hold the newest open case. \(onScreen(app))")
+        XCTAssertTrue(help.isSelected, "Help needed is not the tab chosen. \(onScreen(app))")
+        expect(app, "case.title.01JC0000000000000000000CA4", "Cat with sore eyes")
+        XCTAssertTrue(card("CA3").exists, "Help needed does not hold the second open case. \(onScreen(app))")
+        XCTAssertLessThan(card("CA4").frame.minY, card("CA3").frame.minY, "The newest case is not first. \(onScreen(app))")
+        expect(app, "case.cat.01JC0000000000000000000CA3", "Possibly Shachor")
+        XCTAssertFalse(find(app, "case.help.01JC0000000000000000000CA4").exists, "A member who is not a responder is offered \"I can help\". \(onScreen(app))")
+        XCTAssertFalse(find(app, "case.map.01JC0000000000000000000CA4").exists, "A member who is not a responder is offered the case's place. \(onScreen(app))")
+        XCTAssertTrue(find(app, "case.share.01JC0000000000000000000CA4").exists, "An emergency card has no Share. \(onScreen(app))")
+        keep(app, "home-help-\(look)")
+        // The third, on its way; nothing closed, nothing of a status this
+        // app does not know.
+        reveal(find(app, "case.title.01JC0000000000000000000CA2"), in: app)
+        expect(app, "case.going.01JC0000000000000000000CA2", "On the way")
+        XCTAssertFalse(card("CA1").exists || card("CA0").exists, "Help needed holds a case that is not open. \(onScreen(app))")
+        for _ in 0..<8 where !find(app, "feed.search").exists {
+            app.swipeDown(velocity: .fast)
+        }
+
+        // A card opens its case: the reporter's page.
+        let title = find(app, "case.title.01JC0000000000000000000CA4")
+        reveal(title, in: app)
+        let page = app.navigationBars["Your case"]
+        tapUntil(title, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "A card did not open its case. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
+        XCTAssertTrue(card("CA4").waitForExistence(timeout: patience), "Back from the case did not come to Help needed. \(onScreen(app))")
+
+        // "+" on Help needed: Report missing, a page not designed yet.
+        let plus = app.buttons["feed.new"].firstMatch
+        let missing = openMenu(plus, in: app, until: "Report missing")
+        XCTAssertTrue(item(app, "Report emergency").exists, "The menu has no Report emergency. \(onScreen(app))")
+        keep(app, "home-help-menu-\(look)")
+        missing.tap()
+        XCTAssertTrue(app.navigationBars["Report missing"].waitForExistence(timeout: patience), "Report missing did not open its page. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
+
+        // Report emergency: Scan, in its case mode from the start.
+        openMenu(plus, in: app, until: "Report emergency").tap()
+        XCTAssertTrue(find(app, "scan.take").waitForExistence(timeout: patience), "Report emergency did not open Scan. \(onScreen(app))")
+        XCTAssertTrue(find(app, "scan.case-hint").exists, "Report emergency opened Scan outside its case mode. \(onScreen(app))")
+        XCTAssertFalse(find(app, "scan.case-start").exists, "Scan in its case mode offers to start a case. \(onScreen(app))")
+        app.buttons["scan.close"].firstMatch.tap()
+        XCTAssertTrue(atFeed(app), "Closing Scan did not come back to Feed. \(onScreen(app))")
+
+        let trail = appInfo(app)
+        for line in ["help: 3 open", "feed: help needed", "feed: opened a cat", "help: opened a case", "feed: report missing", "feed: report emergency"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        let told = trail.components(separatedBy: "stand-in server:").first ?? trail
+        for word in ["Shachor", "Mitzi", "01JC", "sore eyes"] {
+            XCTAssertFalse(told.contains(word), "The trail holds \"\(word)\".")
+        }
+        app.terminate()
+    }
+
+    /// "-responder": Help needed holds every open case, other people's
+    /// too, each with "I can help", which opens the responder's page.
+    private func helpForResponders(look: String) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uiTesting", "-look", look, "-responder"]
+        app.launch()
+        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
+        let help = find(app, "feed.tab.help")
+        expect(app, "feed.tab.help", "Help needed, cases open")
+        help.tap()
+        let mine = find(app, "case.help.01JC0000000000000000000CA4")
+        XCTAssertTrue(mine.waitForExistence(timeout: patience), "A responder's card has no \"I can help\". \(onScreen(app))")
+        XCTAssertEqual(mine.label, "I can help")
+        keep(app, "home-help-responder-\(look)")
+        // Someone else's open case is there too.
+        let others = find(app, "case.title.01JC0000000000000000000CB2")
+        reveal(others, in: app)
+        for _ in 0..<8 where !find(app, "feed.search").exists {
+            app.swipeDown(velocity: .fast)
+        }
+        reveal(mine, in: app)
+        let page = app.navigationBars["Case"]
+        tapUntil(mine, in: app, shows: page)
+        XCTAssertTrue(page.waitForExistence(timeout: patience), "\"I can help\" did not open the responder's page. \(onScreen(app))")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(atFeed(app), "Back did not come to Feed. \(onScreen(app))")
+        app.terminate()
+    }
+
     // The responders' side of cases (#209): a pair of its own, cut by
     // launch: a case moved from sent to going to closed, someone else's
     // move first, the closed list and the reporter's page of the same
@@ -2100,6 +2245,8 @@ final class ScreensUITests: XCTestCase {
         respondersNone(look: look)
         // #221: where the cat is, open and closed.
         casePlaces(look: look)
+        // #230: Help needed on Feed, as a responder sees it.
+        helpForResponders(look: look)
     }
 
     /// "-responder": Cases to look at, most urgent first; CB2, whose
@@ -2505,12 +2652,11 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(mine.waitForExistence(timeout: patience), "The post is not in the feed. \(onScreen(app))")
         let older = app.staticTexts["By the library steps again, asleep in the sun."].firstMatch
         XCTAssertTrue(!older.exists || mine.frame.minY < older.frame.minY, "The new post is not first. \(onScreen(app))")
-        // Made a moment ago: "Just now", never "in 0s".
-        // The line under the name is one element (the time and the area,
-        // read together), not a static text.
-        let fresh = app.descendants(matching: .any).matching(NSPredicate(format: "label ENDSWITH %@", " · Just now")).firstMatch
+        // Made a moment ago: "Just now", never "in 0s". The line under
+        // the name is the time alone (#230).
+        let fresh = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label == %@", "post.when.", "Just now")).firstMatch
         XCTAssertTrue(fresh.exists, "The new post does not say \"Just now\". \(onScreen(app))")
-        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", " · in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", "post.when.", "in ")).firstMatch.exists, "A post's age is in the future. \(onScreen(app))")
         keep(app, "home-after-post-\(look)")
 
         // A second encounter, of a new cat: one photo, "New cat" with its
@@ -2566,7 +2712,7 @@ final class ScreensUITests: XCTestCase {
         let split = both.lastIndex(of: "encounter place") ?? both.count
         let record = Array(both[..<split])
         let secondRecord = Array(both[split...])
-        XCTAssertEqual(record.first, "encounter place", "The encounter was not asked for first: \(record)")
+        XCTAssertEqual(record.first { !ScreensUITests.feedReads.contains($0) }, "encounter place", "The encounter was not asked for first: \(record)")
         for photo in 1...6 {
             let media = record.firstIndex { $0.hasPrefix("media \(photo) ") }
             let upload = record.lastIndex(of: "upload \(photo)")
@@ -2689,7 +2835,7 @@ final class ScreensUITests: XCTestCase {
             second.navigationBars.buttons.element(boundBy: 0).tap()
             record = served(appInfo(second))
         }
-        XCTAssertEqual(record.first, "encounter place", "The encounter was not asked for first: \(record)")
+        XCTAssertEqual(record.first { !ScreensUITests.feedReads.contains($0) }, "encounter place", "The encounter was not asked for first: \(record)")
         for photo in 1...3 {
             XCTAssertTrue(record.contains("complete \(photo)"), "Photo \(photo) was not sent at the next launch: \(record)")
         }
@@ -2884,6 +3030,15 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Cats"].waitForExistence(timeout: patience), "The gallery did not open. \(onScreen(app))")
     }
 
+    /// Feed is on screen: its row of glass (`chrome.top`), with the
+    /// gallery's circle that no other page has, can be tapped. Feed has no
+    /// navigation title since the v4 design (#230).
+    private func atFeed(_ app: XCUIApplication) -> Bool {
+        let gallery = app.buttons["feed.gallery"].firstMatch
+        let shown = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == true AND hittable == true"), object: gallery)
+        return XCTWaiter().wait(for: [shown], timeout: patience) == .completed && find(app, "chrome.top").exists
+    }
+
     private func find(_ app: XCUIApplication, _ id: String) -> XCUIElement {
         app.descendants(matching: .any)[id].firstMatch
     }
@@ -2926,6 +3081,11 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(text.waitForExistence(timeout: patience), "App info did not open.")
         return text.label + "\n" + (text.value as? String ?? "")
     }
+
+    /// What Feed reads when it opens, for Help needed's red dot (#230):
+    /// a list of cases, read whenever the app starts, and nothing a flow
+    /// asked for. A check of what a flow asked first passes over them.
+    private static let feedReads: Set<String> = ["my cases", "open cases"]
 
     /// What the made-up server was asked, from App info, in order.
     private func served(_ shown: String) -> [String] {
@@ -3014,11 +3174,15 @@ final class ScreensUITests: XCTestCase {
             || name.hasPrefix("case-")
             // The responders' lists have a photo on every row (#209).
             || name.hasPrefix("cases-")
+            // The "+" menu on Help needed (#230).
+            || name.hasPrefix("home-help-menu-")
         // My posts is the stand-in's photos almost edge to edge, under an
         // inline title: a light one measured 0.64. Still far above dark.
         // A friend's page has their post's photos under the chips.
-        // Social has the member's posts as a grid of photos.
-        let photos = name.hasPrefix("my-posts-") || name.hasPrefix("person-") || name.hasPrefix("social-")
+        // Social has the member's posts as a grid of photos. Home's posts
+        // are 4:5 since the v4 card (#230), a photo taller than the
+        // screen is half of.
+        let photos = name.hasPrefix("my-posts-") || name.hasPrefix("person-") || name.hasPrefix("social-") || name.hasPrefix("home-")
         // The achievements pop-up (docs/ui-v4-spec.md, §11) dims the whole
         // screen by 45 % under clear glass: a light one is about half as
         // bright as the page, still far above dark.

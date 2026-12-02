@@ -19,7 +19,7 @@ Functionality** only.
 |---|---|---|---|
 | Contact Info | **Email Address** | The Google account a person signs in with: who may sign in, and whose account it is. Never shown to another member. | `ADMIN`, `ENTITY`, `IDENTITY`, `PROFILE`, `SESSION`, `SETTINGS`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
 | Contact Info | **Name** | The Google account's name, which sign-in receives, and the display name a person chooses for others to see. | `PROFILE`, The sign-in service (Cognito) |
-| Location | **Precise Location** | Where a cat was met: the phone's position when a photo is taken, rounded to three decimal places (about 100 m) before it is stored. Apple calls three decimal places or more precise. A photo that arrives as a file (the phone's own camera, or the library) is stored as it is, with whatever position it carries. One exception: a case for a cat that is hurt or sick may hold the exact place the phone gave while the case is open, seen only by responders and admins, never by the reporter's own view or another member; it is rounded like any other when the case closes, or at once when the reporter deletes their account. | `CASE`, `PHOTO`, `SESSION`, The media bucket, `raw/` and `derived/` |
+| Location | **Precise Location** | Where a cat was met: the phone's position when a photo is taken, rounded to three decimal places (about 100 m) before it is stored. Apple calls three decimal places or more precise. A photo that arrives as a file (the phone's own camera, or the library) is stored as it is, with whatever position it carries. One exception: a case for a cat that is hurt or sick may hold the exact place the phone gave while the case is open, seen only by admins, never by the reporter's own view or another member; it is rounded like any other when the case closes, erased when the reporter deletes the case, and rounded at once when the reporter deletes their account. | `CASE`, `PHOTO`, `SESSION`, The media bucket, `raw/` and `derived/` |
 | Contacts | **Contacts** | Who a person's friends are in the app, and whom they blocked. Apple's kind includes a social graph. The phone's address book is not read. | `BLOCK`, `BLOCKEDBY`, `FREQ`, `FRIEND` |
 | User Content | **Photos or Videos** | The photos of cats a person takes, which are also the dataset the recognition model is measured on, and their profile photo. | `CASE`, `PHOTO`, `POST`, `PROFILE`, The media bucket, `raw/` and `derived/`, The media bucket, `avatars/` |
 | User Content | **Other User Content** | What a person writes or chooses: posts, name ideas and votes, likes, feedings, new-cat proposals, reports, cases for a cat that is hurt or sick with the messages on them, and which cat they said they met. | `BY`, `CASE`, `ENC`, `FED`, `FEDCAT`, `LIKE`, `MSG`, `NAME`, `PICK`, `POST`, `PROPOSAL`, `REPORT`, `VOTE` |
@@ -91,7 +91,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `BLOCKEDBY#` | a block, from the other side | Contacts |
 | `BY` | who reported it | Other User Content |
 | `BY#` | who reported it | Other User Content |
-| `CASE#` | a case: who reported it, what is wrong with the cat (an animal's health), their words, which of their photos, and the exact place the phone gave while it is open, for responders and admins only, rounded when it closes (CA3) | Other User Content, Photos or Videos, Precise Location |
+| `CASE#` | a case: who reported it (admins only), what is wrong with the cat (an animal's health), their words, which of their photos, who said "I'm going" and "The cat is OK" (shown to every member by their name in the app, H6), and the exact place the phone gave while it is open, for admins only, rounded when it closes and erased when its reporter deletes it (CA3) | Other User Content, Photos or Videos, Precise Location |
 | `CASEMSGBY#` | an index: a person's own messages on cases | User ID |
 | `CASES#` | an index: cases by state | Nothing |
 | `CASESBY#` | an index: a person's own cases | User ID |
@@ -123,8 +123,8 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `METM#` | what a person adds to a cat's popularity in a month | Other Usage Data |
 | `MGREPLY#` | an album's one reply (the bot) | Nothing |
 | `MOD#` | a moderation run (not written yet) | Nothing |
-| `MSG` | a message on a case, between its reporter and a responder: who wrote it, from which side, and their words | Other User Content |
-| `MSG#` | a message on a case, between its reporter and a responder: who wrote it, from which side, and their words | Other User Content |
+| `MSG` | a message on a case, written by any member who sees it: who wrote it, whether they reported the case, and their words | Other User Content |
+| `MSG#` | a message on a case, written by any member who sees it: who wrote it, whether they reported the case, and their words | Other User Content |
 | `NAME` | a name idea, and who suggested it | Other User Content |
 | `NAME#` | a name idea, and who suggested it | Other User Content |
 | `PHOTO#` | a photo's record: its place, taken from the phone or the file | Photos or Videos, Precise Location |
@@ -132,7 +132,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `POST#` | a post: its author, text and photos | Other User Content, Photos or Videos |
 | `PREDICTION` | the model's guess for a session | Nothing |
 | `PREDICTION#` | the model's guess for a session | Nothing |
-| `PROFILE` | the account: email, username, display name, profile photo, settings, the two cases marks an admin sets (may open a case, responder; H1), and how many of their cases were closed as false reports with whether that stopped their cases (CA8), never sent to another member | Email Address, Name, User ID, Photos or Videos |
+| `PROFILE` | the account: email, username, display name, profile photo, settings, how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member | Email Address, Name, User ID, Photos or Videos |
 | `PROPOSAL#` | a new-cat proposal, and who made it | Other User Content |
 | `PROPOSALS#` | an index: proposals by state | Nothing |
 | `PROPOSER#` | an index: a person's own proposals | User ID |
