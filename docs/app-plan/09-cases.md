@@ -401,3 +401,43 @@ admins, anyone else's to the reporter, and nothing of a deleted case;
 deleting an account takes the person out of `goingBy` and `okBy` too.
 Next: the exact place to every member (the owner's lane), then the
 volunteers' switch with one push each, and Report on a case.
+
+H6, second piece (2026-12-02, #239): **volunteers are told of a new
+case, once, and a case can be reported.** `PATCH /api/v1/me` takes
+`caseAlerts`, the switch "Tell me about cats that need help": off until
+the person turns it on, theirs to turn off, read as `cases.alerts` in
+`GET /me`; with the `cases` flag off the key is ignored like any unknown
+one and `alerts` is false. While it is on the profile also sits on
+`GSI1` as `CASEALERTS` / `{userId}` (the index the retired responders'
+pointer used), written and removed in the switch's own write, so the
+events Lambda finds the volunteers with one query and no scan; nobody
+had the switch before the pointer, so nobody is missing from it.
+`DELETE /me` and a ban remove both in the write that marks the profile
+(lifting a ban leaves it off); a stopped person may still be a
+volunteer. A new case is pushed once to every volunteer and every
+admin, never its reporter, outside the five a day, through B9's sender,
+with fixed words and the case's id. A volunteer's push follows the
+switch alone: `notifications` off neither silences it nor, on, grants
+it; every other case notification still follows `notifications`. An
+admin who is no volunteer is told as before. **`seen` by itself now
+tells nobody** (it told the reporter "Your case was seen" from #214;
+this file says the reporter is told of "I'm going" and the close), and
+those two are told once each.
+**Report on a case** (CA8): `POST /api/v1/reports` takes `targetType:
+"case"` with the same reasons, note, answer and twenty a day; a case
+that is not there, deleted or one's own answers the same and queues
+nothing. Reports never hide or close a case. The desk's role does not
+reach `CASE#` items (`infra/main/admin_api.tf`, the owner's lane), so a
+report on a case carries a copy of what the desk shows (what is wrong,
+the words, the photos, the status; never the place), written by the
+member API, whose status the events Lambda keeps current; who opened the
+case and their false reports come from their profile. The desk's
+Reports screen draws it with "Leave it" (`dismiss`: the reports close,
+the case stays) and "False report" (`remove`): the desk marks the
+reports, and the events Lambda closes the case as `false_report` exactly
+as an admin's close in the app does, in one transaction with the
+reporter's count and, at the second, their stop; once however often it
+is delivered, and not at all for a case already closed or deleted.
+`hide` and `ban` are 400 for a case. Next: the exact place to every
+member (the owner's lane); then H7, the iPhone app's screens (the switch
+in Profile, Report on a case's page).

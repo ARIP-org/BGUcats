@@ -105,7 +105,6 @@ PUSH_WORDS = {
     # A case's (H4): fixed words, never anything a person wrote, no name
     # and no place. Outside the daily cap (`notify(counted=False)`).
     "caseNew": "push.caseNew",
-    "caseSeen": "push.caseSeen",
     "caseGoing": "push.caseGoing",
     "caseClosed": "push.caseClosed",
     "caseMessage": "push.caseMessage",
@@ -291,8 +290,14 @@ def set_post(post_pk, action, reason):
 def take_report(record):
     """A report was made (B8): the admins are emailed, once, and a post
     that enough different people have reported is hidden until one of them
-    looks. The report itself waits in the desk's queue either way."""
+    looks. The report itself waits in the desk's queue either way. A case
+    is never hidden, however many report it (09-cases.md, "Moderation");
+    an admin's `remove` on one closes it as a false report here
+    (`close_reported_case`), since the desk's role does not reach a case."""
     report = _image(record)
+    if report and report.get("targetType") == "case" and report.get("decision") == "remove":
+        close_reported_case(report["targetId"], report.get("decidedBy"))
+        return
     if not report or report.get("status") != "open":
         return
     kind, target = report["targetType"], report["targetId"]
@@ -328,7 +333,13 @@ def _email_report(report, people, hidden):
     if _sns is None:
         _sns = boto3.client("sns")
     where = f" ({ENVIRONMENT})" if ENVIRONMENT else ""
-    what = {"post": "A post", "user": "A person", "avatar": "A profile photo", "name": "A cat's name"}
+    what = {
+        "post": "A post",
+        "user": "A person",
+        "avatar": "A profile photo",
+        "name": "A cat's name",
+        "case": "A case",
+    }
     lines = [
         f"{what.get(report['targetType'], 'Something')} was reported in BGU Cats{where}.",
         f"Reason: {report['reason']}.",
@@ -2052,21 +2063,29 @@ def _take_push(user_id, key, counted=True):
         return False
 
 
-def notify(user_id, what, key, name=None, opens=None, counted=True):
+def notify(user_id, what, key, name=None, opens=None, counted=True, alerts=False):
     """Tell one person's phones one thing. `what` is one of PUSH_WORDS,
     `key` names this very notification (so it is sent once), `name` is the
     shown name of whoever it is about, `opens` what a tap goes to.
-    `counted=False` (a case's, H4) is outside the day's cap.
+    `counted=False` (a case's, H4) is outside the day's cap. `alerts=True`
+    (a new case to a volunteer, CA13) follows the volunteers' switch
+    (`caseAlerts`) alone: the `notifications` switch neither silences nor
+    grants it.
 
     Nothing is sent with push off, to someone who turned notifications off
-    or is not active, to someone with no phone registered, twice, or past
-    the day's cap (when counted). It never raises: the change that caused it has been made
-    and must not be retried for the sake of a notification."""
+    (or, with `alerts`, case alerts) or is not active, to someone with no
+    phone registered, twice, or past the day's cap (when counted). It never
+    raises: the change that caused it has been made and must not be
+    retried for the sake of a notification."""
     if not PUSH or not user_id:
         return False
     try:
         profile = _get(f"USER#{user_id}", "PROFILE") or {}
-        if profile.get("status") != "active" or profile.get("notifications") is False:
+        if profile.get("status") != "active":
+            return False
+        if alerts and profile.get(CASE_ALERTS) is not True:
+            return False
+        if not alerts and profile.get("notifications") is False:
             return False
         devices = _query_all(f"USER#{user_id}", "DEVICE#")
         if not devices or not _take_push(user_id, key, counted):
@@ -2148,33 +2167,59 @@ HANDLERS["friend"] = befriended
 
 # --------------------------------------------------------------------------
 # Cases (09-cases.md, "Telling the volunteers"; H4, the part with no clock,
-# kept working by H6 until the volunteers' switch comes). A new case is
-# told to every admin but its reporter; each move to its reporter; a
-# message to the other side. Fixed words and the case's id, nothing anyone
-# wrote, no name, no place. Outside the daily cap; once each, however
-# often the stream delivers the change.
+# and H6). A new case is told once to every volunteer (CA13) and every
+# admin but its reporter; "I'm going" and the close to its reporter; a
+# message to the other side. `seen` by itself tells nobody. Fixed words
+# and the case's id, nothing anyone wrote, no name, no place. Outside the
+# daily cap; once each, however often the stream delivers the change. No
+# second push and no reminder (#215).
 #
-# This Lambda writes `CASE#` items too (deleting an account cuts the
-# person out of their cases and messages: `clear_cases`). Those changes
-# come back here and tell nobody: only a new case, a new status and a new
-# message are told, and clearing a person makes none of them. A case its
-# reporter deleted is a status no move tells.
+# This Lambda writes `CASE#` items too: deleting an account cuts the person
+# out of their cases and messages (`clear_cases`), which changes no status
+# and tells nobody; and an admin's `remove` on a reported case closes it as
+# a false report (`close_reported_case`), which its reporter is told of as
+# of any close. A case its reporter deleted is a status no move tells.
 # --------------------------------------------------------------------------
 
-# What each move is told to the reporter as. `sent` is the case's start.
-CASE_MOVES = {"seen": "caseSeen", "going": "caseGoing", "closed": "caseClosed"}
+# What each move is told to the reporter as. `sent` is the case's start;
+# `seen` tells nobody (09-cases.md: the reporter is told when someone is
+# going, and when the case closes).
+CASE_MOVES = {"going": "caseGoing", "closed": "caseClosed"}
 # The allowlist's roles that are an admin's: no role is one (R1).
 ADMIN_ROLES = (None, "admin")
+# The volunteers' switch on a profile, and the GSI1 partition every
+# volunteer's profile sits in while it is on (src/common/cases.py's ALERTS
+# and ALERTS_INDEX, held together by a test).
+CASE_ALERTS = "caseAlerts"
+CASE_ALERTS_INDEX = "CASEALERTS"
+# Where a case is open (CASE_STATUSES before `closed`), and what a close
+# as a false report counts on its reporter (src/common/cases.py's
+# OPEN_STATUSES, FALSE_REPORTS, STOPPED and FALSE_REPORTS_STOP).
+CASE_OPEN_STATUSES = ("sent", "seen", "going")
+CASE_FALSE_REPORTS = "casesFalseReports"
+CASE_STOPPED = "casesStopped"
+CASE_FALSE_REPORTS_STOP = 2
 
 
 def _cases_on():
     return PUSH and bool(FLAGS.get("cases"))
 
 
+def _volunteers():
+    """Every volunteer's id: the profiles on GSI1 `CASEALERTS`, one query
+    and no scan. The index may lag a switch turned off a moment ago, so
+    `notify(alerts=True)` reads the profile again before sending."""
+    return {
+        item["userId"]
+        for item in _gsi("GSI1", "GSI1PK", CASE_ALERTS_INDEX)
+        if item.get("userId") and item.get("SK") == "PROFILE"
+    }
+
+
 def _admins():
     """Every admin's id in this table. There are no responders since H6
-    (09-cases.md, "The flag, and no circle"); until volunteers turn case
-    alerts on, the admins are who is told of a new case. An admin is found
+    (09-cases.md, "The flag, and no circle"); the admins are told of every
+    new case, beside the volunteers. An admin is found
     on the allowlist's index of the dataset (GSI2 `ENTITY#ADMIN`) and by
     their sign-in to this table (`IDENTITY#`): no scan. One who never
     opened the app has no account here and is not told."""
@@ -2187,23 +2232,41 @@ def _admins():
     return ids
 
 
-def _tell_case(people, what, key, case_id):
+def _tell_case(people, what, key, case_id, alerts=frozenset()):
     for user_id in sorted(people):
-        notify(user_id, what, key, opens={"kind": "case", "id": case_id}, counted=False)
+        notify(
+            user_id,
+            what,
+            key,
+            opens={"kind": "case", "id": case_id},
+            counted=False,
+            alerts=user_id in alerts,
+        )
 
 
 def tell_case(record):
-    """A case opened: every admin but its reporter is told.
-    A case moved on (`seen`, `going`, `closed`): its reporter is, unless
-    the reporter moved it."""
-    if not _cases_on():
-        return
+    """A case opened: every volunteer and every admin but its reporter is
+    told, once. A volunteer by their switch alone; an admin who is no
+    volunteer as before, by `notifications`. A case moved on (`going`,
+    `closed`): its reporter is, unless the reporter moved it. Whatever the
+    flags, the open reports on a case follow its status (the desk reads it
+    there)."""
     case, old = _image(record), _image(record, "OldImage")
     if not case or not case.get("caseId"):
         return
+    refresh_case_reports(case, old)
+    if not _cases_on():
+        return
     case_id, reporter = case["caseId"], case.get("reporterId")
     if record.get("eventName") == "INSERT":
-        _tell_case(_admins() - {reporter}, "caseNew", f"case:{case_id}:new", case_id)
+        volunteers = _volunteers()
+        _tell_case(
+            (volunteers | _admins()) - {reporter},
+            "caseNew",
+            f"case:{case_id}:new",
+            case_id,
+            alerts=volunteers,
+        )
         return
     status = case.get("status")
     if not old or old.get("status") == status or status not in CASE_MOVES:
@@ -2244,6 +2307,125 @@ def tell_case_message(record):
         people = acted or (_admins() - {reporter})
     people -= {author, DELETED, None}
     _tell_case(people, "caseMessage", f"case:{case_id}:msg:{message['messageId']}", case_id)
+
+
+def refresh_case_reports(case, old):
+    """The reports on a case carry its status and outcome for the desk,
+    whose role does not reach a case (`reports.case_snapshot`): when either
+    changes, each report, answered or not, that still says otherwise is
+    written again, so a report's own change coming back here writes nothing. Found
+    through the one-per-person rows under the case (`REPORTED#case#{id}`),
+    one consistent query, empty for almost every case. A report whose
+    reporter has since deleted their account has lost that row
+    (`clear_reports`) and keeps the status it last carried."""
+    if old is None:
+        return  # a new case has no reports yet
+    status, outcome = case.get("status"), case.get("outcome")
+    if (old.get("status"), old.get("outcome")) == (status, outcome):
+        return
+    for row in _query_all(f"REPORTED#case#{case['caseId']}", "BY#"):
+        report = _get(f"REPORT#{row['reportId']}", "META") or {}
+        carried = report.get("case")
+        if not carried:
+            continue
+        if (carried.get("status"), carried.get("outcome")) == (status, outcome):
+            continue
+        try:
+            social_table.update_item(
+                Key={"PK": report["PK"], "SK": "META"},
+                UpdateExpression="SET #case.#s = :s, #case.outcome = :o",
+                ConditionExpression="attribute_exists(#case)",
+                ExpressionAttributeNames={"#case": "case", "#s": "status"},
+                ExpressionAttributeValues={":s": status, ":o": outcome},
+            )
+        except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+            pass
+
+
+def close_reported_case(case_id, admin_email):
+    """An admin answered `remove` on a reported case (CA8): it closes as a
+    false report exactly as an admin's close in the member API does
+    (`_set_case_status` and `_close_sets` in src/app/handler.py): the
+    status and outcome, when, the closed list, a history entry naming the
+    admin, the exact place rounded, and in the same transaction the count
+    on its reporter's profile, which stops their cases at the second.
+    Conditional on the status read, so every report of the decision, and
+    every delivery of it, closes it once; a case already closed, deleted or
+    gone is left as it is."""
+    identity = _get(f"IDENTITY#{admin_email}", "META") if admin_email else None
+    by = (identity or {}).get("userId") or "admin"
+    client = social_table.meta.client
+    for _ in range(DELETE_ATTEMPTS):
+        case = _get(f"CASE#{case_id}", "META")
+        if not case or case.get("status") not in CASE_OPEN_STATUSES:
+            return
+        now = _now_iso()
+        sets = [
+            "#s = :closed",
+            "history = list_append(history, :entry)",
+            "GSI2PK = :index",
+            "outcome = :outcome",
+            "closedAt = :now",
+            "GSI2SK = :now",
+        ]
+        values = {
+            ":closed": "closed",
+            ":entry": [{"status": "closed", "at": now, "by": by}],
+            ":index": "CASES#closed",
+            ":outcome": "false_report",
+            ":now": now,
+            ":current": case["status"],
+        }
+        if case.get("place"):
+            sets.append("place = :place")
+            values[":place"] = _rounded_place(case["place"])
+        writes = [
+            {
+                "Update": {
+                    "TableName": social_table.name,
+                    "Key": {"PK": case["PK"], "SK": "META"},
+                    "UpdateExpression": "SET " + ", ".join(sets),
+                    "ConditionExpression": "#s = :current",
+                    "ExpressionAttributeNames": {"#s": "status"},
+                    "ExpressionAttributeValues": values,
+                }
+            }
+        ]
+        reporter = case.get("reporterId")
+        profile = _get(f"USER#{reporter}", "PROFILE") if reporter else None
+        if profile is not None:
+            before = int(profile.get(CASE_FALSE_REPORTS) or 0)
+            update = "SET #n = :count"
+            names = {"#n": CASE_FALSE_REPORTS}
+            counted = {":count": before + 1}
+            if before + 1 >= CASE_FALSE_REPORTS_STOP:
+                update += ", #stop = :true, casesStoppedAt = :at"
+                names["#stop"] = CASE_STOPPED
+                counted[":true"], counted[":at"] = True, now
+            if before:
+                condition = "attribute_exists(PK) AND #n = :before"
+                counted[":before"] = before
+            else:
+                condition = "attribute_exists(PK) AND attribute_not_exists(#n)"
+            writes.append(
+                {
+                    "Update": {
+                        "TableName": social_table.name,
+                        "Key": {"PK": f"USER#{reporter}", "SK": "PROFILE"},
+                        "UpdateExpression": update,
+                        "ConditionExpression": condition,
+                        "ExpressionAttributeNames": names,
+                        "ExpressionAttributeValues": counted,
+                    }
+                }
+            )
+        try:
+            client.transact_write_items(TransactItems=writes)
+        except client.exceptions.TransactionCanceledException:
+            continue  # the case or the count moved: read both again
+        logger.info("case=%s closed as a false report from the desk's reports", case_id)
+        return
+    raise RuntimeError("could not close a reported case: it kept changing")
 
 
 HANDLERS["case"] = tell_case

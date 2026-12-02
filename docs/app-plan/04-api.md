@@ -56,9 +56,9 @@ its owner's alone.
 
 | Route | Does |
 |---|---|
-| `GET /me` | The caller's profile, role, counters, and the **flags**. Creates the user on the first call (D1's rule applies: `not_admitted` if the address is not let in). The client calls this first, always. Since B3b `counters` is `{all, month}`, each `{catsMet, encounters}`, a second or two behind a pick or a label. Since H1 (`09-cases.md`) `cases` is `{member, responder, open}`. Since H6 (no marks): `open`, the account has cases for every member (its `cases` flag); `member`, the caller may open one (the flag on, and their cases not stopped); `responder`, the caller is an admin, who also closes one alone. All false while the flag is off. `member` and `responder` are kept for the iPhone app on `main` until H7 reads `open`. Never part of any other person's answer |
+| `GET /me` | The caller's profile, role, counters, and the **flags**. Creates the user on the first call (D1's rule applies: `not_admitted` if the address is not let in). The client calls this first, always. Since B3b `counters` is `{all, month}`, each `{catsMet, encounters}`, a second or two behind a pick or a label. Since H1 (`09-cases.md`) `cases` is `{member, responder, open}`. Since H6 (no marks): `open`, the account has cases for every member (its `cases` flag); `member`, the caller may open one (the flag on, and their cases not stopped); `responder`, the caller is an admin, who also closes one alone. Since H6, 2 (CA13) also `alerts`: the caller turned on "Tell me about cats that need help" (a volunteer). All false while the flag is off. `member` and `responder` are kept for the iPhone app on `main` until H7 reads `open`. Never part of any other person's answer |
 | `POST /me/terms` | Records acceptance of the terms' current version. Until then every write answers `terms_required` |
-| `PATCH /me` | `displayName`, `language`, `theme`, `notifications`: only the fields sent change, and the answer is `GET /me`'s. A new display name is shown to its owner at once (`namePending: true`) and to others after moderation. The name needs the terms and counts against 10 changes a day; the settings need neither. Since B1a |
+| `PATCH /me` | `displayName`, `language`, `theme`, `notifications`: only the fields sent change, and the answer is `GET /me`'s. A new display name is shown to its owner at once (`namePending: true`) and to others after moderation. The name needs the terms and counts against 10 changes a day; the settings need neither. Since B1a. **Since H6, 2** (CA13), `caseAlerts` (true or false, else 400): the volunteers' switch, "Tell me about cats that need help", off until the person turns it on and theirs to turn off at any time; read back as `cases.alerts`. On, the profile also goes on `GSI1` as `CASEALERTS`; off, it leaves it, in the same write, conditional on the profile being active. With the `cases` flag off the key is ignored like any unknown one (alone, it is 400 "nothing to change"). A stopped person may turn it on. `DELETE /me` and a ban turn it off |
 | `PUT /me/username` | Chooses the username: 3–20 of `a-z 0-9 . _`, a letter or digit at each end, no two separators in a row, stored in lower case; `bad_username` otherwise. `name_taken` if in use or on the reserved list. One transaction, so the old name is free as the new one is held. Needs the terms; 10 tries a day, a refused one included. Published at once until C1 checks it. Since B1c |
 | `POST /me/avatar` | Returns an avatar id and a presigned upload that pins key, type and size (JPEG, 200 KB). Needs the terms; 5 a day. Since B1b |
 | `POST /me/avatar/{avatarId}/complete` | Confirms the object, checks its first bytes, refuses one that is not a JPEG or still carries EXIF, XMP or IPTC (`bad_photo`, and the object is deleted); the avatar goes to moderation, its owner's meanwhile (`avatarPending`). Answers like `GET /me`. Removes the photo it replaces and any upload never confirmed |
@@ -82,7 +82,7 @@ its owner's alone.
 | `POST /invites/{code}/accept` | Makes the caller and the code's owner friends, in one transaction. `{person}`, the same whether new or already friends; `gone` for an unknown code, an account that is going away, or a block between them; `own_invite` (409) for the caller's own. Needs the terms; 30 a day. Since B5a |
 | `POST /friends/requests`, `GET /friends/requests`, `POST /friends/requests/{userId}/accept`, `DELETE /friends/requests/{userId}` | D4, if requests are chosen |
 | `PUT /blocks/{userId}`, `DELETE /blocks/{userId}`, `GET /blocks` | Since B8a. Block: the block, its mirror and the end of the friendship, in one transaction; `{userId, blocked}`; twice is once; 50 a day. Unblock: both items; they are not friends again. List: the people the caller blocked, newest first (never who blocked the caller). While a block stands, either way: neither is in the other's feed or a cat's posts, `GET /posts/{id}`, `GET /users/{id}` and its posts answer `gone` exactly as for nobody, and an invite between them does nothing |
-| `POST /reports` | Since B8b. `{reportId, targetType, targetId, reason, note?}`. `targetType`: `post`, `user`, `avatar`, `name` (id `{catId}/{nameKey}`). Reasons are a fixed list (`src/common/reports.py`: spam, offensive, harassment, privacy, not_cat, other). Always answers `{reported: true}`, whether it was the first, a repeat, one's own post or nothing at all, so a reporter learns nothing. 20 a day; does not need the terms |
+| `POST /reports` | Since B8b. `{reportId, targetType, targetId, reason, note?}`. `targetType`: `post`, `user`, `avatar`, `name` (id `{catId}/{nameKey}`), and since H6, 2 `case` (its `caseId`; only while the `cases` flag is on, else 400 like any unknown type). A case that does not exist, that its reporter deleted, or that is the caller's own answers the same and queues nothing. A report never hides or closes a case, however many there are (a post hides at three); it goes to the admins, with a copy of the case for the desk (`case`, `docs/data-model.md`). Reasons are a fixed list (`src/common/reports.py`: spam, offensive, harassment, privacy, not_cat, other). Always answers `{reported: true}`, whether it was the first, a repeat, one's own post or nothing at all, so a reporter learns nothing. 20 a day; does not need the terms |
 | `POST /contacts/match` | D5 only. Numbers in, the people among them out; nothing stored |
 
 Search over friends is done on the phone, over the list it already has.
@@ -245,7 +245,7 @@ desk's current style, until the admin desk is designed.
 | `POST /api/moderation/{kind}/{id}/resolve` | `{outcome: approve \| reject}`. Applies it, and records whether the admin agreed with the model: the measurement |
 | `POST /api/moderation/{kind}/{id}/rerun` | Asks for a fresh run of a stuck item |
 | `GET /api/moderation/stats` | Per question: how often the model and the admin agreed at the current thresholds, and what other thresholds would have done |
-| `GET /api/reports`, `POST /api/reports/{id}/resolve` | Since B8b. The queue (`?status=`, default `open`): one entry per thing reported, oldest first, with the thing as an admin needs to see it, how many people reported it, and each report's reason, note and reporter's username. Resolve `{action: dismiss \| hide \| remove}` answers every open report about that thing: `dismiss` closes them and puts back a post the reports themselves had hidden; `hide` and `remove` act on a post; `remove` on a name takes it out of its poll. `ban` (since B8c) bans a reported person |
+| `GET /api/reports`, `POST /api/reports/{id}/resolve` | Since B8b. The queue (`?status=`, default `open`): one entry per thing reported, oldest first, with the thing as an admin needs to see it, how many people reported it, and each report's reason, note and reporter's username. Resolve `{action: dismiss \| hide \| remove}` answers every open report about that thing: `dismiss` closes them and puts back a post the reports themselves had hidden; `hide` and `remove` act on a post; `remove` on a name takes it out of its poll. `ban` (since B8c) bans a reported person. **A case (since H6, 2, CA8):** the entry's `target` is `{type: "case", caseId, status, outcome, kinds, text, urgency, createdAt, photos, reporter, falseReports, stopped, gone}`: what the reports carry of the case (the desk's role does not reach `CASE#`; the events Lambda keeps `status` and `outcome` current on them), the username of who opened the case and how many of their cases were closed as false reports in all, from their profile; never the place. `dismiss` closes the reports and leaves the case; `remove` marks them, and the events Lambda closes the case as `false_report` exactly as an admin's close in the app does (history, place rounded, the reporter's count, their stop at the second, the reporter told it closed), once however many reports carry the decision, and not at all if the case is already closed or deleted; `hide` and `ban` are 400 |
 | `GET /api/proposals`, `POST /api/proposals/{id}/approve`, `…/merge`, `…/reject` | Since B6. `GET ?status=` (default `open`), oldest first, with the session's photos and the proposer's username. Approve `{name?}` (default the name idea) creates the cat with the proposal's id, sets its coat and usual place from the proposal, and labels the session with the queue's assign; merge `{catId}` labels it as that cat; reject closes only the proposal (the session stays in the queue). Labeling updates `ENC` as any label does; the events Lambda then publishes the waiting post under the cat, or hides it on reject. A second, different decision is 409. Shown at the top of the desk's Queue |
 | `GET /api/people`, `POST /api/people/{userId}/ban`, `…/unban` | Since B8c. The list: everyone who has opened the app, newest first, with their email, status and who banned them. A ban is a mark on the person (`status = banned`): the member API then answers them `banned` (403) on every call, the desk's API refuses their writes, and the events Lambda hides their posts; `unban` puts back the posts the ban hid. An admin is not banned (409), nor oneself (400) |
 | `PUT /api/people/{userId}/cases` | Since H1 (`09-cases.md`). `{stopped: false}` (since #200, CA8) lifts the stop two false reports put on the person's cases and answers `{userId, casesStopped}`; `true` is 400, since only an admin's close sets it, and lifting keeps the count, so the next false report stops them again. 404 for nobody and with the app off. **Since H6** the two marks it set (`member`, `responder`: `casesMember`, `casesResponder`) are retired: those keys are ignored, not an error, and nothing is written for them. `GET /api/people` carries `casesStopped` for each person, and `casesOn`, the account's `cases` flag, which decides whether the desk shows the number to call and "Lift" |
@@ -280,21 +280,28 @@ message, a name, a kind of injury or a place.
 
 | What happened | Who is told | It says | `opens` |
 |---|---|---|---|
-| A case was opened | Every admin but the reporter (since H6; every responder too before it) | "A cat needs help: a new case" | `case`, its id |
-| It moved to `seen` (another member read it), `going` (the first "I'm going") or `closed` (two "OK"s, or an admin) | Its reporter (not when the reporter moved it) | "Your case was seen", "Someone is going to the cat", "Your case was closed" | `case`, its id |
+| A case was opened | Every volunteer (`caseAlerts`, since H6, 2) and every admin, never the reporter (every responder too before H6) | "A cat needs help: a new case" | `case`, its id |
+| It moved to `going` (the first "I'm going") or `closed` (two "OK"s, an admin, or an admin's `remove` on a report about it) | Its reporter (not when the reporter moved it) | "Someone is going to the cat", "Your case was closed" | `case`, its id |
 | Anyone but the reporter wrote on it | Its reporter | "A new message on a case" | `case`, its id |
 | The reporter wrote on it | Everyone who has acted on it (moved it, said "I'm going" or "The cat is OK", or written on it); every admin while nobody has | "A new message on a case" | `case`, its id |
 
 A case its reporter deleted tells nobody, and a message on it neither.
-Since H6 there are no responders: the admins stand in for the volunteers
-until their switch ("Tell me about cats that need help", CA13) comes, in
-the next issue. The admins are read from the allowlist's index in the
+`seen` tells nobody (since H6, 2: `09-cases.md`, "Telling the
+volunteers", tells the reporter of "I'm going" and the close only; it
+was "Your case was seen" from #214). One push per new case and never a
+second, nothing on a clock (#215). The volunteers are read from `GSI1`
+`CASEALERTS` (the profiles whose switch is on) and each profile is read
+again before sending; the admins from the allowlist's index in the
 dataset (`GSI2` `ENTITY#ADMIN`) and their sign-in (`IDENTITY#{email}`):
 nothing is scanned. The old pointer (`GSI1` `CASESRESPONDERS`) is no
-longer read or written. A case's notifications are not
-counted in the day's five and not stopped by it; told once each, as the
-others are; and not to someone whose `notifications` is off. The events
-Lambda reads the `cases` flag from a `FLAGS` variable, as the two APIs do.
+longer read or written. A case's notifications are not counted in the
+day's five and not stopped by it; told once each, as the others are.
+**Whose switch decides:** a volunteer's new-case push follows
+`caseAlerts` alone, whatever `notifications` says; an admin who is no
+volunteer is told of a new case only with `notifications` on, as
+before; every other case notification ("I'm going", the close, a
+message) follows `notifications`. The events Lambda reads the `cases`
+flag from a `FLAGS` variable, as the two APIs do.
 
 `{name}` is the shown name (the published display name, or the username),
 the one thing in a payload a person chose. The words are the reader's
@@ -303,7 +310,7 @@ Cats", the body), `aps.sound`, `aps.thread-id` and `what` (the kind), and
 `opens` (`{kind, id}`) for the phone to act on (N2).
 
 Not told: with the `push` flag off; to someone whose `notifications` is
-off, who is not active or who has no device; the same thing twice; and
+off (a volunteer's new case aside, above), who is not active or who has no device; the same thing twice; and
 past five in a UTC day (`USER#{id}` / `PUSHED#{day}`: one conditional
 write takes a place and refuses a repeat). A device Apple calls gone is
 deleted. A failure to tell never fails the change that caused it.

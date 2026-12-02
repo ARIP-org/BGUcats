@@ -42,9 +42,9 @@ def flag(monkeypatch, on):
 def test_every_member_may_use_cases_with_the_flag_on(world, monkeypatch):  # noqa: F811
     flag(monkeypatch, True)
     for who in (HELPER, THIRD, FOURTH):
-        assert my_cases(who) == {"member": True, "responder": False, "open": True}, who
+        assert my_cases(who) == {"member": True, "responder": False, "open": True, "alerts": False}, who
     # An admin also closes a case alone: `responder` until H7 reads `open`.
-    assert my_cases(ADMIN) == {"member": True, "responder": True, "open": True}
+    assert my_cases(ADMIN) == {"member": True, "responder": True, "open": True, "alerts": False}
     # Neither is a role.
     assert call("GET", "/api/v1/me", email=HELPER)[1]["role"] == "user"
 
@@ -52,7 +52,7 @@ def test_every_member_may_use_cases_with_the_flag_on(world, monkeypatch):  # noq
 def test_the_flag_off_says_false_for_everyone(world, monkeypatch):  # noqa: F811
     flag(monkeypatch, False)
     for who in (HELPER, ADMIN):
-        assert my_cases(who) == {"member": False, "responder": False, "open": False}
+        assert my_cases(who) == {"member": False, "responder": False, "open": False, "alerts": False}
     assert desk_call("GET", "/api/people")[1]["casesOn"] is False
     flag(monkeypatch, True)
     assert desk_call("GET", "/api/people")[1]["casesOn"] is True
@@ -84,7 +84,7 @@ def test_a_marked_profile_from_before_changes_nothing(world, monkeypatch):  # no
         UpdateExpression="SET casesMember = :f, casesResponder = :f",
         ExpressionAttributeValues={":f": False},
     )
-    assert my_cases(THIRD) == {"member": True, "responder": False, "open": True}
+    assert my_cases(THIRD) == {"member": True, "responder": False, "open": True, "alerts": False}
 
 
 def test_who_may_not_lift_and_on_whom(world, monkeypatch):  # noqa: F811

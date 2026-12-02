@@ -1478,8 +1478,51 @@ def _username(user_id, known):
     return known.get(user_id)
 
 
-def _report_target(target_type, target_id, known):
+def _report_photos(photo_ids):
+    return [
+        {
+            "photoId": photo_id,
+            "thumbUrl": _presign(f"derived/{photo_id}/thumb-256.webp"),
+            "mediumUrl": _presign(f"derived/{photo_id}/medium-1024.webp"),
+        }
+        for photo_id in photo_ids or []
+    ]
+
+
+def _reported_case(case_id, items):
+    """A reported case as an admin needs to see it (CA8): what is wrong,
+    the words, the photos, its status, who reported the case and how many
+    of their cases were false reports. This role does not reach `CASE#`
+    items: what the newest report carries of it (`reports.case_snapshot`,
+    its status kept current by the events Lambda), and the reporter's
+    profile. Never the place."""
+    newest = next((i for i in reversed(items) if i.get("case")), None)
+    case = (newest or {}).get("case") or {}
+    reporter_id = (newest or items[-1]).get("targetOwnerId")
+    profile = _social_item(f"USER#{reporter_id}", "PROFILE") if reporter_id else None
+    return {
+        "type": reports.CASE,
+        "caseId": case_id,
+        "status": case.get("status"),
+        "outcome": case.get("outcome"),
+        "kinds": list(case.get("kinds") or []),
+        "text": case.get("text") or "",
+        "urgency": case.get("urgency"),
+        "createdAt": case.get("createdAt"),
+        "photos": _report_photos(case.get("photoIds")),
+        # Who reported the case (not who reported the report): an admin's
+        # to see, with how many of their cases were false reports.
+        "reporter": profile.get("username") if profile else None,
+        "falseReports": int((profile or {}).get(cases.FALSE_REPORTS) or 0),
+        "stopped": cases.stopped(profile),
+        "gone": case.get("status") == cases.DELETED,
+    }
+
+
+def _report_target(target_type, target_id, known, items=()):
     """What was reported, as an admin needs to see it to decide."""
+    if target_type == reports.CASE:
+        return _reported_case(target_id, list(items))
     if target_type == "post":
         post = _social_item(f"POST#{target_id}")
         if post is None:
@@ -1494,14 +1537,7 @@ def _report_target(target_type, target_id, known):
             "author": _username(post.get("authorId"), known),
             "cat": cat.get("name") if cat else None,
             "createdAt": post["createdAt"],
-            "photos": [
-                {
-                    "photoId": photo_id,
-                    "thumbUrl": _presign(f"derived/{photo_id}/thumb-256.webp"),
-                    "mediumUrl": _presign(f"derived/{photo_id}/medium-1024.webp"),
-                }
-                for photo_id in post.get("photoIds") or []
-            ],
+            "photos": _report_photos(post.get("photoIds")),
         }
     if target_type in ("user", "avatar"):
         profile = _social_item(f"USER#{target_id}", "PROFILE")
@@ -1556,7 +1592,7 @@ def _get_reports(query, **_):
             {
                 # Any of its reports names the group to the resolve route.
                 "reportId": items[0]["reportId"],
-                "target": _report_target(target_type, target_id, known),
+                "target": _report_target(target_type, target_id, known, items),
                 "people": len(items),  # one report per person per thing
                 "since": items[0]["createdAt"],
                 "reports": [
@@ -1728,7 +1764,13 @@ def _ban(user_id, email, **_):
     try:
         social_table.update_item(
             Key={"PK": f"USER#{user_id}", "SK": "PROFILE"},
-            UpdateExpression="SET #s = :banned, bannedBy = :by, bannedAt = :now",
+            # The volunteers' switch and its pointer go in the same write
+            # (CA13): a banned person is told of no case. Lifting the ban
+            # leaves it off; it is theirs to turn on again.
+            UpdateExpression=(
+                "SET #s = :banned, bannedBy = :by, bannedAt = :now "
+                f"REMOVE {cases.ALERTS}, GSI1PK, GSI1SK"
+            ),
             ConditionExpression="#s = :active",
             ExpressionAttributeNames={"#s": "status"},
             ExpressionAttributeValues={
@@ -1811,7 +1853,16 @@ def _resolve_report(report_id, body, email, **_):
         raise ApiError(404, "no such report")
     target_type, target_id = report["targetType"], report["targetId"]
     if action != "dismiss":
-        if target_type == "post" and action in ("hide", "remove"):
+        if target_type == reports.CASE:
+            # Closed as a false report by the events Lambda, from the
+            # reports this marks below (`decision` `remove`), exactly as an
+            # admin's close in the app: this role does not reach a case.
+            # Never hidden, however many reported it.
+            if action not in reports.CASE_ACTIONS:
+                raise ApiError(
+                    400, "a reported case is dismissed or removed (a false report), never hidden"
+                )
+        elif target_type == "post" and action in ("hide", "remove"):
             _mark_post(target_id, action, email)
         elif target_type == "name" and action == "remove":
             cat_id, _, name_key = target_id.partition("/")
@@ -1833,6 +1884,8 @@ def _resolve_report(report_id, body, email, **_):
         try:
             social_table.update_item(
                 Key=reports.report_key(item["reportId"]),
+                # `decidedBy` names the admin by email; for a case, the
+                # events Lambda finds their account by it to record the close.
                 UpdateExpression=(
                     "SET #s = :status, decision = :action, decidedBy = :by, "
                     "decidedAt = :now, GSI2PK = :queue"

@@ -1640,9 +1640,26 @@ with its milestones: **cases** for a cat that is hurt or sick
   for the iPhone app until H7, and says `open`. The desk's People screen
   lost its two switches; `casesMember`, `casesResponder` and the
   responders' pointer are retired. A new case is told to the admins
-  until the volunteers' switch comes. Next in H6: the exact place to
-  every member (the owner's lane, `CLAUDE.md`'s rule), then the
-  volunteers' switch and Report on a case. H7 is the iPhone app's.
+  until the volunteers' switch comes.
+  **H6, second piece (#239, built 2026-12-02): volunteers told once, and
+  Report on a case.** `PATCH /me` takes `caseAlerts` ("Tell me about
+  cats that need help", off until turned on; ignored with the `cases`
+  flag off), read as `cases.alerts`; while on, the profile sits on
+  `GSI1` `CASEALERTS`, removed by turning it off, `DELETE /me` and a
+  ban. A new case is pushed once to every volunteer and admin, never to
+  its reporter; a volunteer by the switch alone, whatever
+  `notifications` says, and nothing else about a case reaches them with
+  `notifications` off. `seen` no longer tells the reporter: "I'm going"
+  and the close do, once each. `POST /reports` takes `targetType:
+  "case"`, never hides or closes it, and carries a copy of the case for
+  the desk, whose role does not reach `CASE#` (the events Lambda keeps
+  its status current). The desk's Reports screen draws a case with
+  "Leave it" and "False report"; `remove` is carried out by the events
+  Lambda, which closes the case as a false report as an admin's close
+  does, the reporter's count and stop included; `hide` is 400. Next in
+  H6: the exact place to every member (the owner's lane, `CLAUDE.md`'s
+  rule). H7 is the iPhone app's: the switch in Profile, Report on a
+  case's page.
 - **Lost animals:** every milestone needs LA1–LA9, which are not
   answered, so none of them is the next milestone, for a session or for
   the planner.

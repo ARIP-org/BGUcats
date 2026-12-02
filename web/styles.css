@@ -1194,6 +1194,14 @@ code {
   overflow-wrap: anywhere;
 }
 
+/* A reported case (H6): what is wrong, where it is, who opened it. */
+.report-case {
+  margin: 0;
+  padding: 0 16px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
 .report-list {
   margin: 0;
   padding: 0 16px 4px 34px;

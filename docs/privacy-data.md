@@ -21,7 +21,7 @@ Functionality** only.
 | Contact Info | **Name** | The Google account's name, which sign-in receives, and the display name a person chooses for others to see. | `PROFILE`, The sign-in service (Cognito) |
 | Location | **Precise Location** | Where a cat was met: the phone's position when a photo is taken, rounded to three decimal places (about 100 m) before it is stored. Apple calls three decimal places or more precise. A photo that arrives as a file (the phone's own camera, or the library) is stored as it is, with whatever position it carries. One exception: a case for a cat that is hurt or sick may hold the exact place the phone gave while the case is open, seen only by admins, never by the reporter's own view or another member; it is rounded like any other when the case closes, erased when the reporter deletes the case, and rounded at once when the reporter deletes their account. | `CASE`, `PHOTO`, `SESSION`, The media bucket, `raw/` and `derived/` |
 | Contacts | **Contacts** | Who a person's friends are in the app, and whom they blocked. Apple's kind includes a social graph. The phone's address book is not read. | `BLOCK`, `BLOCKEDBY`, `FREQ`, `FRIEND` |
-| User Content | **Photos or Videos** | The photos of cats a person takes, which are also the dataset the recognition model is measured on, and their profile photo. | `CASE`, `PHOTO`, `POST`, `PROFILE`, The media bucket, `raw/` and `derived/`, The media bucket, `avatars/` |
+| User Content | **Photos or Videos** | The photos of cats a person takes, which are also the dataset the recognition model is measured on, and their profile photo. | `CASE`, `PHOTO`, `POST`, `PROFILE`, `REPORT`, The media bucket, `raw/` and `derived/`, The media bucket, `avatars/` |
 | User Content | **Other User Content** | What a person writes or chooses: posts, name ideas and votes, likes, feedings, new-cat proposals, reports, cases for a cat that is hurt or sick with the messages on them, and which cat they said they met. | `BY`, `CASE`, `ENC`, `FED`, `FEDCAT`, `LIKE`, `MSG`, `NAME`, `PICK`, `POST`, `PROPOSAL`, `REPORT`, `VOTE` |
 | Identifiers | **User ID** | The account's id, the username, and the sign-in service's id for the Google account. | `AUTHOR`, `CASEMSGBY`, `CASESBY`, `IDENTITY`, `INVITE`, `PROFILE`, `PROPOSER`, `SUBMITTER`, `USER`, `USERNAME`, The sign-in service (Cognito), The servers' logs (CloudWatch) |
 | Identifiers | **Device ID** | The phone's address for Apple's notifications and the id the app gives the phone. Only once notifications are turned on (N2). | `DEVICE` |
@@ -132,7 +132,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `POST#` | a post: its author, text and photos | Other User Content, Photos or Videos |
 | `PREDICTION` | the model's guess for a session | Nothing |
 | `PREDICTION#` | the model's guess for a session | Nothing |
-| `PROFILE` | the account: email, username, display name, profile photo, settings, how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member | Email Address, Name, User ID, Photos or Videos |
+| `PROFILE` | the account: email, username, display name, profile photo, settings, whether they turned on case alerts (a volunteer, CA13: while on, the profile is also listed on an index for the events Lambda), how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member | Email Address, Name, User ID, Photos or Videos |
 | `PROPOSAL#` | a new-cat proposal, and who made it | Other User Content |
 | `PROPOSALS#` | an index: proposals by state | Nothing |
 | `PROPOSER#` | an index: a person's own proposals | User ID |
@@ -140,7 +140,7 @@ The keys are `docs/data-model.md`'s. "Nothing" is nothing about a person.
 | `PUSHED` | how many notifications a person was sent today; removed by itself | Other Usage Data |
 | `PUSHED#` | how many notifications a person was sent today; removed by itself | Other Usage Data |
 | `RATE#` | how often a person did one thing lately; removed by itself | Other Usage Data |
-| `REPORT#` | a report: who reported, whom or what, and their note | Other User Content |
+| `REPORT#` | a report: who reported, whom or what, and their note; for a case (H6), a copy for the desk of what is wrong with the cat, its reporter's words, which photos, and its status, never its place | Other User Content, Photos or Videos |
 | `REPORTED#` | what was reported | Nothing |
 | `REPORTS#` | an index: reports by state | Nothing |
 | `RUN#` | a moderation run (not written yet) | Nothing |

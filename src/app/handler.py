@@ -271,10 +271,13 @@ def _me_payload(user, role):
         # every member. `member`: may open one (not stopped). `responder`:
         # an admin, who also closes one alone; kept for the iPhone app on
         # `main` until H7 reads `open`.
+        # `alerts`: the volunteers' switch (CA13), "Tell me about cats that
+        # need help"; false while the flag is off.
         "cases": {
             "member": cases.may_open(user, FLAGS),
             "responder": cases.may_close(user, role, FLAGS),
             "open": cases.enabled(FLAGS),
+            "alerts": cases.alerts(user, FLAGS),
         },
     }
 
@@ -343,6 +346,24 @@ def _update_me(user, role, body, **_):
             raise ApiError(400, "notifications is true or false")
         sets.append("notifications = :notifications")
         values[":notifications"] = body["notifications"]
+    # The volunteers' switch (CA13): only while the account offers cases;
+    # with the flag off it is a key like any unknown one. On, the profile
+    # also goes on GSI1 for the events Lambda to find (cases.ALERTS_INDEX);
+    # off, it leaves it, in the same write.
+    if cases.enabled(FLAGS) and "caseAlerts" in body:
+        if not isinstance(body["caseAlerts"], bool):
+            raise ApiError(400, "caseAlerts is true or false")
+        if body["caseAlerts"]:
+            sets += ["#alerts = :alerts", "GSI1PK = :alertsIndex", "GSI1SK = :userId"]
+            values |= {
+                ":alerts": True,
+                ":alertsIndex": cases.ALERTS_INDEX,
+                ":userId": user["userId"],
+            }
+        else:
+            sets.append("#alerts = :alerts")
+            values[":alerts"] = False
+            removes += ["GSI1PK", "GSI1SK"]
     if not sets and not removes:
         if "displayName" in body:
             return _get_me(user, role)  # the name it already is
@@ -354,14 +375,26 @@ def _update_me(user, role, body, **_):
         f"REMOVE {', '.join(removes)}" if removes else ""
     )
     names = {f"#{f}": f for f in ("language", "theme") if f"#{f} = :{f}" in sets}
-    changed = social_table.update_item(
-        Key={"PK": user["PK"], "SK": "PROFILE"},
-        UpdateExpression=expression.strip(),
-        ConditionExpression="attribute_exists(PK)",
-        ReturnValues="ALL_NEW",
-        **({"ExpressionAttributeNames": names} if names else {}),
-        **({"ExpressionAttributeValues": values} if values else {}),
-    )["Attributes"]
+    condition = "attribute_exists(PK)"
+    if ":alerts" in values:
+        # A person banned, or being deleted, a moment ago is no volunteer:
+        # the switch is written only on an active profile, so no pointer
+        # outlives the write that removed it.
+        names |= {"#alerts": cases.ALERTS, "#s": "status"}
+        values[":active"] = "active"
+        condition += " AND #s = :active"
+    try:
+        changed = social_table.update_item(
+            Key={"PK": user["PK"], "SK": "PROFILE"},
+            UpdateExpression=expression.strip(),
+            ConditionExpression=condition,
+            ReturnValues="ALL_NEW",
+            **({"ExpressionAttributeNames": names} if names else {}),
+            **({"ExpressionAttributeValues": values} if values else {}),
+        )["Attributes"]
+    except social_table.meta.client.exceptions.ConditionalCheckFailedException:
+        _require_usable(tables.get_one(social_table, user["PK"], "PROFILE") or {})
+        raise
     return _get_me(changed, role)
 
 
@@ -583,10 +616,13 @@ def _delete_me(user, body, claims=None, **_):
     try:
         social_table.update_item(
             Key={"PK": user["PK"], "SK": "PROFILE"},
+            # The volunteers' switch and its pointer go in this write (CA13):
+            # nobody being deleted is told of a case.
             UpdateExpression=(
                 "SET #s = :deleting, deletingAt = :now, deletingCats = :cats, "
                 "deletionStep = :zero"
                 + (", cognitoUser = :cognito" if cognito_user else "")
+                + f" REMOVE {cases.ALERTS}, GSI1PK, GSI1SK"
             ),
             # Banned a moment ago, or a second call: the ban stands, and a
             # deletion already started is not started again.
@@ -1690,11 +1726,22 @@ def _report_target(user, target_type, target_id):
     return (option.get("suggestedBy") or "") if option else None
 
 
+def _reported_case(case_id):
+    """A reported case's reporter ("" once their account went) and what the
+    report carries of it for the desk; (None, None) when there is no such
+    case or its reporter deleted it."""
+    item = tables.get_one(social_table, f"CASE#{case_id}")
+    if item is None or item.get("status") == cases.DELETED:
+        return None, None
+    return item.get("reporterId") or "", reports.case_snapshot(item)
+
+
 def _report(user, body, **_):
-    """`POST /reports`: one person says a post, a person, a photo or a name
-    should not be here, with a reason from the list. It joins the desk's
-    queue; the events Lambda emails the admins and, for a post, hides it
-    once enough different people have said so.
+    """`POST /reports`: one person says a post, a person, a photo, a name
+    or (since H6, CA8) a case should not be here, with a reason from the
+    list. It joins the desk's queue; the events Lambda emails the admins
+    and, for a post, hides it once enough different people have said so.
+    A case is never hidden or closed by reports, however many.
 
     The answer is always the same: a reporter learns nothing about earlier
     reports, nor whether the thing still exists. One report per person per
@@ -1706,8 +1753,11 @@ def _report(user, body, **_):
         body.get("targetId"),
         body.get("reason"),
     )
-    if target_type not in reports.TARGETS:
-        raise ApiError(400, f"targetType is one of {', '.join(reports.TARGETS)}")
+    # A case is reported only while the account offers cases (CA8); with
+    # the flag off, `case` is a target like any unknown one.
+    targets = [t for t in reports.TARGETS if t != reports.CASE or cases.may_use(user, FLAGS)]
+    if target_type not in targets:
+        raise ApiError(400, f"targetType is one of {', '.join(targets)}")
     if not isinstance(target_id, str) or not 0 < len(target_id) <= 120:
         raise ApiError(400, "targetId is what is reported")
     if reason not in reports.REASONS:
@@ -1717,7 +1767,13 @@ def _report(user, body, **_):
     )
     limits.take(social_table, f"{me}#reports", REPORTS_PER_DAY, 86400)
     answer = {"reported": True}
-    owner = _report_target(user, target_type, target_id)
+    snapshot = None
+    if target_type == reports.CASE:
+        # Never hidden by reports, however many (09-cases.md, "Moderation"):
+        # it goes to the admins, with what the desk shows of it.
+        owner, snapshot = _reported_case(target_id)
+    else:
+        owner = _report_target(user, target_type, target_id)
     if owner is None or owner == me:
         return answer  # nothing there, or their own: nothing to queue
     now = api.now_iso()
@@ -1741,6 +1797,7 @@ def _report(user, body, **_):
                             "createdAt": now,
                             "GSI2PK": "REPORTS#open",
                             "GSI2SK": now,
+                            **({"case": snapshot} if snapshot else {}),
                         },
                         "ConditionExpression": "attribute_not_exists(PK)",
                     }
