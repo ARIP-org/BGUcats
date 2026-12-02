@@ -74,7 +74,7 @@ struct FeedView: View {
                     CatsView(world: world, session: session, embedded: true)
                 }
                 .navigationDestination(for: CaseRoute.self) { route in
-                    CaseView(world: world, session: session, caseId: route.id, asResponder: me.casesResponder)
+                    CaseView(world: world, session: session, caseId: route.id)
                 }
                 .navigationDestination(for: MissingRoute.self) { _ in
                     ReportMissingView()
@@ -98,6 +98,27 @@ struct FeedView: View {
                 await model.catchUpUnblocks()
             }
         }
+        // Back from a case's page to Help needed: the list as the server
+        // has it now (someone going, a case closed or deleted there).
+        .onChange(of: path.count) { before, now in
+            if now < before && now == 0 && tab == .help {
+                Task { await help.refresh(me) }
+            }
+        }
+        .alert(CasesWords.notChanged, isPresented: helpSaid) {
+            Button(CasesWords.ok, role: .cancel) {}
+        } message: {
+            Text(help.said ?? "")
+        }
+    }
+
+    /// An "I can help" refused on a card, said in an alert.
+    private var helpSaid: Binding<Bool> {
+        Binding(get: { help.said != nil }, set: { shown in
+            if !shown {
+                help.said = nil
+            }
+        })
     }
 
     /// The design's spring, or a short cross-fade with Reduce Motion.
@@ -105,7 +126,8 @@ struct FeedView: View {
         reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
     }
 
-    /// Whether Help needed is there at all: only for whoever may see cases.
+    /// Whether Help needed is there at all: for every member while the
+    /// account has cases (`cases.open`).
     private var helpShown: Bool {
         HelpModel.reads(me)
     }
@@ -223,14 +245,15 @@ struct FeedView: View {
 
     /// "+": on Feed a new post, which starts with the camera until the
     /// composer is reached from here; on Help needed a menu, "Report
-    /// emergency" (Scan in its case mode, for whoever may open a case)
+    /// emergency" (Scan in its case mode, while the member may open a
+    /// case: `cases.member`, false when stopped for false reports)
     /// and "Report missing" (not designed yet). Its glass is a capsule,
     /// which at 44 pt is a circle, so that folded it joins the magnifier
     /// in one pill.
     @ViewBuilder private var newButton: some View {
         if tab == .help {
             Menu {
-                if me.casesMember {
+                if me.mayOpenCase {
                     Button(HelpWords.reportEmergency, systemImage: "cross.case.fill") {
                         scan(true)
                     }
@@ -345,6 +368,15 @@ struct FeedView: View {
 
     // MARK: Feed
 
+    /// The first photos of the three posts after `card`, fetched to the
+    /// phone (not drawn) so they are there when the feed reaches them.
+    private func fetchAhead(after card: FeedCard) {
+        let cards = found
+        guard let at = cards.firstIndex(where: { $0.id == card.id }) else { return }
+        let next = cards[(at + 1)...].prefix(3).compactMap { $0.post?.photos.first }
+        world.photos.prefetch(next.compactMap { $0.medium ?? $0.thumb })
+    }
+
     /// The cards the search leaves: a post by its cat or its words, a vote
     /// card by its cat or the name voted for.
     private var found: [FeedCard] {
@@ -390,18 +422,25 @@ struct FeedView: View {
                 ScrollView {
                     LazyVStack(spacing: 28) {
                         ForEach(found) { card in
-                            switch card {
-                            case .post(let post):
-                                PostCard(post: post, world: world, model: model) { person in
-                                    world.trail.mark("feed: opened an author")
-                                    author = person
+                            Group {
+                                switch card {
+                                case .post(let post):
+                                    PostCard(post: post, world: world, model: model) { person in
+                                        world.trail.mark("feed: opened an author")
+                                        author = person
+                                    }
+                                    .opensCat { catId in
+                                        world.trail.mark("feed: opened a cat")
+                                        path.append(CatRoute(id: catId))
+                                    }
+                                case .vote(let vote):
+                                    VoteCard(vote: vote, world: world, model: model)
                                 }
-                                .opensCat { catId in
-                                    world.trail.mark("feed: opened a cat")
-                                    path.append(CatRoute(id: catId))
-                                }
-                            case .vote(let vote):
-                                VoteCard(vote: vote, world: world, model: model)
+                            }
+                            // The next posts' photos are fetched to the
+                            // phone while this one is read.
+                            .onAppear {
+                                fetchAhead(after: card)
                             }
                         }
                         // More pages while the whole feed is shown: a
@@ -424,6 +463,8 @@ struct FeedView: View {
                 } action: { _, offset in
                     scrolled(to: offset)
                 }
+                // Up anywhere brings the tab bar back, as it does this row.
+                .scrollMovesTabBar()
                 .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
             }
         }
@@ -450,10 +491,16 @@ struct FeedView: View {
         case .loaded:
             let shown = help.cases.filter { HelpWords.matches($0, search) }
             if help.cases.isEmpty {
-                ContentUnavailableView {
-                    Label(CasesWords.noneOpen, systemImage: "heart")
+                ScrollView {
+                    ContentUnavailableView {
+                        Label(HelpWords.noneOpen, systemImage: "heart")
+                    }
+                    .accessibilityIdentifier("help.none")
+                    .padding(.top, 60)
                 }
-                .accessibilityIdentifier("help.none")
+                .refreshable {
+                    await help.refresh(me)
+                }
             } else if shown.isEmpty {
                 ContentUnavailableView.search(text: search)
             } else {
@@ -463,7 +510,10 @@ struct FeedView: View {
                             EmergencyCard(
                                 shown: open,
                                 world: world,
-                                responder: me.casesResponder,
+                                helping: help.helping == open.id,
+                                help: {
+                                    Task { await help.help(open, session: session) }
+                                },
                                 open: {
                                     world.trail.mark("help: opened a case")
                                     path.append(CaseRoute(id: open.id))
@@ -485,6 +535,8 @@ struct FeedView: View {
                 } action: { _, offset in
                     scrolled(to: offset)
                 }
+                // Up anywhere brings the tab bar back, as it does this row.
+                .scrollMovesTabBar()
                 .scrollEdgeEffectStyle(folded ? ScrollEdgeEffectStyle.soft : ScrollEdgeEffectStyle.hard, for: .top)
             }
         }
@@ -1106,18 +1158,19 @@ struct PostCard: View {
             Color.clear
                 .aspectRatio(4.0 / 5.0, contentMode: .fit)
                 .overlay {
+                    // The thumbnail first, then the photo over it.
                     if post.photos.count == 1 {
                         // Drawn to fill the frame and clipped: a clip cuts
                         // what is drawn, not what is touched, so a photo
                         // taller than 4:5 lay over the menu above it. The
                         // photo takes no touch; the menu, the author and
                         // the cat stay reachable.
-                        PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos)
+                        PhotoView(url: post.photos[0].medium ?? post.photos[0].thumb, photos: world.photos, preview: post.photos[0].thumb)
                             .allowsHitTesting(false)
                     } else {
                         TabView {
                             ForEach(post.photos) { photo in
-                                PhotoView(url: photo.medium ?? photo.thumb, photos: world.photos)
+                                PhotoView(url: photo.medium ?? photo.thumb, photos: world.photos, preview: photo.thumb)
                             }
                         }
                         .tabViewStyle(.page)

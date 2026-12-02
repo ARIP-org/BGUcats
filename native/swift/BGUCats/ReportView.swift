@@ -25,11 +25,12 @@ enum ReportReason: String, CaseIterable, Identifiable {
     }
 }
 
-/// Reporting a post or a person: a reason from the list and, if the person
+/// Reporting a post, a person or a case: a reason from the list and, if the person
 /// wants, a line of their own. The answer is always the same, so the sheet
 /// says thank you and nothing else: nobody learns what others reported.
 struct ReportView: View {
-    /// What is reported, as the API names it (`post` or `user`), and its id.
+    /// What is reported, as the API names it (`post`, `user` or `case`),
+    /// and its id.
     let targetType: String
     let targetId: String
     /// The web app's `report.title`, with `report.postOf` for a post.
@@ -60,6 +61,16 @@ struct ReportView: View {
         targetType = "user"
         targetId = person.userId
         title = "Report \(person.shownName)"
+        self.world = world
+    }
+
+    /// A case, from its page's "Report a problem" (`targetType: "case"`,
+    /// H6): one that should not be there. It goes to the admins; it never
+    /// hides or closes the case.
+    init(caseId: String, world: World) {
+        targetType = "case"
+        targetId = caseId
+        title = CasesWords.reportProblem
         self.world = world
     }
 
@@ -173,6 +184,8 @@ struct ReportView: View {
             ))
             if targetType == "post" {
                 world.trail.mark("report: sent (\(reason.rawValue))")
+            } else if targetType == "case" {
+                world.trail.mark("case: reported")
             } else {
                 // A person: what kind was reported, never who.
                 world.trail.mark("report: sent (\(targetType))")

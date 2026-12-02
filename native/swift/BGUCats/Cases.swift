@@ -3,8 +3,10 @@ import SwiftUI
 /// Cases, the reporter's side (docs/app-plan/09-cases.md, H2): a case for a
 /// cat that is hurt or sick, opened from an encounter at the end of Scan a
 /// cat, or on its own ("A cat needs help" on Scan a cat's first page,
-/// #221); the list of the member's cases in Profile; and a case's page. All of it only while `GET
-/// /me` says `cases.member`. The web app has no such screens: the words are
+/// #221); and the list of the member's cases in Profile, open and closed.
+/// A case's page is CaseView.swift, Help needed HelpNeeded.swift (H7). All
+/// of it only while `GET /me` says `cases.open`, for every member. The web
+/// app has no such screens: the words are
 /// the planner's draft (#201), all in `CasesWords`, so the owner changes
 /// them in one edit and the coming design restyles the screens without
 /// hunting for words. A case is a promise: the app says where it is and
@@ -453,7 +455,7 @@ struct CaseForm: View {
 
 /// The number to call, which a tap dials through the system (`tel:`), and
 /// who answers it under it. Nothing else is promised.
-private struct CallButton: View {
+struct CallButton: View {
     let number: String
     let label: String?
     let openURL: OpenURLAction
@@ -482,8 +484,8 @@ private struct CallButton: View {
 }
 
 /// "No one has looked at this case yet.", in plain sight at the top of
-/// the reporter's case page and of My cases, once a case has waited two
-/// hours with no responder moving it (`waiting.overdue`, CA4): with the
+/// My cases (and pinned on the reporter's case page), once a case has
+/// waited two hours with nobody else reading it (`waiting.overdue`, CA4): with the
 /// number to call and who answers it. It never says help is coming.
 struct OverdueSection: View {
     let call: CatCase.Call?
@@ -501,540 +503,6 @@ struct OverdueSection: View {
                 Text(CasesWords.overdueCall)
                     .accessibilityIdentifier("case.overdue-call")
                 CallButton(number: call.number, label: call.label, openURL: openURL)
-            }
-        }
-    }
-}
-
-/// A case's page (`GET /cases/{caseId}`), read each time it opens and on a
-/// pull: where it is, as four steps with the time each was reached; while
-/// it is `sent`, that a person has not looked yet and the number to call;
-/// when closed, how it ended; what was reported, the photos and the cat;
-/// and the messages, with a field to write one while the case is open.
-///
-/// For a responder (`asResponder`, opened from "Cases to look at", H3)
-/// also who reported it, their earlier false reports, who made each step,
-/// and the moves the server allows from where the case is. Opening it
-/// marks nothing: a case is seen when a responder says so.
-struct CaseView: View {
-    let world: World
-    let session: Session
-    let caseId: String
-    /// Opened by "Send": the page says it was sent.
-    var justSent = false
-    /// Opened from the responders' list: the responder's page.
-    var asResponder = false
-    @Environment(\.openURL) private var openURL
-    @State private var phase: Phase = .loading
-    /// The move on its way to the server (`seen`, `going`, `closed`).
-    @State private var moving: String?
-    /// Someone else moved the case first: the page shows it as it is.
-    @State private var notice: String?
-    /// A move or a message refused, in words; nothing else changes.
-    @State private var said: String?
-    @State private var closeAsked = false
-    /// The server asked for the terms although the account said they were
-    /// accepted: the next write reads the account again and asks.
-    @State private var termsChanged = false
-    @State private var draft = ""
-    /// Made once for each message, so a retry is the same message; a new
-    /// one only once the server has it.
-    @State private var messageId = Ulid.make()
-    @State private var sendingMessage = false
-    @State private var messageSaid: String?
-    /// The server said the case is closed: the field goes.
-    @State private var messagesClosed = false
-    @FocusState private var writing: Bool
-
-    enum Phase: Equatable {
-        case loading
-        case loaded(CatCase)
-        case failed
-    }
-
-    var body: some View {
-        List {
-            switch phase {
-            case .loading:
-                Section {
-                    ProgressView(CasesWords.loading)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityIdentifier("case.loading")
-                }
-            case .failed:
-                Section {
-                    Text(CasesWords.caseFailed)
-                        .accessibilityIdentifier("case.failed")
-                    Button(CasesWords.tryAgain) {
-                        Task { await load() }
-                    }
-                    .accessibilityIdentifier("case.retry")
-                }
-            case .loaded(let shown):
-                page(shown)
-            }
-        }
-        .navigationTitle(asResponder ? CasesWords.responderTitle : CasesWords.caseTitle)
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable {
-            await load()
-        }
-        .task {
-            world.trail.mark(asResponder ? "case: opened by a responder" : "case: opened")
-            await load()
-        }
-        .sheet(isPresented: $closeAsked) {
-            CloseCaseSheet { outcome in
-                Task { await move("closed", outcome: outcome) }
-            }
-        }
-    }
-
-    @ViewBuilder private func page(_ shown: CatCase) -> some View {
-        // Nobody has looked for two hours: above everything else, plainly,
-        // with the number to call (CA4). Never that help is coming.
-        if !asResponder && shown.overdue {
-            OverdueSection(call: shown.call, openURL: openURL)
-        }
-        if let notice {
-            Section {
-                Label(notice, systemImage: "arrow.triangle.2.circlepath")
-                    .foregroundStyle(.orange)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(notice)
-                    .accessibilityIdentifier("case.notice")
-            }
-        }
-        if shown.status == "sent" && !asResponder && !shown.overdue {
-            Section {
-                Text(justSent ? CasesWords.sentNow : CasesWords.notLooked)
-                    .font(.headline)
-                    .accessibilityIdentifier("case.not-looked")
-                if let call = shown.call {
-                    CallButton(number: call.number, label: call.label, openURL: openURL)
-                }
-            }
-        }
-        if asResponder {
-            reporter(shown)
-            // Where the cat is: the responder's page alone (CA3).
-            CasePlaceSection(world: world, place: shown.place, closed: shown.status == "closed")
-        }
-        Section(CasesWords.whereItIs) {
-            ForEach(CatCase.steps, id: \.self) { step in
-                stepRow(step, reached: shown.reached(step))
-            }
-        }
-        if shown.status == "closed", let ended = CasesWords.outcome(shown.outcome) {
-            Section(CasesWords.howItEnded) {
-                Text(ended)
-                    .accessibilityIdentifier("case.outcome")
-            }
-        }
-        if asResponder && !shown.moves.isEmpty {
-            moves(shown)
-        }
-        Section(asResponder ? CasesWords.whatWasReported : CasesWords.reported) {
-            let wrong = shown.kinds.compactMap(CasesWords.kind)
-            if !wrong.isEmpty {
-                Text(wrong.joined(separator: ", "))
-                    .accessibilityIdentifier("case.kinds")
-            }
-            if let urgency = shown.urgency.flatMap(CasesWords.urgency) {
-                LabeledContent(CasesWords.howUrgent, value: urgency)
-                    .accessibilityIdentifier("case.urgency")
-            }
-            if let stay = shown.canStay.flatMap(CasesWords.stay) {
-                LabeledContent(asResponder ? CasesWords.reporterStays : CasesWords.canStay, value: stay)
-                    .accessibilityIdentifier("case.stay")
-            }
-            if !shown.text.isEmpty {
-                Text(shown.text)
-                    .accessibilityIdentifier("case.note")
-            }
-            if let at = shown.createdAt {
-                Text(CasesWords.opened(PostCard.age(of: at, now: world.now())))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        if !shown.photos.isEmpty {
-            Section(CasesWords.photos) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    ForEach(shown.photos) { photo in
-                        PhotoView(url: photo.thumb ?? photo.medium, photos: world.photos)
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .accessibilityHidden(true)
-                    }
-                }
-                .padding(.vertical, 4)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(CasesWords.photoCount(shown.photos.count))
-                .accessibilityIdentifier("case.photos")
-            }
-        }
-        if let catId = shown.catId {
-            Section(CasesWords.theCat) {
-                NavigationLink {
-                    CatView(world: world, session: session, catId: catId)
-                        .onAppear {
-                            world.trail.mark("case: opened its cat")
-                        }
-                } label: {
-                    HStack(spacing: 12) {
-                        PhotoView(url: shown.catCover, photos: world.photos)
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: 10))
-                            .accessibilityHidden(true)
-                        Text(shown.catName ?? Cat.noName)
-                    }
-                }
-                .accessibilityIdentifier("case.cat")
-            }
-        }
-        messages(shown)
-    }
-
-    /// Who reported it (their name and photo; "Someone who left" once the
-    /// account went) and how many of their other cases were closed as
-    /// false reports, when any were. Never a phone number or an address.
-    @ViewBuilder private func reporter(_ shown: CatCase) -> some View {
-        Section(CasesWords.reportedBy) {
-            HStack(spacing: 12) {
-                if let person = shown.reporter {
-                    AvatarView(person: person, photos: world.photos)
-                    Text(person.shownName)
-                } else {
-                    Image(systemName: "person.crop.circle.badge.questionmark")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    Text(CasesWords.someoneWhoLeft)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("case.reporter")
-            if shown.falseReports > 0 {
-                Label(CasesWords.falseReports(shown.falseReports), systemImage: "exclamationmark.bubble")
-                    .foregroundStyle(.orange)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(CasesWords.falseReports(shown.falseReports))
-                    .accessibilityIdentifier("case.false-reports")
-            }
-        }
-    }
-
-    /// The moves the server allows from where the case is: "I've seen it"
-    /// from `sent`, "I'm going" before `going`, and "Close…" from any open
-    /// status, which asks how it ended.
-    @ViewBuilder private func moves(_ shown: CatCase) -> some View {
-        Section {
-            ForEach(shown.moves.filter { $0 != "closed" }, id: \.self) { step in
-                Button {
-                    Task { await move(step) }
-                } label: {
-                    HStack {
-                        Label(CasesWords.move(step), systemImage: CasesWords.symbol(step))
-                        Spacer()
-                        if moving == step {
-                            ProgressView()
-                        }
-                    }
-                }
-                .accessibilityIdentifier("case.move.\(step)")
-            }
-            if shown.moves.contains("closed") {
-                Button {
-                    said = nil
-                    closeAsked = true
-                } label: {
-                    HStack {
-                        Label(CasesWords.closeAsk, systemImage: "checkmark.circle")
-                        Spacer()
-                        if moving == "closed" {
-                            ProgressView()
-                        }
-                    }
-                }
-                .accessibilityIdentifier("case.move.close")
-            }
-            if let said {
-                Label(said, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(said)
-                    .accessibilityIdentifier("case.said")
-            }
-        } header: {
-            Text(CasesWords.moveOn)
-        }
-        .disabled(moving != nil)
-    }
-
-    /// The messages, oldest first, the reader's own set apart; while the
-    /// case is open, a field and "Send"; once it is closed, that it is.
-    @ViewBuilder private func messages(_ shown: CatCase) -> some View {
-        Section {
-            if shown.messages.isEmpty {
-                Text(CasesWords.noMessages)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("case.messages.none")
-            }
-            ForEach(shown.messages) { message in
-                messageRow(message)
-                    .listRowBackground(message.mine ? Color.accentColor.opacity(0.14) : nil)
-            }
-            if shown.status == "closed" || messagesClosed {
-                Label(CasesWords.messagesClosed, systemImage: "lock")
-                    .foregroundStyle(.secondary)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(CasesWords.messagesClosed)
-                    .accessibilityIdentifier("case.messages.closed")
-            } else if shown.isOpen {
-                HStack(alignment: .bottom, spacing: 8) {
-                    TextField(CasesWords.messagePrompt, text: $draft, axis: .vertical)
-                        .lineLimit(1...4)
-                        .focused($writing)
-                        .disabled(sendingMessage)
-                        .accessibilityIdentifier("case.message.field")
-                    if sendingMessage {
-                        ProgressView()
-                    } else {
-                        Button(CasesWords.send) {
-                            Task { await sendMessage() }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        .accessibilityIdentifier("case.message.send")
-                    }
-                }
-                .onChange(of: draft) { _, now in
-                    if ScanFlow.length(now) > CatCase.messageLimit {
-                        draft = ScanFlow.cut(now, to: CatCase.messageLimit)
-                    }
-                }
-                if let messageSaid {
-                    Label(messageSaid, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.red)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(messageSaid)
-                        .accessibilityIdentifier("case.message.said")
-                }
-            }
-        } header: {
-            Text(CasesWords.messages)
-        } footer: {
-            if shown.isOpen && !messagesClosed {
-                Text("\(ScanFlow.length(draft))/\(CatCase.messageLimit)")
-            }
-        }
-    }
-
-    /// One message: who wrote it as the server names them (the reader's
-    /// own "You"), which side, when, and the words.
-    private func messageRow(_ message: CatCase.Message) -> some View {
-        let who = message.mine ? CasesWords.you : (message.name ?? CasesWords.someoneWhoLeft)
-        let when = message.at.map { PostCard.age(of: $0, now: world.now()) }
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                Text(who)
-                    .font(.subheadline.weight(.semibold))
-                if let side = CasesWords.side(message.from) {
-                    Text(side)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if let when {
-                    Text(when)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Text(message.text)
-        }
-        .padding(.vertical, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityValue(message.mine ? "mine" : "")
-        .accessibilityIdentifier("case.message.\(message.id)")
-    }
-
-    /// One of the four steps: marked, with the time, when the server sent
-    /// it; unmarked otherwise. A responder also reads who made it.
-    private func stepRow(_ step: String, reached: CatCase.Step?) -> some View {
-        let words = CasesWords.status(step) ?? step
-        let when = reached?.at.map { PostCard.age(of: $0, now: world.now()) }
-        let by: String? = asResponder && reached != nil ? (reached?.by ?? CasesWords.someoneWhoLeft) : nil
-        return HStack(spacing: 12) {
-            Image(systemName: reached != nil ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(reached != nil ? Color.accentColor : Color.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(words)
-                    .foregroundStyle(reached != nil ? Color.primary : Color.secondary)
-                if let by {
-                    Text(by)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            Spacer()
-            if let when {
-                Text(when)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([words, by ?? "", when ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
-        .accessibilityValue(reached != nil ? "reached" : "not reached")
-        .accessibilityIdentifier("case.step.\(step)")
-    }
-
-    private func load() async {
-        do {
-            let read = try await world.backend.catCase(id: caseId)
-            phase = .loaded(read)
-            world.trail.mark("case: shown")
-        } catch {
-            world.trail.mark("case: not loaded (\((error as? ApiError)?.status ?? 0))")
-            if FeedModel.signInEnded(error) { return }
-            // A page on screen stays when a pull fails.
-            if case .loaded = phase { return }
-            phase = .failed
-        }
-    }
-
-    /// The terms first, as before any write. False: not now (declined, or
-    /// a failure said in `say`).
-    private func termsFirst(say: (String) -> Void) async -> Bool {
-        do {
-            guard try await session.termsFirst(changed: termsChanged) else { return false }
-        } catch {
-            if FeedModel.signInEnded(error) { return false }
-            say((error as? ApiError)?.message ?? CasesWords.tryAgain)
-            return false
-        }
-        termsChanged = false
-        return true
-    }
-
-    /// A responder's move (`PUT /cases/{caseId}/status`). Someone else's
-    /// move first (`changed`), or a case closed meanwhile (`closed`): the
-    /// page shows the case as the answer carries it, and says so. Any
-    /// other refusal is said in words and changes nothing on screen.
-    private func move(_ status: String, outcome: String? = nil) async {
-        guard moving == nil else { return }
-        notice = nil
-        said = nil
-        guard await termsFirst(say: { said = $0 }) else { return }
-        moving = status
-        defer { moving = nil }
-        do {
-            let now = try await world.backend.moveCase(id: caseId, status: status, outcome: outcome)
-            phase = .loaded(now)
-            world.trail.mark("case: moved")
-        } catch let refusal as ApiError where (refusal.code == "changed" || refusal.code == "closed") && refusal.current != nil {
-            if let current = refusal.current {
-                phase = .loaded(current)
-            }
-            notice = CasesWords.someoneElse
-            world.trail.mark("case: moved first by someone else")
-        } catch {
-            if FeedModel.signInEnded(error) { return }
-            let refusal = error as? ApiError
-            world.trail.mark("case: not moved (\(refusal?.code ?? "\(refusal?.status ?? 0)"))")
-            if refusal?.code == "terms_required" {
-                termsChanged = true
-            }
-            said = CasesWords.notMoved(code: refusal?.code, message: refusal?.message ?? CasesWords.tryAgain)
-        }
-    }
-
-    /// A message (`POST /cases/{caseId}/messages`), its id made once: a
-    /// retry is the same message. One that fails stays in the field.
-    private func sendMessage() async {
-        let words = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !sendingMessage, !words.isEmpty else { return }
-        messageSaid = nil
-        guard await termsFirst(say: { messageSaid = $0 }) else { return }
-        sendingMessage = true
-        defer { sendingMessage = false }
-        do {
-            let sent = try await world.backend.sendCaseMessage(caseId: caseId, messageId: messageId, text: words)
-            draft = ""
-            writing = false
-            messageId = Ulid.make()
-            if case .loaded(var shown) = phase, !shown.messages.contains(where: { $0.id == sent.id }) {
-                shown.messages.append(sent)
-                phase = .loaded(shown)
-            }
-            world.trail.mark("case: message sent")
-        } catch {
-            if FeedModel.signInEnded(error) { return }
-            let refusal = error as? ApiError
-            world.trail.mark("case: message not sent (\(refusal?.code ?? "\(refusal?.status ?? 0)"))")
-            switch refusal?.code {
-            case "closed":
-                messagesClosed = true
-                writing = false
-                await load()
-            case "terms_required":
-                termsChanged = true
-                messageSaid = CasesWords.messageRefused(code: refusal?.code, message: refusal?.message ?? "")
-            default:
-                messageSaid = CasesWords.messageRefused(code: refusal?.code, message: refusal?.message ?? CasesWords.tryAgain)
-            }
-        }
-    }
-}
-
-/// "Close…": how the case ended, one of the server's outcomes. "A false
-/// report" asks once more before it is sent: it counts against the person
-/// who reported it.
-private struct CloseCaseSheet: View {
-    let close: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var falseAsked = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(CatCase.outcomes, id: \.self) { outcome in
-                        Button {
-                            if outcome == "false_report" {
-                                falseAsked = true
-                            } else {
-                                dismiss()
-                                close(outcome)
-                            }
-                        } label: {
-                            Text(CasesWords.closeAs(outcome))
-                                .foregroundStyle(outcome == "false_report" ? Color.red : Color.primary)
-                        }
-                        .accessibilityIdentifier("case.outcome.\(outcome)")
-                    }
-                } footer: {
-                    Text(CasesWords.closeNote)
-                }
-            }
-            .navigationTitle(CasesWords.howDidItEnd)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(CasesWords.cancel) { dismiss() }
-                        .accessibilityIdentifier("case.close-cancel")
-                }
-            }
-            .alert(CasesWords.falseAsk, isPresented: $falseAsked) {
-                Button(CasesWords.falseYes, role: .destructive) {
-                    dismiss()
-                    close("false_report")
-                }
-                Button(CasesWords.cancel, role: .cancel) {}
-            } message: {
-                Text(CasesWords.falseNote)
             }
         }
     }
@@ -1156,7 +624,7 @@ struct MyCasesView: View {
 enum CasesWords {
     static let line = "Does this cat look hurt or sick?"
     static let formTitle = "A cat that needs help"
-    static let caseTitle = "Your case"
+    static let pageTitle = "Emergency case"
     static let myCases = "My cases"
     static let loading = "Loading…"
     static let tryAgain = "Try again"
@@ -1180,19 +648,14 @@ enum CasesWords {
 
     static let sentNow = "Sent. A person has not looked yet."
     static let notLooked = "A person has not looked yet."
-    static let whereItIs = "Where it is"
-    static let howItEnded = "How it ended"
-    static let reported = "What you reported"
     static let caseFailed = "This case could not be loaded."
 
     // Where the cat is (#221, CA3): the form says it is sent before
-    // "Send"; the responder's page shows it.
+    // "Send"; the case's page shows it when the server sends it.
     static let placeLooking = "Finding where you are…"
     static let placeSent = "Your exact location is sent with this case, for the people who come to help. It is rounded when the case is closed."
     static let noPlace = "No location: describe where the cat is in the note."
     static let placeTitle = "Where the cat is"
-    static let noPlaceSent = "No location was sent."
-    static let placeApproximate = "Approximate: rounded to about 100 m when the case was closed."
     static let openInMaps = "Open in Maps"
     static let mapsName = "The cat of this case"
 
@@ -1211,28 +674,38 @@ enum CasesWords {
     static let listFailed = "Your cases could not be loaded."
     static let aCase = "A case"
 
-    // The responders' side (H3) and messages: the planner's draft (#209).
-    static let toLookAt = "Cases to look at"
-    static let responderTitle = "Case"
-    static let closedTitle = "Closed"
-    static let noneOpen = "No open cases."
-    static let noneClosed = "No closed cases."
+    // Help needed and the Emergency case page (H7): the planner's draft
+    // (#245) where the design has none.
     static let casesFailed = "The cases could not be loaded."
-    static let moreFailed = "More could not be loaded."
-    static let reportedBy = "Who reported it"
     static let someoneWhoLeft = "Someone who left"
-    static let whatWasReported = "What was reported"
-    static let reporterStays = "Can they stay with the cat?"
-    static let moveOn = "Move it on"
+    static let open = "Open"
+    static let updates = "Updates"
+    static let seen = "Seen"
+    static let imGoing = "I'm going"
+    static let catIsOK = "The cat is OK"
+    static let youSaidOK = "You said the cat is OK"
+    static let theReporter = "The reporter"
+    static let share = "Share"
+    static let more = "More"
+    static let reportProblem = "Report a problem"
+    static let deleteMine = "Delete my case"
+    static let deleteAsk = "Delete this case? It leaves everyone's list."
+    static let deleteYes = "Delete"
+    static let isClosed = "This case is closed."
+    static let isDeleted = "This case was deleted."
+    static let ok = "OK"
+    static let notChanged = "That did not work"
+    // The volunteers' switch in Profile (CA13). The second sentence
+    // until push on the phone (N2) is built.
+    static let alertsTitle = "Tell me about cats that need help"
+    static let alertsNote = "One notification for each new case. Notifications on this phone are not set up yet."
+    static let alertsFailed = "The switch could not be changed. Try again."
     static let closeAsk = "Close…"
     static let howDidItEnd = "How did it end?"
     static let closeNote = "The person who reported it sees how it ended."
     static let falseAsk = "Close as a false report?"
     static let falseNote = "It counts against the person who reported it. Two false reports stop them opening cases."
     static let falseYes = "Close as false"
-    static let someoneElse = "Someone else updated this case."
-    static let messages = "Messages"
-    static let noMessages = "No messages yet."
     static let messagePrompt = "Write a message"
     static let messagesClosed = "This case is closed. No more messages."
     static let messagesLimit = "That is enough messages on this case for today."
@@ -1242,13 +715,37 @@ enum CasesWords {
         "Call \(number)"
     }
 
-    static func photo(_ number: Int) -> String {
-        "Photo \(number)"
+    /// "Open · 12 min".
+    static func openFor(_ age: String) -> String {
+        "\(open) · \(age)"
     }
 
-    /// "Within about 9 m".
-    static func accuracy(_ metres: Double) -> String {
-        "Within about \(Int(metres.rounded())) m"
+    /// "Second Tester is on the way".
+    static func onTheWay(_ name: String) -> String {
+        "\(name) is on the way"
+    }
+
+    /// "Second Tester says the cat is OK".
+    static func saysOK(_ name: String) -> String {
+        "\(name) says the cat is OK"
+    }
+
+    /// "Closed: Taken to a vet".
+    static func closedWith(_ ended: String) -> String {
+        "Closed: \(ended)"
+    }
+
+    /// "1 of 2 people say the cat is OK": two close it.
+    static func okCount(_ count: Int) -> String {
+        "\(count) of \(CatCase.oksToClose) people say the cat is OK"
+    }
+
+    static func notDeleted(_ message: String) -> String {
+        "It was not deleted: \(message)"
+    }
+
+    static func photo(_ number: Int) -> String {
+        "Photo \(number)"
     }
 
     static func photoCount(_ count: Int) -> String {
@@ -1260,39 +757,17 @@ enum CasesWords {
         age == "Just now" ? "Opened just now" : "Opened \(age)"
     }
 
-    /// "2 earlier false reports".
-    static func falseReports(_ count: Int) -> String {
-        count == 1 ? "1 earlier false report" : "\(count) earlier false reports"
-    }
-
-    /// A responder's move, by the status it moves to.
-    static func move(_ status: String) -> String {
-        switch status {
-        case "seen": "I've seen it"
-        case "going": "I'm going"
-        default: closeAsk
-        }
-    }
-
     /// How "Close…" offers an outcome: as the page says it once closed,
     /// but for a false report, which is asked about plainly.
     static func closeAs(_ outcome: String) -> String {
         outcome == "false_report" ? "A false report" : (self.outcome(outcome) ?? outcome)
     }
 
-    /// Which side wrote a message; nil for one this app does not know.
-    static func side(_ from: String) -> String? {
-        switch from {
-        case "reporter": "Reported it"
-        case "responder": "Responder"
-        default: nil
-        }
-    }
-
-    /// A move refused, in words, never the code.
+    /// An action on a case refused, in words, never the code.
     static func notMoved(code: String?, message: String) -> String {
         switch code {
         case "terms_required": "The terms changed. Tap again to read and accept them."
+        case "own_case": "Not on your own case."
         default: "It was not changed: \(message)"
         }
     }
@@ -1373,6 +848,7 @@ enum CasesWords {
     /// not know, and the page shows none.
     static func outcome(_ outcome: String?) -> String? {
         switch outcome {
+        case "ok": "The cat is OK"
         case "vet": "Taken to a vet"
         case "treated": "Treated on the spot"
         case "not_found": "The cat was not found"

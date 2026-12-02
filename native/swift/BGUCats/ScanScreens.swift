@@ -443,7 +443,7 @@ struct MetScreen: View {
                 }
                 metBy
                 status
-                if session.me?.casesMember == true, outbox.flow != nil {
+                if session.me?.mayOpenCase == true, outbox.flow != nil {
                     Button(action: openCase) {
                         Label(CasesWords.line, systemImage: "cross.case")
                             .font(.subheadline)

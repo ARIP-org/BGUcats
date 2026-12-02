@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// Feed's second tab, "Help needed" (docs/ui-v4-spec.md, §5): the open
-/// cases, newest first, each an emergency card with no photo. What the
-/// member may read decides which cases: a responder reads every open case
-/// (`GET /cases?state=open`), anyone else in the small circle their own
-/// (`GET /cases/mine`, the open ones). Nobody else reads anything, and
-/// Feed shows no "Help needed" at all. Missing animals have no data yet
+/// Feed's second tab, "Help needed" (docs/ui-v4-spec.md, §5; H7 of
+/// docs/app-plan/09-cases.md): every open case (`GET /cases`), in the
+/// server's order (the most urgent first, the oldest first within each),
+/// each an emergency card with no photo. Every member reads them while the
+/// account has cases (`GET /me`'s `cases.open`); with the flag off Feed
+/// shows no "Help needed" at all. Missing animals have no data yet
 /// (docs/app-plan/10-lost.md): no card for them here.
 @MainActor
 final class HelpModel: ObservableObject {
@@ -15,21 +15,28 @@ final class HelpModel: ObservableObject {
         case failed
     }
 
-    /// Open ones only, newest first.
+    /// The open ones, in the server's order.
     @Published private(set) var cases: [CatCase] = []
     @Published private(set) var phase: Phase = .loading
+    /// The case whose "I can help" is on its way.
+    @Published private(set) var helping: String?
+    /// An "I can help" refused, in words; the alert shows it.
+    @Published var said: String?
 
     private let world: World
     private var opened = false
     private var reading = false
+    /// The server asked for the terms although the account said they were
+    /// accepted: the next tap reads the account again and asks.
+    private var termsChanged = false
 
     init(world: World) {
         self.world = world
     }
 
-    /// Whether the member may see cases at all (`GET /me`'s `cases`).
+    /// Whether the member sees cases at all (`GET /me`'s `cases.open`).
     static func reads(_ me: Me) -> Bool {
-        me.casesMember || me.casesResponder
+        me.casesOpen
     }
 
     /// The red dot after "Help needed".
@@ -49,15 +56,11 @@ final class HelpModel: ObservableObject {
         reading = true
         defer { reading = false }
         do {
-            let read: [CatCase]
-            if me.casesResponder {
-                read = try await world.backend.openCases()
-            } else {
-                read = try await world.backend.myCases()
-            }
+            let read = try await world.backend.openCases()
             cases = HelpModel.stillOpen(read)
             phase = .loaded
             // How many, never which.
+            world.trail.mark("cases: help needed")
             world.trail.mark("help: \(cases.count) open")
         } catch {
             if FeedModel.signInEnded(error) { return }
@@ -69,23 +72,75 @@ final class HelpModel: ObservableObject {
         }
     }
 
-    /// `sent`, `seen` or `going`, newest first.
+    /// `sent`, `seen` or `going`, in the server's order: a case closed or
+    /// of a status this app does not know is left out, never moved.
     static func stillOpen(_ read: [CatCase]) -> [CatCase] {
-        read.filter { CatCase.steps.dropLast().contains($0.status ?? "") }
-            .sorted { ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast) }
+        read.filter(\.isOpen)
+    }
+
+    /// "I can help" (`PUT /cases/{caseId}/going`), or "I'm going" taken
+    /// back (`DELETE`): the card shows the case as the server answers it.
+    /// A case closed meanwhile leaves the list, and the alert says so.
+    func help(_ shown: CatCase, session: Session) async {
+        guard helping == nil, !shown.mine else { return }
+        do {
+            guard try await session.termsFirst(changed: termsChanged) else { return }
+        } catch {
+            if FeedModel.signInEnded(error) { return }
+            said = (error as? ApiError)?.message ?? CasesWords.tryAgain
+            return
+        }
+        termsChanged = false
+        helping = shown.id
+        defer { helping = nil }
+        do {
+            let now = try await world.backend.going(caseId: shown.id, on: !shown.goingByMe)
+            replace(now)
+        } catch {
+            if FeedModel.signInEnded(error) { return }
+            let refusal = error as? ApiError
+            switch refusal?.code {
+            case "closed":
+                if let current = refusal?.current {
+                    replace(current)
+                }
+                said = CasesWords.isClosed
+            case "gone":
+                cases.removeAll { $0.id == shown.id }
+                said = CasesWords.isDeleted
+            case "terms_required":
+                termsChanged = true
+                said = CasesWords.notMoved(code: refusal?.code, message: "")
+            default:
+                said = CasesWords.notMoved(code: refusal?.code, message: refusal?.message ?? CasesWords.tryAgain)
+            }
+        }
+    }
+
+    /// The case as the server has it now, in its place; out of the list
+    /// once it is closed.
+    private func replace(_ now: CatCase) {
+        if now.isOpen {
+            cases = cases.map { $0.id == now.id ? now : $0 }
+        } else {
+            cases.removeAll { $0.id == now.id }
+        }
     }
 }
 
 /// One open case, as the design's emergency card (`26:274`): the red tag
 /// and its age, a title from what is wrong, the cat it may be, the words,
-/// "On the way" once a responder said so, and the actions. Never a place
-/// in words, and no distance: the phone's place is not read here. The
-/// card opens the case's page; "Possibly {cat}" the cat's.
+/// how many are on the way, and the actions: "I can help" (or "I'm going",
+/// taken back with a tap), Share, and the map when the case carries a
+/// place. The member's own case says so and has no "I can help". Never a
+/// place in words, and no distance: the phone's place is not read here.
+/// The card opens the case's page; "Possibly {cat}" the cat's.
 struct EmergencyCard: View {
     let shown: CatCase
     let world: World
-    /// A responder may act on the case: "I can help" and the map are theirs.
-    let responder: Bool
+    /// This card's "I can help" is on its way.
+    let helping: Bool
+    let help: () -> Void
     let open: () -> Void
     let openCat: (String) -> Void
     @Environment(\.openURL) private var openURL
@@ -106,6 +161,12 @@ struct EmergencyCard: View {
                         .accessibilityIdentifier("case.age.\(shown.id)")
                 }
                 Spacer(minLength: 0)
+                if shown.mine {
+                    Text(HelpWords.yourCase)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("case.yours.\(shown.id)")
+                }
             }
             Text(HelpWords.title(shown.kinds))
                 .font(.headline)
@@ -132,12 +193,21 @@ struct EmergencyCard: View {
                 Text(shown.text)
                     .font(.body)
             }
-            if shown.status == "going" {
-                Label(HelpWords.onTheWay, systemImage: "figure.walk")
+            // Marked, not moved: the order stays the server's.
+            if shown.overdue {
+                Label(CasesWords.waitingLong, systemImage: "clock.badge.exclamationmark")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(CasesWords.waitingLong)
+                    .accessibilityIdentifier("case.waiting.\(shown.id)")
+            }
+            if !shown.going.isEmpty {
+                Label(HelpWords.onTheWay(shown.going.count), systemImage: "figure.walk")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.green)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(HelpWords.onTheWay)
+                    .accessibilityLabel(HelpWords.onTheWay(shown.going.count))
                     .accessibilityIdentifier("case.going.\(shown.id)")
             }
             actions
@@ -153,12 +223,21 @@ struct EmergencyCard: View {
 
     private var actions: some View {
         HStack(spacing: 10) {
-            if responder {
-                Button(HelpWords.canHelp, action: open)
-                    .buttonStyle(.glassProminent)
-                    .tint(.red)
-                    .controlSize(.large)
-                    .accessibilityIdentifier("case.help.\(shown.id)")
+            // Not on one's own case: the server refuses it (`own_case`).
+            if !shown.mine {
+                Button(action: help) {
+                    HStack(spacing: 6) {
+                        Text(shown.goingByMe ? CasesWords.imGoing : HelpWords.canHelp)
+                        if helping {
+                            ProgressView()
+                        }
+                    }
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.red)
+                .controlSize(.large)
+                .disabled(helping)
+                .accessibilityIdentifier("case.help.\(shown.id)")
             }
             Spacer(minLength: 0)
             ShareLink(item: HelpWords.share(shown)) {
@@ -171,9 +250,9 @@ struct EmergencyCard: View {
             .glassEffect(.regular.interactive(), in: .circle)
             .accessibilityLabel(HelpWords.shareLabel)
             .accessibilityIdentifier("case.share.\(shown.id)")
-            // The exact place is a responder's alone, as on the case's
-            // page; the trail says Maps was opened, never where.
-            if responder, let place = shown.place, let address = CasePlaceSection.maps(place) {
+            // Only when the case carries a place; the trail says Maps was
+            // opened, never where.
+            if let place = shown.place, let address = CaseView.maps(place) {
                 Button {
                     world.trail.mark("help: opened in Maps")
                     openURL(address)
@@ -229,11 +308,17 @@ enum HelpWords {
     static let reportMissing = "Report missing"
     static let emergency = "EMERGENCY"
     static let canHelp = "I can help"
-    static let onTheWay = "On the way"
+    static let yourCase = "Your case"
+    static let noneOpen = "No one needs help right now."
     static let shareLabel = "Share"
     static let notDesigned = "Not designed yet"
     static let notDesignedNote = "This screen comes with its design."
     static let noMatch = "Nothing found"
+
+    /// "2 on the way", in green under the note.
+    static func onTheWay(_ count: Int) -> String {
+        "\(count) on the way"
+    }
 
     /// "Possibly Mitzi".
     static func possibly(_ name: String) -> String {
@@ -271,7 +356,8 @@ enum HelpWords {
         return format.string(from: seconds) ?? "Just now"
     }
 
-    /// What Share sends: the title and the cat it may be. Never a place.
+    /// What Share sends, from the card and the page: a plain sentence, the
+    /// title and the cat it may be. Never a place, never a person.
     static func share(_ shown: CatCase) -> String {
         var words = "A cat needs help: \(title(shown.kinds))"
         if let name = shown.catName {

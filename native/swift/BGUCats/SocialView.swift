@@ -6,8 +6,10 @@ import SwiftUI
 /// friends of this month on a podium, "Friends ›" opening the ranked list;
 /// and the member's posts as a grid. The pill opens Profile, the circle
 /// Add friends, a place on the podium that person's page and a post My
-/// posts. Read again each time the page shows. The system's own
-/// `NavigationStack`, `ScrollView` and links; glass is `.glassEffect`.
+/// posts. Scrolling down folds the pill to the member's photo, and up opens
+/// it again, as the tab bar does. Read again each time the page shows. The
+/// system's own `NavigationStack`, `ScrollView` and links; glass is
+/// `.glassEffect`.
 struct SocialView: View {
     let world: World
     @ObservedObject var session: Session
@@ -22,6 +24,10 @@ struct SocialView: View {
     @State private var achievementsOpen = false
     /// The person whose page is open, from the podium.
     @State private var opened: Person?
+    /// The pill folded to the photo by scrolling down (`BarFold`, as
+    /// Feed's row).
+    @State private var pillFolded = false
+    @State private var fold = BarFold()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(world: World, session: Session, me: Me) {
@@ -54,6 +60,12 @@ struct SocialView: View {
             .refreshable {
                 await reload()
             }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.y + geometry.contentInsets.top
+            } action: { _, offset in
+                scrolled(to: offset)
+            }
+            .scrollMovesTabBar()
             .safeAreaInset(edge: .top) {
                 topRow
             }
@@ -83,10 +95,26 @@ struct SocialView: View {
         }
     }
 
+    /// The design's spring, or a short cross-fade with Reduce Motion.
+    private var motion: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)
+    }
+
+    /// Follows the page's scrolling: the pill folds and opens with the
+    /// design's spring, and nothing is drawn while it stays as it is.
+    private func scrolled(to offset: CGFloat) {
+        let next = fold.follow(offset, folded: pillFolded)
+        guard next != pillFolded else { return }
+        withAnimation(motion) {
+            pillFolded = next
+        }
+    }
+
     // MARK: - The top row
 
     /// The profile pill (52 pt: the photo, the name and the cats met, a
     /// chevron) and the add-friends circle: both regular glass (§4).
+    /// Folded, the pill is the photo alone in a circle of the same glass.
     private var topRow: some View {
         HStack(spacing: 12) {
             NavigationLink {
@@ -98,22 +126,27 @@ struct SocialView: View {
                         photos: world.photos,
                         size: 40
                     )
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(account.displayName)
-                            .font(.headline)
-                            .foregroundStyle(Color.primary)
-                            .lineLimit(1)
-                        Text(SocialWords.catsMet(account.catsMet))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    if !pillFolded {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(account.displayName)
+                                    .font(.headline)
+                                    .foregroundStyle(Color.primary)
+                                    .lineLimit(1)
+                                Text(SocialWords.catsMet(account.catsMet))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .transition(.opacity)
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
                 }
                 .padding(.leading, 6)
-                .padding(.trailing, 16)
+                .padding(.trailing, pillFolded ? 6 : 16)
                 .frame(minHeight: 52)
                 .contentShape(Capsule())
             }
@@ -147,8 +180,8 @@ struct SocialView: View {
     // MARK: - Achievements
 
     /// The card: the trophy and the points, the level and its bar, the
-    /// badges earned. Glass, with a soft orange glow behind it for the glass
-    /// to bend (§10). A tap opens the pop-up.
+    /// badges earned. Glass, with nothing behind it: the orange glow of §10
+    /// went (the owner, 2026-12-02). A tap opens the pop-up.
     private var achievementsCard: some View {
         Button {
             world.trail.mark("social: achievements")
@@ -196,13 +229,6 @@ struct SocialView: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 28))
-        .background {
-            // The glow: a gradient, not a blur; the glass is the system's.
-            Ellipse()
-                .fill(RadialGradient(colors: [Color.orange.opacity(0.45), Color.orange.opacity(0)], center: .center, startRadius: 0, endRadius: 170))
-                .padding(-24)
-                .accessibilityHidden(true)
-        }
         .accessibilityLabel(AchievementsWords.title)
         .accessibilityValue(achieved.map(AchievementsWords.summary) ?? "")
         .accessibilityIdentifier("social.achievements")
