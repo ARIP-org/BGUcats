@@ -1,7 +1,7 @@
 // Reporting (B8b): a post, a person or a name that should not be here, with
 // a reason from a short list and, if the person wants, a line of their own.
 // Apple's rule 1.2 asks for it of any app with content people make. The
-// prototype has "Report" in a friend's menu and no sheet for it; this one
+// prototype has "Report" in a person's menu and no sheet for it; this one
 // is drawn like the app's other sheets.
 //
 // The answer is always the same: nobody learns what others reported.
