@@ -525,24 +525,27 @@ struct MetScreen: View {
         return detail?.cat.shownName ?? outbox.flow?.catName ?? Cat.noName
     }
 
+    /// The photo is an overlay on a colour of the page's width: a photo
+    /// scaled to fill on its own is as wide as it is scaled, and it made
+    /// the whole page wider than the phone (the reviewer, from the walk's
+    /// pictures, #233).
     private var top: some View {
         ZStack(alignment: .bottomLeading) {
-            Group {
-                if let hero {
-                    Image(uiImage: hero)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Color(.secondarySystemBackground)
+            Color(.secondarySystemBackground)
+                .frame(maxWidth: .infinity)
+                .frame(height: 460)
+                .overlay {
+                    if let hero {
+                        Image(uiImage: hero)
+                            .resizable()
+                            .scaledToFill()
+                    }
                 }
-            }
-            .frame(height: 460)
-            .frame(maxWidth: .infinity)
-            .clipped()
-            .overlay {
-                LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
-            }
-            .accessibilityHidden(true)
+                .clipped()
+                .overlay {
+                    LinearGradient(colors: [.clear, .clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
+                }
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 12) {
                 Text(name)
                     .font(.largeTitle.bold())
