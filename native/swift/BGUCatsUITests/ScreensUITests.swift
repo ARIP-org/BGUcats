@@ -2728,7 +2728,7 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(nameIdea.waitForExistence(timeout: patience), "New cat did not open its sheet. \(onScreen(app))")
         nameIdea.tap()
         nameIdea.typeText("Hummus\n")
-        app.buttons["new.more"].firstMatch.tap()
+        // A whole page: every answer in sight, nothing folded (2026-12-02).
         choose(app, "new.coat", "Tabby")
         choose(app, "new.where", "Aranne Library")
         let friendly = find(app, "new.trait.friendly")
