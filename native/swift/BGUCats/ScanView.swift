@@ -170,7 +170,9 @@ struct ScanView: View {
                 selected: $selected,
                 meet: { cat in Task { await meet(cat) } },
                 newCat: { proposal in Task { await newCat(proposal) } },
-                retry: { Task { await loadCats() } }
+                retry: { Task { await loadCats() } },
+                waiting: recognizer.waitingDownload,
+                download: { downloadModel() }
             )
             .presentationDetents([.medium, .large])
             .presentationBackgroundInteraction(.enabled(upThrough: .medium))
@@ -198,6 +200,8 @@ struct ScanView: View {
                     world.trail.mark("compose: new cat")
                 },
                 retry: { Task { await loadCats() } },
+                waiting: recognizer.waitingDownload,
+                download: { downloadModel() },
                 verb: "Choose"
             )
             .presentationDetents([.medium, .large])
@@ -848,6 +852,17 @@ struct ScanView: View {
             selected = found.shownIds.first
         }
         world.trail.mark("scan: guess shown, \(min(found.ranked.count, Guess.shown)) cats")
+    }
+
+    /// "Download now" on "Which cat is it?" in Low Data Mode: the model
+    /// comes over it this once, in the background as ever, and then
+    /// guesses these photos.
+    private func downloadModel() {
+        world.trail.mark("scan: model download asked for")
+        world.recognizer.prepare(admin: admin, anyway: true)
+        guard !shots.isEmpty else { return }
+        world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
+        Task { await makeGuess(photoIds: shots.map(\.id)) }
     }
 
     /// The photos sent, once, as one encounter; then what was said, kept with

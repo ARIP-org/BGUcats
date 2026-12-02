@@ -503,8 +503,8 @@ defined, one iOS version, nothing that signs.
   manifest's `coreml` part; `research/FINDINGS.md`, round 4). Scan
   starts it in the background when it opens, never inside a tap. The
   first time, the phone downloads it from the site's `/model/` file by
-  file, each checked by its size and SHA-256 (never in Low Data Mode),
-  compiles it and keeps it out of backups; every time it loads, it runs
+  file, each checked by its size and SHA-256 (in Low Data Mode it asks
+  first, below), compiles it and keeps it out of backups; every time it loads, it runs
   the self-test (three inputs built from the exporter's formulas, held
   equal to them by a Linux test). A file whose vectors fall below the
   published floor where Core ML puts it is tried once more on the CPU
@@ -530,6 +530,25 @@ defined, one iOS version, nothing that signs.
   licence, CC BY-NC 4.0, asks for that, and allows no commercial use)
   and says where it is; the trail says how long each step took, never
   which cat.
+- **In Low Data Mode the model asks first**, as the web app does in
+  data-saver mode (CLAUDE.md, "In Capture"). The small reads a start
+  needs go on any network: the site's `model/manifest.json`, a few
+  kilobytes, each time, and the self-test, some tens of kilobytes, once
+  per version; so a model already on the phone is used there as
+  anywhere. Until build 154 they went over the session that refuses Low
+  Data Mode, and a phone with the model compiled the day before had no
+  guess at all ("model: not now (no connection)"). Only the model's
+  files wait, told by the reason iOS gives
+  (`networkUnavailableReason == .constrained`), not by the code, "not
+  connected", which a phone with no network gives too. The trail says
+  "model: waiting, Low Data Mode is on", App info "model: waiting for
+  Low Data Mode to be off", and the next Scan a minute on tries again,
+  so the download starts by itself once Low Data Mode is off. "Which
+  cat is it?" says why there is no guess ("Guesses need a one-time 27 MB
+  download, and this phone is in Low Data Mode") with "Download now",
+  which downloads it over Low Data Mode this once, in the background,
+  and then guesses the photos on screen. It is kept like any other, so
+  it is never asked for again.
 - **A new cat** (`NewCatSheet`, the web app's `NewCat` and
   `endingWrites`): a sheet over "Which cat is it?" with a name idea
   (optional, 24 at most as the server counts) and "Add cat"; folded

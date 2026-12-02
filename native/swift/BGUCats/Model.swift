@@ -15,9 +15,22 @@ protocol Engine: AnyObject, Sendable {
 
 /// Where the model comes from.
 protocol ModelSource: AnyObject, Sendable {
-    /// The model, ready and checked; nil when none can be used now, and
-    /// the trail says why.
-    func engine() async -> Engine?
+    /// The model, ready and checked, or why there is none now; the trail
+    /// says more. `anyway`: the member asked for it in Low Data Mode
+    /// ("Download now"), so its files may come over that this once.
+    func engine(anyway: Bool) async -> ModelStart
+}
+
+/// What a start of the model came to.
+enum ModelStart: Sendable {
+    /// Ready and checked.
+    case ready(Engine)
+    /// Its files are not on this phone and the phone is in Low Data Mode:
+    /// the download (`bytes`) waits until that is off, or until the member
+    /// asks for it.
+    case lowData(bytes: Int)
+    /// None now: not published, not reachable, or refused by its self-test.
+    case off
 }
 
 /// Why the model is not used, in words for the trail.
@@ -25,30 +38,49 @@ struct ModelError: Error {
     let words: String
 }
 
+/// The model's files were refused because the phone is in Low Data Mode.
+struct LowDataMode: Error {
+    /// The download that waits.
+    let bytes: Int
+}
+
 /// The model the site publishes (scripts/publish_model.py): the same one
 /// the labeling desk runs, as Core ML with 8-bit weights, 27 MB. Read
-/// from the site's `/model/`, downloaded once per version, compiled on the
-/// phone, kept out of backups, and checked every time it is loaded: its
-/// self-test must give the original model's vectors, where Core ML puts it
-/// or else on the CPU alone, or that version is never used, nor downloaded
-/// again, on this phone. The phone's Neural Engine runs it where it can
+/// from the site's `/model/`, downloaded once per version (in Low Data
+/// Mode only when the member asks), compiled on the phone, kept out of
+/// backups, and checked every time it is loaded: its self-test must give
+/// the original model's vectors, where Core ML puts it or else on the CPU
+/// alone, or that version is never used, nor downloaded again, on this
+/// phone. The phone's Neural Engine runs it where it can
 /// (`computeUnits = .all`).
 final class SiteModel: ModelSource, @unchecked Sendable {
     private let trail: Trail
     private let folder: URL
-    private let session: URLSession
+    /// Any network, Low Data Mode too: the small files every start reads
+    /// (the manifest, a few kilobytes, each time; the self-test, three
+    /// vectors in some tens of kilobytes, once per version), so a model
+    /// already on the phone is used in Low Data Mode as anywhere. And the
+    /// model's own files when the member asked for them ("Download now").
+    private let anyNetwork: URLSession
+    /// Never in Low Data Mode, the phone's own "save my data": the model's
+    /// files, 27 MB, wait until it is off, or until the member asks (the
+    /// web app asks first in data-saver mode).
+    private let notInLowData: URLSession
 
     init(trail: Trail, folder: URL = SiteModel.home) {
         self.trail = trail
         self.folder = folder
+        anyNetwork = SiteModel.session(constrained: true)
+        notInLowData = SiteModel.session(constrained: false)
+    }
+
+    /// Every file is checked by its hash, so nothing is cached.
+    private static func session(constrained: Bool) -> URLSession {
         let configuration = URLSessionConfiguration.default
-        // Low Data Mode is the phone's own "save my data": the download
-        // waits until it is off (the web app asks first in data-saver
-        // mode). Every file is checked by its hash, so nothing is cached.
-        configuration.allowsConstrainedNetworkAccess = false
+        configuration.allowsConstrainedNetworkAccess = constrained
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.timeoutIntervalForRequest = 60
-        session = URLSession(configuration: configuration)
+        return URLSession(configuration: configuration)
     }
 
     static var home: URL {
@@ -56,7 +88,7 @@ final class SiteModel: ModelSource, @unchecked Sendable {
             .appendingPathComponent("model", isDirectory: true)
     }
 
-    func engine() async -> Engine? {
+    func engine(anyway: Bool) async -> ModelStart {
         do {
             let part = try await manifest()
             // A version that failed its self-test here is never tried, nor
@@ -66,7 +98,7 @@ final class SiteModel: ModelSource, @unchecked Sendable {
             if FileManager.default.fileExists(atPath: refused.path) {
                 throw ModelError(words: "this version failed its self-test on this phone; waiting for another")
             }
-            let compiled = try await compiledModel(part)
+            let compiled = try await compiledModel(part, anyway: anyway)
             let expected = try await selfTest(part)
             // Where Core ML wants first (the Neural Engine, in 16-bit
             // floats), then on the CPU alone, which computes differently:
@@ -92,25 +124,29 @@ final class SiteModel: ModelSource, @unchecked Sendable {
                 trail.mark("model: self-test \(String(format: "%.4f", least)), floor \(String(format: "%.2f", expected.floor)), in \(SiteModel.ms(since: testing)) ms")
                 if least >= expected.floor {
                     trail.mark("model: ready, \(part.version), \(place)")
-                    return engine
+                    return .ready(engine)
                 }
             }
             // Kept on the phone, and marked: no download a minute later.
             try? Data().write(to: refused)
             trail.mark("model: refused, its vectors are not the original model's; not tried again")
-            return nil
+            return .off
         } catch let failure as ModelError {
             trail.mark("model: \(failure.words)")
-            return nil
+            return .off
+        } catch let waiting as LowDataMode {
+            trail.mark("model: waiting, Low Data Mode is on")
+            return .lowData(bytes: waiting.bytes)
         } catch {
             trail.mark("model: not now (\(Auth.kind(error)))")
-            return nil
+            return .off
         }
     }
 
-    /// The manifest's part for this app, read fresh every time.
+    /// The manifest's part for this app, read fresh every time, on any
+    /// network: a few kilobytes.
     private func manifest() async throws -> ModelPart {
-        let (data, response) = try await session.data(from: Site.origin.appendingPathComponent("model/manifest.json"))
+        let (data, response) = try await anyNetwork.data(from: Site.origin.appendingPathComponent("model/manifest.json"))
         guard
             (response as? HTTPURLResponse)?.statusCode == 200,
             let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -123,8 +159,10 @@ final class SiteModel: ModelSource, @unchecked Sendable {
 
     /// The compiled model of this version: kept from an earlier start, or
     /// downloaded file by file (each checked by its size and hash) and
-    /// compiled here. Another version's files are dropped.
-    private func compiledModel(_ part: ModelPart) async throws -> URL {
+    /// compiled here. Another version's files are dropped. In Low Data
+    /// Mode the download is refused at once, before a byte comes, unless
+    /// the member asked for it (`anyway`).
+    private func compiledModel(_ part: ModelPart, anyway: Bool) async throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         var kept = folder
@@ -142,13 +180,28 @@ final class SiteModel: ModelSource, @unchecked Sendable {
         let package = files.temporaryDirectory.appendingPathComponent("\(part.version).mlpackage", isDirectory: true)
         try? files.removeItem(at: package)
         defer { try? files.removeItem(at: package) }
+        let network = anyway ? anyNetwork : notInLowData
         let downloading = Date()
-        trail.mark("model: downloading \(String(format: "%.1f", Double(part.bytes) / 1_048_576)) MB")
+        var started = false
         for file in part.files {
             let target = package.appendingPathComponent(file.path)
             try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             let address = Site.origin.appendingPathComponent(String(part.package.dropFirst()) + file.path)
-            let (downloaded, response) = try await session.download(from: address)
+            let fetched: (URL, URLResponse)
+            do {
+                fetched = try await network.download(from: address)
+            } catch let failure as URLError where failure.networkUnavailableReason == .constrained {
+                // Low Data Mode, by the reason iOS gives: the code alone,
+                // "not connected", is also a phone with no network at all.
+                throw LowDataMode(bytes: part.bytes)
+            }
+            let (downloaded, response) = fetched
+            if !started {
+                // Said once the first file comes, so a download refused
+                // in Low Data Mode is not said to have begun.
+                started = true
+                trail.mark("model: downloading \(String(format: "%.1f", Double(part.bytes) / 1_048_576)) MB\(anyway ? ", asked for in Low Data Mode" : "")")
+            }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 try? files.removeItem(at: downloaded)
                 throw ModelError(words: "a file of it is missing on the site")
@@ -169,14 +222,16 @@ final class SiteModel: ModelSource, @unchecked Sendable {
         return compiled
     }
 
-    /// The self-test published with the model, kept beside it.
+    /// The self-test published with the model, kept beside it: read once
+    /// per version, on any network, three vectors in some tens of
+    /// kilobytes.
     private func selfTest(_ part: ModelPart) async throws -> SelfTest.Expected {
         let kept = folder.appendingPathComponent("\(part.version)-selftest.json")
         let data: Data
         if let saved = try? Data(contentsOf: kept) {
             data = saved
         } else {
-            let (fetched, response) = try await session.data(from: Site.origin.appendingPathComponent(String(part.selftest.dropFirst())))
+            let (fetched, response) = try await anyNetwork.data(from: Site.origin.appendingPathComponent(String(part.selftest.dropFirst())))
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 throw ModelError(words: "its self-test is missing on the site")
             }
@@ -266,16 +321,16 @@ final class StandInModel: ModelSource, @unchecked Sendable {
         self.trail = trail
     }
 
-    func engine() async -> Engine? {
+    func engine(anyway: Bool) async -> ModelStart {
         trail.mark("model: ready, \(StandInEngine.name)")
-        return StandInEngine()
+        return .ready(StandInEngine())
     }
 }
 
 /// For UI tests: no model at all, as on a phone that has none yet.
 final class NoModel: ModelSource, @unchecked Sendable {
-    func engine() async -> Engine? {
-        nil
+    func engine(anyway: Bool) async -> ModelStart {
+        .off
     }
 }
 
