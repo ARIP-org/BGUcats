@@ -15,7 +15,9 @@ import Vision
 /// While Scan asks for it (`startLive`), the frames a cat is found in are
 /// also what live recognition looks at (Live.swift): the cat's square and
 /// the whole frame, at most twice a second and one at a time. They are
-/// handed on in memory; nothing here writes or sends one.
+/// handed on in memory; nothing here writes or sends one. The same frames
+/// are what an automatic photo is chosen from (Auto.swift), so each says
+/// how sharp it is.
 
 /// The system's camera, for Scan a cat's photos and for the profile photo.
 /// iOS asks for it the first time, with the one sentence in the project's
@@ -163,8 +165,8 @@ final class CameraModel: NSObject, ObservableObject {
         rig.stopBurst()
     }
 
-    /// Live recognition: while a cat is in view, its square and the whole
-    /// frame are handed to `saw`, at most twice a second
+    /// Live recognition and automatic photos: while a cat is in view, its
+    /// square and the whole frame are handed to `saw`, at most twice a second
     /// (`CatWatcher.liveEvery`). The next one is not made until `saw` has
     /// returned, so the model never looks at two at once.
     func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {
@@ -461,12 +463,17 @@ final class PhotoTaker: NSObject, AVCapturePhotoCaptureDelegate {
 }
 
 /// A frame live recognition looks at: the cat's square for the model, the
-/// whole frame in case the member says which cat it is, both upright, and
-/// where the cat was. Held in memory only.
+/// whole frame in case the member says which cat it is or it is kept as
+/// an automatic photo, both upright, and where the cat was. Held in
+/// memory only.
 struct LiveFrame: @unchecked Sendable {
     /// The cat's box with a margin, as a square where the frame has room.
     let crop: CGImage
+    /// The video's frame as it came, at its full size.
     let whole: CGImage
+    /// How sharp the cat's square is (`Sharpness`): a number to compare
+    /// with the frames before it, and with nothing else.
+    let sharp: Double
     /// The cat's box in metadata-output coordinates, as `CameraModel.catBox`.
     let box: CGRect
     /// The frame's own time, in seconds.
@@ -590,7 +597,7 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         else {
             return nil
         }
-        return LiveFrame(crop: crop, whole: whole, box: box, at: now)
+        return LiveFrame(crop: crop, whole: whole, sharp: Sharpness.of(crop), box: box, at: now)
     }
 
     /// The surest cat in a frame. The frame is read as it comes from the
@@ -691,9 +698,15 @@ final class CameraPreviewView: UIView {
     }
 }
 
-/// Four corner brackets: white around the middle of the screen while no
-/// cat is seen, orange around the cat when one is. They say what a hint
-/// would, so they are nothing to tap and nothing to read aloud.
+/// Four corner brackets around the cat, or around the middle of the
+/// screen while none is seen. Their colour says how settled live
+/// recognition's guess is, where a number used to (the owner, 2026-12-03):
+/// white while looking, orange with a cat in view and no settled guess,
+/// green once the guess has held (`LiveWindow.settled`). Green is how
+/// well the last looks agree, never the chance that the guess is right:
+/// nothing here is compared with a score. Red is a case's alone. They say
+/// what a hint would, so they are nothing to tap and nothing to read
+/// aloud.
 struct CatBrackets: View {
     /// A cat's frame in the camera view's space, or nil.
     let frame: CGRect?
@@ -701,20 +714,71 @@ struct CatBrackets: View {
     let size: CGSize
     /// Photos for a case ("A cat needs help"): red, whatever is seen.
     var alarm = false
+    /// Live recognition's guess has held: green.
+    var settled = false
+    /// How much the window's looks agree, 0 to 1 (`LiveWindow.agreement`):
+    /// the stroke grows a little with it.
+    var agreement: Double = 0
+    /// Goes up when the camera took a photo by itself: a brief flash of
+    /// the corners.
+    var pulse = 0
+    @State private var flash = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     static let resting = CGSize(width: 276, height: 306)
     static let margin: CGFloat = 12
 
+    /// The colour for what is seen. A case is red whatever else is true.
+    static func colour(alarm: Bool, cat: Bool, settled: Bool) -> Color {
+        if alarm {
+            return .red
+        }
+        if !cat {
+            return .white
+        }
+        return settled ? .green : .orange
+    }
+
+    /// The stroke: a little wider the more the looks agree, around a cat.
+    static func stroke(alarm: Bool, cat: Bool, agreement: Double) -> CGFloat {
+        if alarm {
+            return 4
+        }
+        if !cat {
+            return 3
+        }
+        return 3 + CGFloat(min(max(agreement, 0), 1))
+    }
+
     var body: some View {
         let rect = target
         let motion: Animation = reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.8)
+        let colour = CatBrackets.colour(alarm: alarm, cat: frame != nil, settled: settled)
+        let width = CatBrackets.stroke(alarm: alarm, cat: frame != nil, agreement: agreement)
         BracketShape(rect: rect)
-            .stroke(alarm ? Color.red : frame == nil ? Color.white : Color.orange, style: StrokeStyle(lineWidth: alarm ? 4 : 3, lineCap: .round, lineJoin: .round))
+            .stroke(colour, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            .overlay {
+                BracketShape(rect: rect)
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round))
+                    .opacity(flash ? 0.9 : 0)
+            }
             .frame(width: size.width, height: size.height)
             .animation(motion, value: rect)
+            .animation(.easeInOut(duration: 0.25), value: colour)
+            .animation(.easeInOut(duration: 0.25), value: width)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+            .onChange(of: pulse) {
+                // On at once, then fading: two changes in one update
+                // would show as none.
+                flash = true
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(120))
+                    withAnimation(.easeOut(duration: 0.45)) {
+                        flash = false
+                    }
+                }
+            }
     }
 
     /// The cat's frame with a little air, kept on the screen; the middle
