@@ -27,8 +27,8 @@ from events import handler as events
 from .test_cases import flag
 from .test_cases_open import CASE, body
 from .test_cases_respond import close, desk, going, open_case, stored  # noqa: F401
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import campus  # noqa: F401
 from .test_reports import FOURTH, desk_call, queue, report, resolve, world  # noqa: F401
 

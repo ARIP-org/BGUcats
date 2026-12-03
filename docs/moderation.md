@@ -27,7 +27,7 @@ evening of 2026-11-12 (version `1794478681-698e`, 26 boards):
 | Phone number | Profile page | `type="tel"`, 13 characters |
 | Avatar | Profile page | `type="file"` |
 | Cat photos | Camera → post, one to four | image |
-| Report / Block | Friends, the ••• menu | human-initiated, no text |
+| Report / Block | A person's page, the ••• menu (a friend's menu too, until friends were removed on 2026-12-02) | human-initiated, no text |
 
 Search is not a surface: nothing is stored or shown to anyone else.
 

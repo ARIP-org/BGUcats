@@ -15,8 +15,8 @@ from admin import handler as desk
 from app import handler
 
 from .test_bans import people_list
-from .test_friends import THIRD, accept, feed, friends_of, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, feed, people  # noqa: F401  (the fixture)
 from .test_posts import campus  # noqa: F401  (the fixture)
 from .test_reports import FOURTH, desk_call, world  # noqa: F401  (the fixture)
 
@@ -103,14 +103,12 @@ def test_who_may_not_lift_and_on_whom(world, monkeypatch):  # noqa: F811
 
 def test_what_a_person_may_do_is_never_sent_to_another_member(world, monkeypatch):  # noqa: F811
     flag(monkeypatch, True)
-    accept(world, HELPER, THIRD)
     helper = world["me"][HELPER]["userId"]
     answers = [
         call("GET", f"/api/v1/users/{helper}", email=THIRD)[1],
-        friends_of(THIRD),
         feed(THIRD),
     ]
-    assert answers[1]["people"], "the friend is listed"
+    assert answers[0]["person"]["userId"] == helper, "the person is shown"
     for answer in answers:
         text = json.dumps(answer)
         assert "casesStopped" not in text and '"cases"' not in text

@@ -241,7 +241,8 @@ university's privacy officer reading it once is worth the hour.
 The draft must say, truthfully, what the code does: what is collected
 (Google account email and name, photos, their time and a location rounded
 to about 100 m, a phone number if D5 ships it), who can see what
-(friends, everyone, admins), that text and photos are sent to Google for
+(everyone, the author alone, admins; there are no friends since
+2026-12-02), that text and photos are sent to Google for
 checking (M1) and, if K1 says so, at scan time; what deletion removes and
 what it keeps (D14); the extra frames if D12 is on; how to reach a
 person.

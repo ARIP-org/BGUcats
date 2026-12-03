@@ -23,8 +23,8 @@ from .test_cases_respond import (  # noqa: F401  (`desk`, the fixture)
     stored,
     user_id,
 )
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import PHOTOS, SESSION, campus  # noqa: F401
 from .test_reports import FOURTH, desk_call, world  # noqa: F401  (the fixture)
 

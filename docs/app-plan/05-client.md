@@ -55,7 +55,7 @@ Rules whichever option A4 picks:
 - One module per screen in `web/social/`, each exporting one component.
   A screen fetches through the shared data layer, never with `fetch`.
 - State that several screens share (the caller, the cats, the theme, the
-  language, the friend list) lives in one small store module. No state in
+  language) lives in one small store module. No state in
   globals.
 - After any wait, a screen checks it is still the one shown before it
   draws (`docs/notes.md`: a late answer drew the Queue over Cats; the
@@ -202,7 +202,7 @@ the owner:
 |---|---|
 | No model on this phone (first run, data saver, or the iPhone app before N1) | "Which cat?" opens on the grid of all cats, with no candidates row |
 | No signal | the feed from memory with a quiet note; Capture works fully; likes and votes say they could not be sent |
-| Feed, gallery, friends, posts: empty | the mascot and one line with the next thing to do. Friends (E7a): the podium with you alone, one line, and **Invite friends** |
+| Feed, gallery, posts: empty | the mascot and one line with the next thing to do. (Friends, E7a, had the podium with you alone and **Invite friends**, until friends were removed on 2026-12-02) |
 | A post being sent | its photo with a progress ring; the outbox's own words for why it waits |
 | A post, name or display name being checked | visible to its owner with "Being checked" |
 | A post for a new cat, before an admin approves the cat (D7) | visible to its owner with "Waiting for an admin to confirm the new cat"; nobody else sees it |
@@ -222,7 +222,6 @@ browser answer too, so the PWA and the tests never branch on platform.
 |---|---|---|---|
 | The model's files | fetched from the site with CORS, kept in IndexedDB (the app has no service worker) | as today | N1 |
 | Push | the push plugin; token sent to the API | not offered; the switch is hidden | N2 |
-| Share the invite link | the share sheet | `navigator.share`, else copy | N3 |
 | Contacts (D5) | the contacts plugin | not offered | N3 |
 | Haptics | on like, vote, shutter | nothing | N3 |
 | A link that opens the app | universal links, then a custom scheme as fallback | the same address opens the site | N4 |

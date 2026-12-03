@@ -13,23 +13,23 @@ believed:
 
 ### Every query the prototype makes
 
+Friends were removed on 2026-12-02, by the owner's decision; the rows
+that served them (my friends, "2 mutual friends", a friends-only feed,
+friends who voted, the friends' podium) are gone from this table. A
+global top of members replaces the friends list (`claude/social-top`).
+
 | What a screen needs | How it is read | Cost |
 |---|---|---|
 | My profile, my settings, my counters | one item by key | 1 read |
-| A person by email, by username, by invite code, by phone | one lookup item by key each | 1 read |
-| My friends | one partition: `USER#me`, keys starting `FRIEND#` | 1 query |
-| Is this person my friend / blocked | one item by key | 1 read |
-| "2 mutual friends" | two friend lists, intersected in the Lambda | 2 queries |
+| A person by email, by username, by phone | one lookup item by key each | 1 read |
+| Is this person blocked | one item by key | 1 read |
 | The feed, newest first | an index partition per month, read backwards | 1 query per page |
-| The feed for friends only (if D3 says so) | the same query, kept if the author is in my friend set | 1–3 queries per page |
 | Which of these 20 posts did I like | a batch read of 20 keys | 1 batch |
 | A post's like count | a number on the post, changed in the same transaction as the like | 0 extra |
-| My posts; a friend's posts | an index partition per author | 1 query |
+| My posts; a person's posts | an index partition per author | 1 query |
 | A cat's posts, count, likes, last seen | an index partition per cat; counters on the cat's public item | 1 query, 1 read |
 | A cat's name poll with counts | one partition: `CAT#id`, keys starting `NAME#` | 1 query |
 | My vote on this cat | one item by key | 1 read |
-| Friends who voted for each name | the cat's votes (one query), kept if the voter is a friend | 1 query |
-| The podium and "found N cats", month or all time | a batch read of my friends' counters, sorted in the Lambda | 1 batch |
 | The gallery, any sort order; search | every cat once (about fifty), sorted on the phone | 1 query, cached |
 | The map | the same cats, grouped by region on the phone | 0 extra |
 | Badges, points, level | one partition: `USER#me` | 1 query |
@@ -37,9 +37,9 @@ believed:
 | The admin's queues | an index partition per queue | 1 query |
 
 Nothing in that table is a join the database must do. Where two lists
-meet (mutual friends, friends who voted, a friends-only feed), both lists
-are short and bounded by the size of one campus, and the Lambda
-intersects them in memory.
+met (mutual friends, friends who voted, a friends-only feed, until
+friends were removed), both were short and bounded by the size of one
+campus, and the Lambda intersected them in memory.
 
 ### What a relational database would cost here
 
@@ -59,14 +59,13 @@ intersects them in memory.
   it already works.
 - Counters are kept by transactions and by the events Lambda, not
   computed. A bug there shows as a wrong number until a recount.
-- The friends-only feed is the weak spot. It is fine for a campus; at
-  tens of thousands of accounts it needs a per-person feed copy.
+- The friends-only feed was the weak spot, until friends were removed
+  (2026-12-02). Nothing like it is left.
 
 ### When to revisit
 
-Search over post text; weekly reports nobody predicted; a friends-only
-feed for more than about ten thousand accounts; several campuses with
-shared statistics. Then: Aurora DSQL beside the tables, fed from the
+Search over post text; weekly reports nobody predicted; several
+campuses with shared statistics. Then: Aurora DSQL beside the tables, fed from the
 stream, for reading only. Not before.
 
 ## The parts
@@ -149,15 +148,15 @@ becomes "any user", which admits users to the capture routes, and
 Decision A3. The social table has a stream; `bgucats-events` reads it
 through an event source mapping (built in F3, `infra/main/events.tf`)
 whose **filter** (`src/events/filters.json`) passes only the kinds of
-item that have consequences (posts, names, votes, likes, friend edges,
-proposals, reports, users). One dispatcher, small handlers:
+item that have consequences (posts, names, votes, likes, proposals,
+reports, users; friend edges too, until friends were removed on
+2026-12-02). One dispatcher, small handlers:
 
 | On | Does |
 |---|---|
 | a post, name, proposal, profile name or avatar written as `pending` | moderation (`06-moderation.md`), then sets it `visible` or sends it to the queue |
-| a post becoming `visible` | counters on the cat and the author; "met"; points and badges; push to friends |
+| a post becoming `visible` | counters on the cat and the author; "met"; points and badges (and a push to the author's friends, until 2026-12-02) |
 | a vote | recount the leader; "Name Giver" |
-| a friend edge | push; counters |
 | a report | email through the alerts topic; hide at the threshold (D15) |
 | a user set to `deleting` | the deletion job (`03-data-model.md`, "Deleting an account") |
 
@@ -186,8 +185,6 @@ would need a new build to change).
 |---|---|---|
 | `social` | on / off. Off: `/api/v1/*` answers 404 and the client is today's app | off |
 | `signup_policy` | `allowlist` / `domain` / `open` | `allowlist` |
-| `feed_scope` | `campus` / `friends` (D3) | — |
-| `friend_requests` | on / off (D4) | — |
 | `contacts` | on / off (D5) | off |
 | `proposals` | on / off | — |
 | `gpa` | on / off: is the computed popularity grade shown (D9) | off |
@@ -323,8 +320,6 @@ the table's TTL):
 | votes | 60 an hour |
 | likes | 300 an hour |
 | reports | 20 a day |
-| friend requests | 30 a day |
-| invite accepts | 20 a day |
 | contact matching | 2 calls a day, 2,000 numbers each |
 | avatar changes | 5 a day |
 | display name changes | 10 a day (since B1a) |
@@ -370,7 +365,7 @@ numbers at L2 rather than be surprised.
 Staging gets every merge, has every flag on as soon as its feature
 exists, keeps its allowlist for sign-in, its own Gemini key, and never
 holds real contributor photos: its content is the seed script's made-up
-campus, which F3 extends with people, posts, votes and friends.
+campus, which F3 extends with people, posts and votes.
 
 Production gets the code dark (P2) and turns on at L3.
 

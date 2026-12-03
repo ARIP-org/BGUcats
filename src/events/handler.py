@@ -10,9 +10,11 @@ recounts what its person met and keeps its post's cat on the label
 hides the post that waited for it (decide_proposal). Since B10a, a profile
 marked `deleting` is deleted, a step a change (delete_account); since
 B10b its first step signs the person out and deletes their Cognito user.
-Since B9, four of these changes tell someone's phone (notify, and push.py
-for the sending); since H4, a case and its messages too (tell_case,
-tell_case_message). Moderation (C1) arrives the same way.
+Since B9, a name that takes the lead and a new cat approved tell someone's
+phone (notify, and push.py for the sending; a friend's post and an invite
+accepted did too, until friends were removed on 2026-12-02); since H4, a
+case and its messages too (tell_case, tell_case_message). Moderation (C1)
+arrives the same way.
 
 The rules every handler keeps:
 
@@ -81,25 +83,20 @@ CAMPUS_REGIONS = frozenset(r["id"] for r in _rules_file("regions.json")["regions
 ENCOUNTER_BADGES = ("first-meow", "night-owl", "explorer", "cat-whisperer")
 
 # Push (B9, D18). Off unless the account's `push` flag is on. A person is
-# told of four things, at most PUSH_DAILY_CAP times a day in all, in their
-# own language, and never in words anyone wrote but a name: the plan's "no
-# more than a few a day" is five here.
+# told of two things (four until friends were removed, 2026-12-02), at most
+# PUSH_DAILY_CAP times a day in all, in their own language, and never in
+# words anyone wrote: the plan's "no more than a few a day" is five here.
 PUSH = os.environ.get("PUSH", "off") == "on"
 # Cases (09-cases.md, H4): the account's flags, as the two APIs read them
 # (`FLAGS`, a JSON object). With `cases` off, or the variable absent,
 # nothing about a case is told.
 FLAGS = json.loads(os.environ.get("FLAGS") or "{}")
 PUSH_DAILY_CAP = 5
-# A post is told to at most this many friends: one change must finish
-# within the Lambda's minute. Far above anyone in the beta.
-PUSH_FRIENDS_MAX = 200
 # How long the day's count is kept (the table's TTL removes it).
 PUSH_COUNT_KEPT_S = 3 * 86400
 # What each notification says (web/i18n/{language}.json) and what a tap on
 # it opens.
 PUSH_WORDS = {
-    "friendPosted": "push.friendPosted",
-    "friendJoined": "push.friendJoined",
     "nameLeads": "push.nameLeads",
     "proposalApproved": "push.proposalApproved",
     # A case's (H4): fixed words, never anything a person wrote, no name
@@ -132,8 +129,6 @@ KINDS = (
     ("CAT#", "VOTE#", "vote"),
     ("CAT#", "FED#", "feeding"),
     ("USER#", "PROFILE", "profile"),
-    ("USER#", "FRIEND#", "friend"),
-    ("USER#", "FREQ#IN#", "friend_request"),
     ("USER#", "ENC#", "encounter"),
     ("PROPOSAL#", "META", "proposal"),
     ("REPORT#", "META", "report"),
@@ -438,7 +433,6 @@ def release(post_pk):
                 raise
             return
         raise
-    tell_friends(post, author)
 
 
 def _hide(post, reason):
@@ -1318,7 +1312,6 @@ RATE_ACTIONS = {
         "blocks",
         "cases",
         "feedings",
-        "invites",
         "names",
         "posts",
         "proposals",
@@ -1630,19 +1623,19 @@ def delete_marks(profile):
         social_table.delete_item(Key={"PK": cat_pk, "SK": sk})
 
 
-# The person's side of a tie -> the other person's side.
+# The person's side of a tie -> the other person's side. No route writes a
+# friendship since friends were removed (2026-12-02); one written before is
+# still deleted with its person, and its mirror with it.
 MIRRORS = (
     ("FRIEND#", "FRIEND#"),
-    ("FREQ#IN#", "FREQ#OUT#"),
-    ("FREQ#OUT#", "FREQ#IN#"),
     ("BLOCKEDBY#", "BLOCK#"),  # before BLOCK#, which it also begins with
     ("BLOCK#", "BLOCKEDBY#"),
 )
 
 
 def delete_ties(profile):
-    """Step 4: friends, friend requests and blocks, each with its mirror in
-    one transaction (invariant 5)."""
+    """Step 4: blocks, and any friendship left from before 2026-12-02, each
+    with its mirror in one transaction (invariant 5)."""
     me, pk = profile["userId"], profile["PK"]
     for item in _partition(pk):
         for mine, theirs in MIRRORS:
@@ -2018,6 +2011,8 @@ def delete_last(profile):
     me, pk = profile["userId"], profile["PK"]
     if profile.get("username"):
         _delete_if({"PK": f"USERNAME#{profile['username']}", "SK": "META"}, "userId", me)
+    # An invite code, on an account made before friends were removed
+    # (2026-12-02): nothing reads it, and it goes with its person.
     if profile.get("inviteCode"):
         _delete_if({"PK": f"INVITE#{profile['inviteCode']}", "SK": "META"}, "userId", me)
     _delete_if({"PK": f"IDENTITY#{profile['email']}", "SK": "META"}, "userId", me)
@@ -2104,11 +2099,6 @@ HANDLERS["report"] = take_report
 # ---------------------------------------------------------------------------
 
 
-def _shown_name(profile):
-    """The name others see: the published one, never one still waiting."""
-    return profile.get("displayName") or profile.get("username") or ""
-
-
 def _deliver(device, payload, collapse):
     """One payload to one device, through Apple (push.py). Its packages are
     loaded here, the first time anything is sent, and by nothing else in
@@ -2149,10 +2139,10 @@ def _take_push(user_id, key, counted=True):
         return False
 
 
-def notify(user_id, what, key, name=None, opens=None, counted=True, alerts=False):
+def notify(user_id, what, key, opens=None, counted=True, alerts=False):
     """Tell one person's phones one thing. `what` is one of PUSH_WORDS,
-    `key` names this very notification (so it is sent once), `name` is the
-    shown name of whoever it is about, `opens` what a tap goes to.
+    `key` names this very notification (so it is sent once), `opens` what
+    a tap goes to.
     `counted=False` (a case's, H4) is outside the day's cap. `alerts=True`
     (a new case to a volunteer, CA13) follows the volunteers' switch
     (`caseAlerts`) alone: the `notifications` switch neither silences nor
@@ -2181,7 +2171,7 @@ def notify(user_id, what, key, name=None, opens=None, counted=True, alerts=False
             "aps": {
                 "alert": {
                     "title": strings["app.name"],
-                    "body": strings[PUSH_WORDS[what]].replace("{name}", name or ""),
+                    "body": strings[PUSH_WORDS[what]],
                 },
                 "sound": "default",
                 "thread-id": what,
@@ -2210,45 +2200,6 @@ def notify(user_id, what, key, name=None, opens=None, counted=True, alerts=False
     except Exception:
         logger.exception("push %s failed", what)
         return False
-
-
-def tell_friends(post, author):
-    """A post went out: its author's friends are told, by the author's
-    shown name and nothing the author wrote."""
-    if not PUSH:
-        return
-    friends = _query_all(f"USER#{post['authorId']}", "FRIEND#")[:PUSH_FRIENDS_MAX]
-    for friend in friends:
-        notify(
-            friend["friendId"],
-            "friendPosted",
-            f"post:{post['postId']}",
-            name=_shown_name(author),
-            opens={"kind": "post", "id": post["postId"]},
-        )
-
-
-def befriended(record):
-    """Someone joined by a person's invite link: the person whose link it
-    was is told. A friendship is two items written together; only the
-    inviter's copy says so (`by` is the one who accepted)."""
-    edge = _image(record)
-    if record.get("eventName") != "INSERT" or not edge:
-        return
-    joined = edge.get("by")
-    if not joined or joined == edge.get("userId"):
-        return
-    them = _get(f"USER#{joined}", "PROFILE") or {}
-    notify(
-        edge["userId"],
-        "friendJoined",
-        f"friend:{joined}",
-        name=_shown_name(them),
-        opens={"kind": "person", "id": joined},
-    )
-
-
-HANDLERS["friend"] = befriended
 
 
 # --------------------------------------------------------------------------

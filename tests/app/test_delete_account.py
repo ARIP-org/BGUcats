@@ -165,22 +165,30 @@ def everything(campus, monkeypatch):  # noqa: F811
             email=HELPER,
         )
     )
-    # A friend, a request (no route writes one yet, D4), a block each way.
-    ok(call("POST", f"/api/v1/invites/{me[ADMIN]['inviteCode']}/accept", email=HELPER))
-    campus["social"].put_item(
-        Item={
-            "PK": f"USER#{ids[HELPER]}",
-            "SK": f"FREQ#IN#{ids[FOURTH]}",
-            "at": "2026-11-20T00:00:00Z",
-        }
+    # What an account made before friends were removed (2026-12-02) still
+    # holds, though no route writes or reads it now: an invite code, and a
+    # friendship with its mirror. They go with the person.
+    campus["social"].update_item(
+        Key={"PK": f"USER#{ids[HELPER]}", "SK": "PROFILE"},
+        UpdateExpression="SET inviteCode = :code",
+        ExpressionAttributeValues={":code": "oldcode234"},
     )
     campus["social"].put_item(
-        Item={
-            "PK": f"USER#{ids[FOURTH]}",
-            "SK": f"FREQ#OUT#{ids[HELPER]}",
-            "at": "2026-11-20T00:00:00Z",
-        }
+        Item={"PK": "INVITE#oldcode234", "SK": "META", "userId": ids[HELPER]}
     )
+    for a, b in ((HELPER, ADMIN), (ADMIN, HELPER)):
+        campus["social"].put_item(
+            Item={
+                "PK": f"USER#{ids[a]}",
+                "SK": f"FRIEND#{ids[b]}",
+                "userId": ids[a],
+                "friendId": ids[b],
+                "since": "2026-11-20T00:00:00Z",
+                "via": "invite",
+                "by": ids[HELPER],
+            }
+        )
+    # A block each way.
     ok(call("PUT", f"/api/v1/blocks/{ids[THIRD]}", email=HELPER))
     ok(call("PUT", f"/api/v1/blocks/{ids[HELPER]}", email=FOURTH))
     # A report by them, and one about them.
@@ -314,7 +322,6 @@ def everything(campus, monkeypatch):  # noqa: F811
         "FED",
         "FEDCAT",
         "FRIEND",
-        "FREQ",
         "BLOCK",
         "BLOCKEDBY",
         "DEVICE",
@@ -408,7 +415,7 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
     assert int(bamba["voteTotal"]) == 1
     # Their feeding is gone, and so Simba was never fed.
     assert "lastFedAt" not in simba
-    # The others keep their own side of nothing: no friend, request or block.
+    # The others keep their own side of nothing: no friend or block.
     for other in (ADMIN, THIRD, FOURTH):
         left = social.query(
             KeyConditionExpression="PK = :pk",
@@ -417,7 +424,7 @@ def test_after_deletion_nothing_in_the_app_names_the_person(everything):
         assert not [
             i
             for i in left
-            if i["SK"].split("#")[0] in ("FRIEND", "FREQ", "BLOCK", "BLOCKEDBY")
+            if i["SK"].split("#")[0] in ("FRIEND", "BLOCK", "BLOCKEDBY")
         ]
     # Reports stay, with them cut out.
     by, of = (

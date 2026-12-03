@@ -1,21 +1,21 @@
 // The Home tab and the profile page it opens (E6), ported from the
 // prototype's Feed.dc.html ("isHome", and the profile dialog): the glass
-// pill with who you are, the Friends card with the cat sitting on it, your
-// posts; and on the profile the photo, the name, your posts, the settings.
+// pill with who you are, your posts; and on the profile the photo, the
+// name, your posts, the settings. The prototype's Friends card and button
+// (E7) were removed with friends on 2026-12-02.
 //
 // What the API cannot answer yet is left out, not drawn with made-up
-// numbers: notifications (N2), deleting the account (B10). The Friends card
-// and page are friends.js (E7), the Achievements card achievements.js (E8). The name is changed in its row on the profile (B1a),
-// the photo with the pencil on it (B1b).
+// numbers: notifications (N2), deleting the account (B10). The
+// Achievements card is achievements.js (E8). The name is changed in its
+// row on the profile (B1a), the photo with the pencil on it (B1b).
 
 import { logout } from "../lib/auth.js";
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { AchievementsCard } from "./achievements.js";
 import { squareJpeg } from "./avatar.js";
 import { chooseUsername, deletePost, me as loadMe, myPosts, removeAvatar, saveAvatar, updateMe } from "./data.js";
-import { FriendsCard, openFriends } from "./friends.js";
 import { dayMonth, keepLanguage, language, LANGUAGES, monthYear, t } from "./i18n.js";
-import { CatFace, Mascot } from "./mascot.js";
+import { CatFace } from "./mascot.js";
 import { glass, useFold } from "./motion.js";
 import { openScan } from "./scan.js";
 import { push, set, useStore } from "./store.js";
@@ -135,9 +135,9 @@ function MyPosts({ posts, failed, small, onGone }) {
   </section>`;
 }
 
-// The glass bar over Home: who you are (it opens the profile) and Friends.
-// Scrolling down folds the pill to the photo alone and opens the Friends
-// button, as the tab bar folds (tabbar.js, watchScroll).
+// The glass bar over Home: who you are (it opens the profile). Scrolling
+// down folds the pill to the photo alone, as the tab bar folds (tabbar.js,
+// watchScroll).
 function HomeTop({ me }) {
   const className = useFold("home-top", useStore((s) => s.collapsed));
   const met = me?.counters?.all?.catsMet || 0;
@@ -158,10 +158,6 @@ function HomeTop({ me }) {
         >
       </span>
     </button>
-    <button type="button" class="friends-button" ref=${glass} aria-label=${t("home.friends")} onClick=${openFriends}>
-      <${Icon} name="friends" size=${26} width=${1.7} />
-      <span class="friends-words" aria-hidden="true">${t("home.friends")}</span>
-    </button>
   </div>`;
 }
 
@@ -180,7 +176,6 @@ export function Home() {
 
   return html`<${HomeTop} me=${me} />
     <div class="tab-content home">
-      <${FriendsCard} shown=${shown}><${Mascot} coat="gray" size=${64} /><//>
       <${AchievementsCard} shown=${shown} />
       <${MyPosts} posts=${posts} failed=${failed} onGone=${gone} />
     </div>`;

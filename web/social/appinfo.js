@@ -24,7 +24,7 @@ export function AppInfo() {
   // As it was when the page opened: reading it must not add to it.
   const [text] = useState(appInfo);
   const copy = async () => toast(t((await copyInfo(text)) ? "appInfo.copied" : "appInfo.copyFailed"));
-  return html`<div class="friends-page app-info-page">
+  return html`<div class="list-page app-info-page">
     <h1 class="page-title">${t("appInfo.title")}</h1>
     <p class="page-lead">${t("appInfo.lead")}</p>
     <button class="glass-button" type="button" data-copy-info onClick=${copy}>${t("appInfo.copy")}</button>

@@ -21,8 +21,8 @@ from app import handler
 
 from .test_cases import flag
 from .test_cases_open import CASE, body, settings_put, unsigned
-from .test_friends import THIRD, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, people  # noqa: F401  (the fixture)
 from .test_posts import PHOTOS, SESSION, campus  # noqa: F401
 from .test_reports import FOURTH, desk_call, world  # noqa: F401  (the fixture)
 
