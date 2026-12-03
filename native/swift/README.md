@@ -53,7 +53,7 @@ updates and the messages; an admin's "Close…").
 | `PersonView.swift`, `People.swift` | a person's page, with Block and Report; and what a block or an unblock tells the rest of the app (`People`), the confirmation and the report sheet (`PersonDialogs`), and their words |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
-| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets, and the frames live recognition looks at |
+| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets (white, orange, green; red for a case), and the frames live recognition looks at and automatic photos are chosen from |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
@@ -75,8 +75,9 @@ updates and the messages; an admin's "Close…").
 | `Trail.swift` | the app's own account of what it did |
 | `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
-| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready", the shared vectors, an admin's phone making the missing ones, and the guess |
-| `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a name (a steady top guess), and the chip over the cat |
+| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready" (and as they are taken while the camera is on the cat), the shared vectors, an admin's phone making the missing ones, and the guess |
+| `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a guess (a steady top guess), how much the looks agree, and the card over the cat, its photo first |
+| `Auto.swift` | automatic photos on Scan's camera: the rules for a frame worth keeping (size, sharpness, a new angle or a new view, the best of a second, six at most), how far the phone has turned (Core Motion), Vision's look at the picture, and the "Auto" switch |
 
 | | |
 |---|---|
@@ -513,16 +514,34 @@ defined, one iOS version, nothing that signs.
   which cat.
 - **Live recognition: the camera says which cat it may be** (`Live.swift`,
   `Camera.swift`, `ScanView.swift`; the owner, 2026-12-02: "like Pokémon
-  Go"; `docs/ui-v4-spec.md`, §12a). On Scan's plain camera, with a cat in
-  view and no photo taken yet, a glass chip sits just above the cat's box
-  and moves with it. It says **"?"** while the app is unsure and
-  **"{name}?"** once it has a steady guess, with the cat's cover and
-  "met N×" (an admin also sees the similarity, as on the desk). The
+  Go", and 2026-12-03 after trying it on a cat; `docs/ui-v4-spec.md`,
+  §12a). On Scan's plain camera, with a cat in view, a glass card sits
+  just above the cat's box and moves with it. Its accent is the guessed
+  cat's cover photo, a rounded square of 96 pt: people who do not know a
+  cat's name know its face. Under it, small, **"{name}?"** and, smaller,
+  "met N×". While the app is unsure it is the same card with a cat's
+  outline where the photo will be and **"?"** under it, so it never
+  changes size when a guess comes; the change is a cross-fade. The
   question mark never goes: on this campus the model's first guess is
   right about one time in three and the right cat is in its first three
   about three times in four (`research/FINDINGS.md`, round 3), so the
-  name is a guess the member confirms, never a verdict. The model ranks;
+  photo is a guess the member confirms, never a verdict. The model ranks;
   it never decides.
+  - **No number on the card, for anyone.** The first version showed an
+    admin the similarity ("0.49"). An admin still reads it in "Which cat
+    is it?", which a tap on the card opens. The whole card is the tap. It
+    is read aloud as "Maybe Guju, met once" or "A cat, not known yet",
+    and its words follow the phone's text size.
+  - **The brackets' colour says how settled the guess is** (`CatBrackets`):
+    white while looking, with no cat; orange with a cat in view and no
+    settled guess; green once the guess has held, by the one rule below.
+    Their stroke also grows a little with how much the window's looks
+    agree: the share of them whose own first cat is the window's
+    (`LiveWindow.agreement`). Green is agreement over the window,
+    not the chance that it is right: no probability is made up and nothing
+    is compared with a score, so a cat the model does not know can go
+    green on a wrong photo. A case's camera stays red whatever is seen,
+    and a new post's is as it was. The colour changes with a short fade.
   - **How it looks.** Vision already finds the cat about six times a
     second (`CatWatcher`). While live recognition is on, a frame the cat
     is found in is cut to the cat's box with a margin (a square of the
@@ -531,48 +550,147 @@ defined, one iOS version, nothing that signs.
     photo (`Recognizer.glance`, `Pixels`, `Engine`), off the main thread,
     at most twice a second (`CatWatcher.liveEvery`) and one at a time:
     the next frame is not made until the last was looked at.
-  - **A burst, not a frame.** The last four seconds of vectors, eight at
-    most (`LiveWindow`), are ranked together by the code that ranks an
-    encounter's photos (`Ranking.rank`). A cat gone from view for a moment
+  - **A burst, not a frame, and the photos with it.** The last four
+    seconds of vectors, eight at most (`LiveWindow`), are ranked together
+    by the code that ranks an encounter's photos (`Ranking.rank`), and
+    with them the vectors of the photos already taken of this cat, by the
+    camera itself or by hand (`Recognizer.seen`; they are looked at as
+    they come while the camera is on the cat). So the guess gets better
+    as the member walks around the cat. A cat gone from view for a moment
     (0.8 s, when the brackets let go), a box that shares nothing with the
-    last one (another cat) or the other camera empties the window.
-  - **One rule, and it is not a score.** A name shows once the window
+    last one (another cat) or the other camera empties the window; the
+    photos stay.
+  - **One rule, and it is not a score.** A cat shows once the window
     holds three vectors and the top guess has been the same cat for three
     updates in a row. There is no confidence threshold, because none has
     been earned: the manifest ships `thresholds: null`, since the scores
     of right guesses, wrong guesses and cats never seen overlap. So a cat
-    the model does not know often gets a wrong name with its "?". A real
+    the model does not know often gets a wrong photo with its "?". A real
     "not one we know" waits for thresholds earned from the live record.
-  - **Pointing sends nothing; a tap keeps the frames.** Nothing is
-    written either: the vectors and the last four whole frames (half a
-    second apart at least) are held in memory and dropped when the
-    window empties. A tap on the chip opens "Which cat is it?" on the
-    guess as it stood, made before the member says anything: its three
-    closest, "Browse all", "New cat", and "Not sure" where "Retake" is,
-    which goes back to the camera with nothing kept. Only the answer
-    makes the held frames photos (upright JPEGs, 2048 px at most, as a
-    hold's frames are), and they go the one way photos go: one encounter
-    through the upload queue, the cat met with "Encounter #N", the post
-    if wanted. The pick carries the live guess, its shown cats, its
-    ranking and the model's version, so the answer scores the model
+    The second version added no number to the window's rules.
+  - **Pointing sends nothing; a tap asks.** A tap on the card opens
+    "Which cat is it?" on the guess as it stood, made before the member
+    says anything: its three closest, "Browse all", "New cat". With
+    photos taken (the usual case with automatic photos on) they are the
+    encounter's photos: the tap is "Ready" on that guess, they are kept
+    as the scan's draft, and "Retake" goes back to the camera with every
+    one kept. With none taken, the window's last four whole frames (half
+    a second apart at least) are held in memory, "Not sure" is where
+    "Retake" is and goes back with nothing kept, and only the answer
+    makes those frames photos (upright JPEGs, 2048 px at most, as a
+    hold's frames are). Either way they go the one way photos go: one
+    encounter through the upload queue, the cat met with "Encounter #N",
+    the post if wanted. The pick carries the live guess, its shown cats,
+    its ranking and the model's version, so the answer scores the model
     honestly; the guess's `photoCount` is the number of vectors it was
-    ranked from.
-  - **Where it is not.** No chip for a case (red) or a new post, none
-    once a photo is in the strip or while a hold records. With no model
-    (off, starting, or waiting for Low Data Mode) nothing is looked at:
-    the chip over a cat says "?", and a tap takes one photo and goes on as
+    ranked from, the window's and the photos'.
+  - **Where it is.** The card stays once photos are in the strip, and
+    keeps clear of the round controls at the top, of the shutter's row
+    and of the strip, inside the screen (`LiveCard.place`, with the
+    card's measured size). There is none for a case (red), for a new post
+    or while a hold records. With no model (off, starting, or waiting for
+    Low Data Mode) nothing is looked at: the card over a cat says "?",
+    and a tap takes one photo, when none is taken yet, and goes on as
     "Ready" does, to the sheet as it was, "Download now" included.
   - **Battery and heat.** The model runs only with a cat in view, at most
-    twice a second, and stops when Scan closes, the camera stops, a photo
-    is taken or the app leaves the screen. The trail says "live:
-    started", "live: stopped, 14 vectors", "live: chip tapped, 4 frames, a
-    guess from 6 vectors", "live: kept 4 frames", "live: not sure, nothing
+    twice a second, and stops when Scan closes, the camera stops, a hold
+    records or the app leaves the screen. The trail says "live: started",
+    "live: stopped, 14 vectors", "live: card tapped, 4 frames, a guess
+    from 9 vectors", "live: kept 4 frames", "live: not sure, nothing
     kept": kinds and numbers, never a cat.
-  - **Not seen on a phone yet.** It was written where Swift cannot be
-    run. The first build is where the owner sees whether the chip keeps
-    up with the cat, how often the name is right, and how warm the phone
-    gets. Under UI tests the drawn camera shows the chip with the
-    stand-in model (a drawn cat looked at until the guess is steady).
+  - **Not seen on a phone yet.** The second version, too, was written
+    where Swift cannot be run. On the phone the owner sees whether the
+    photo on the card is large enough to know a cat by, whether green
+    comes too easily, and whether the card ever sits on a control. Under
+    UI tests the drawn camera shows the card with the stand-in model (a
+    drawn cat looked at until the guess is steady).
+- **Automatic photos: the camera chooses the moment** (`Auto.swift`,
+  `Camera.swift`, `ScanView.swift`; the owner, 2026-12-03: "make it
+  choose when to take a photo and take it automatically, but leave the
+  option to take a photo by hand"). With the camera on a cat it takes a
+  photo by itself when a frame is worth keeping. What decides how well a
+  cat is recognised later is how different its photos are
+  (`research/FINDINGS.md`, round 2: enrolment diversity nearly doubled
+  top-1), so a photo is taken for a new view: it is CLAUDE.md's "pan the
+  camera around the cat" with nobody holding a button. The shutter is as
+  it was beside it: a tap takes a photo, a hold records.
+  - **With what the phone has, and no ARKit.** The camera stays
+    AVFoundation. The frames are the ones live recognition already gets:
+    the whole video frame, upright, at the video's own size, at most
+    twice a second and one at a time. Vision gives the cat's box and its
+    look at the picture; Core Motion gives how far the phone has turned;
+    the model gives the frame's vector when there is a model. A video
+    frame makes no shutter sound.
+  - **A frame is a candidate when** (`AutoRules`, `AutoShots.candidate`):
+    - *the cat is large and whole:* its box is at least 8% of the frame
+      and does not touch two of the frame's sides or more;
+    - *it is sharp:* no softer than the middle one of the eight frames
+      before it. Sharpness is the variance of the edges (a Laplacian)
+      over a 192-pixel patch from the middle of the cat's square, at the
+      frame's own pixels (`Sharpness`), counted on the camera's queue. A
+      black coat has few edges and dusk has fewer, so the number is
+      compared with this cat's last frames and with no fixed value;
+    - *it is new* (`AutoShots.news`): the first of the encounter; or, two
+      seconds at least after the last photo, either the phone has turned
+      25° or more about the vertical from every photo kept, the member's
+      own included, or the model's vector of the frame is less than 0.9
+      (cosine) from every kept photo's. Either is enough. With no model,
+      the turn decides, or six seconds with the cat still in view. The
+      0.9 compares two frames of one encounter, never a frame with a
+      known cat: it is about duplicates, not about who the cat is.
+  - **The best of a second.** The first candidate opens a window of one
+    second; the sharpest candidate in it is the one
+    (`AutoRules.window`). Vision then looks at that one frame
+    (`VNCalculateImageAestheticsScoresRequest`), off the main thread, one
+    at a time, so once a second at most: a picture it calls a "utility"
+    one is not kept. Its overall score is written in the trail and
+    weighed against nothing yet: a floor for it is a number to earn from
+    the trail's lines, as the model's thresholds are.
+  - **The turn** (`Turning`). Core Motion's device motion, which asks no
+    permission and needs no Info.plist key, in a frame with no compass.
+    The attitude's own yaw is not used: a phone held upright is where
+    its angles lose each other. The turn is the rotation rate along
+    gravity, added up, which holds however the phone is held. Walking
+    around a cat with the camera on it turns the phone as far as the
+    walk goes around.
+  - **Limits.** At most six automatic photos an encounter
+    (`AutoRules.most`), inside the scan's fifty. None while the member's
+    finger is on the shutter or their own photo is being made, none
+    during a hold, none for a case or a new post, none with the app off
+    the screen. A photo the member takes out of the strip is not taken
+    again.
+  - **What says so.** A soft tap of the phone
+    (`UIImpactFeedbackGenerator`, `.soft`), the photo in the strip, and a
+    flash of the brackets. No sound. Once an encounter, when a second or
+    third photo comes from nearly where another was taken,
+    "Walk around the cat" shows over the shutter for four seconds.
+  - **The switch.** "Auto" among the top controls, beside the flash
+    (`scan.auto`). On unless the member turned it off, and remembered in
+    UserDefaults under `bgucats.scan.auto`, which the privacy manifest
+    already declares.
+  - **They are photos like any other:** kept in the scan's hands and, at
+    "Ready" or a tap on the card, in its draft on the phone;
+    nothing is sent until the member says which cat (or closes Scan and
+    chooses "Send them"). The write order and the upload queue are
+    untouched. Because they are photos, closing Scan after pointing at a
+    cat asks "Send these photos without saying which cat?", as it does
+    after a photo by hand. "A cat needs help" stays in reach until the
+    member has taken a photo of their own; starting a case drops what the
+    camera took by itself, never sent.
+  - **The trail** says each one and why, in kinds and numbers: "auto:
+    took a photo (new angle, 34°), the cat 21% of the frame, sharpness
+    412, looks 31", "(first)", "(new view)", "(a while on)"; and when the
+    camera stops, "auto: stopped, 4 photos of 37 frames; passed over 12
+    small, 3 cut off, 9 soft, 11 nothing new, 0 plain". Those lines are
+    how the rules' numbers get tuned: "copy App info" after a walk
+    around a cat.
+  - **Not seen on a phone yet.** Every number above (8%, 25°, 0.9, two
+    and six seconds, six photos) is a first guess written where the app
+    cannot run. The owner's walk around a cat says whether it takes too
+    many or too few, whether dusk leaves it taking none, and how warm the
+    phone gets. Under UI tests the stand-in world takes none unless a
+    test starts the app with `-autoPhotos`; then the drawn camera takes a
+    stand-in one.
 - **In Low Data Mode the model asks first**, as the web app does in
   data-saver mode (CLAUDE.md, "In Capture"). The small reads a start
   needs go on any network: the site's `model/manifest.json`, a few
