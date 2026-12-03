@@ -281,25 +281,41 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
 
 - Full-screen cover. Clear-glass controls:
   - close;
-  - flash;
+  - "Auto" (automatic photos, §12a) and flash;
   - library thumbnail (PhotosPicker; a picked photo goes through the same recognition);
   - shutter (white disc, orange paw);
   - flip.
 - **No hint text.** Corner brackets do the talking.
   - Run Vision `VNRecognizeAnimalsRequest` on the preview, on device. It returns cat bounding boxes.
-  - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered.
+  - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered. Green: see §12a.
   - Shutter is always enabled.
 - From a Missing case: a small glass capsule with the missing cat's name under the top row.
 
-## 12a. Scan — live recognition (the owner, 2026-12-02; no frame in the design)
+## 12a. Scan — live recognition and automatic photos (the owner, 2026-12-02 and 2026-12-03; no frame in the design)
 
-- While a cat is in the brackets and no photo is taken yet, a small clear-glass capsule sits just above the cat's box and moves with it.
-  - **"?"** while the app is unsure: fewer than three looks, a top guess still changing, no model, or no labeled cats.
-  - **"Simba?"** once the top guess has held for three updates: cover thumbnail, the name, "met 3×". Always with the question mark. Admins also see the similarity.
-- No confidence threshold. A steady top guess is the only rule; the model ranks, the member decides.
-- Tap the chip: the sheet of §13 on the live guess. "Not sure" takes the place of "Retake" and goes back to the camera.
-- Pointing sends nothing. The answer keeps about four frames of the live view as the encounter's photos, then §14.
-- No chip in case mode (red), in new-post mode, or once the photo strip has a photo.
+- While a cat is in the brackets, a clear-glass card sits just above the cat's box and moves with it. The accent is the photo, not the name.
+  - **Guess:** the guessed cat's cover, a rounded square of 96 pt. Under it, small, **"Simba?"**, always with the question mark; smaller, "met 3×".
+  - **Unsure:** the same card, same size, with a cat's outline where the photo will be and **"?"** under it: fewer than three looks, a top guess still changing, no model, or no labeled cats. A guess arrives with a cross-fade.
+  - **No number on the card for anyone.** Admins see the similarity in §13, as before.
+  - The card stays above the box, inside the safe area, clear of the top controls and of the shutter row and photo strip. The whole card is the tap target.
+  - VoiceOver: "Maybe Simba, met 3 times" or "A cat, not known yet". The caption follows Dynamic Type.
+- **Bracket colours** replace the number:
+  - white: looking, no cat;
+  - orange: a cat in view, guess not settled;
+  - green (system green): the top guess has held for three updates.
+  - The stroke grows slightly with the share of recent looks that agree. Green means the looks agree, not that the guess is right. No confidence threshold.
+  - Case mode stays red; new-post mode stays white and orange. Colour changes fade.
+- **Automatic photos.** The camera takes a photo by itself when a frame is worth keeping: the cat large and whole in the frame, sharp, and a new view (the phone turned around the cat, or the model sees a different view). The best frame of about a second; at most six per encounter.
+  - Feedback: a soft haptic, the thumbnail in the strip, a brief flash of the brackets. No sound.
+  - **Auto** switch in the top row beside the flash. On by default, remembered.
+  - Not while the shutter is held, not in case mode, not in new-post mode.
+  - Once per encounter, when two photos come from nearly the same place: "Walk around the cat" above the shutter, for a few seconds.
+  - The shutter is unchanged: tap for a photo, hold to record.
+- Tap the card: the sheet of §13 on the live guess.
+  - With photos in the strip (automatic or by hand): they are the encounter's photos, as after "Ready". "Retake" goes back to the camera.
+  - With none: "Not sure" takes the place of "Retake" and goes back to the camera; the answer keeps about four frames of the live view as the encounter's photos.
+- Pointing sends nothing. Automatic photos stay on the phone like any others until the member says which cat, then §14.
+- No card in case mode (red), in new-post mode, or while a hold records.
 
 ## 13. Scan — which cat? — `50:523`
 
