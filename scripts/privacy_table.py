@@ -73,8 +73,9 @@ KINDS = {
             "as a file (the phone's own camera, or the library) is stored as it is, "
             "with whatever position it carries. One exception: a case for a cat that "
             "is hurt or sick may hold the exact place the phone gave while the case is "
-            "open, seen only by admins, never by the reporter's own view or another "
-            "member; it is rounded like any other when the case closes, erased when "
+            "open, seen by every signed-in member of the app (so that someone can go "
+            "and help the cat), the reporter too, and by nobody outside the app; it "
+            "is rounded like any other when the case closes, erased when "
             "the reporter deletes the case, and rounded at once when the reporter "
             "deletes their account."
         ),
@@ -251,7 +252,7 @@ KEYS = {
     "RUN#": ((), "a moderation run (not written yet)"),
     "SPEND#": ((), "the day's use of the moderation service (not written yet)"),
     # ---- bgucats-social: cases (H1 of docs/app-plan/09-cases.md)
-    "CASE#": ((CONTENT, PHOTOS, LOCATION), "a case: who reported it (admins only), what is wrong with the cat (an animal's health), their words, which of their photos, who said \"I'm going\" and \"The cat is OK\" (shown to every member by their name in the app, H6), and the exact place the phone gave while it is open, for admins only, rounded when it closes and erased when its reporter deletes it (CA3)"),
+    "CASE#": ((CONTENT, PHOTOS, LOCATION), "a case: who reported it (admins only), what is wrong with the cat (an animal's health), their words, which of their photos, who said \"I'm going\" and \"The cat is OK\" (shown to every member by their name in the app, H6), and the exact place the phone gave while it is open, shown to every member, rounded when it closes and erased when its reporter deletes it (CA3)"),
     "CASES#": ((), "an index: cases by state"),
     "CASESBY#": ((USER_ID,), "an index: a person's own cases"),
     "MSG#": ((CONTENT,), "a message on a case, written by any member who sees it: who wrote it, whether they reported the case, and their words"),

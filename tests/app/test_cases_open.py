@@ -78,7 +78,13 @@ def test_a_member_opens_a_case_and_reads_it_back(members):
     status, info = call("GET", "/api/v1/cases/info", email=HELPER)
     assert (status, info) == (
         200,
-        {"ready": True, "stopped": False, "number": NUMBER, "label": LABEL},
+        {
+            "ready": True,
+            "stopped": False,
+            "number": NUMBER,
+            "label": LABEL,
+            "placeShownTo": "everyone",
+        },
     )
 
     status, answer = open_case()
@@ -175,6 +181,7 @@ def test_no_number_set_is_not_ready(members):
         "stopped": False,
         "number": None,
         "label": None,
+        "placeShownTo": "everyone",
     }
     status, answer = open_case()
     assert (status, answer["code"]) == (409, "not_ready")
@@ -238,15 +245,17 @@ def test_the_terms_come_first(members):
     assert (status, answer["code"]) == (403, "terms_required")
 
 
-def test_another_member_reads_the_case_but_not_who_reported_it_or_where(members):
-    """H6, Part 1: a plain member with no mark reads someone else's case
-    whole, but for who reported it, the place, and who made each change."""
+def test_another_member_reads_the_case_but_not_who_reported_it(members):
+    """H6: a plain member with no mark reads someone else's case whole,
+    its exact place too while it is open (CA3), but for who reported it
+    and who made each change."""
     assert open_case(place={"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 8})[0] == 200
     status, answer = call("GET", f"/api/v1/cases/{CASE}", email=THIRD)
     assert status == 200, answer
     case = answer["case"]
     assert case["reporter"] is None and case["mine"] is False
-    assert "place" not in case and "falseReports" not in case
+    assert "falseReports" not in case
+    assert case["place"] == {"lat": 31.2625371, "lon": 34.8019994, "accuracyM": 8.0}
     assert all(set(h) == {"status", "at"} for h in case["history"])
     for key in ("kinds", "text", "urgency", "canStay", "outcome", "waiting", "messages"):
         assert key in case, key
@@ -254,7 +263,6 @@ def test_another_member_reads_the_case_but_not_who_reported_it_or_where(members)
     text = json.dumps(case)
     helper = members["me"][HELPER]
     assert helper["userId"] not in text and HELPER not in text
-    assert "31.26" not in text
     # An admin reads all of it.
     status, answer = call("GET", f"/api/v1/cases/{CASE}", email=ADMIN)
     whole = answer["case"]

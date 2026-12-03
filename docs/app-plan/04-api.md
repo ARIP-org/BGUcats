@@ -144,8 +144,8 @@ an admin also closes one alone (`cases.may_close`).
 
 | Route | Does |
 |---|---|
-| `GET /cases/info` | `{ready, stopped, number, label}`: whether a case can be opened now, and the number to call when it is an emergency with who answers it (CA4). `ready` is false, and `number` and `label` null, while no number is set. `stopped` is true, and `ready` false, while two of the caller's cases closed as false reports stop them (CA8); the number is still given |
-| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's; 404 `gone` once its reporter deleted it). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8), a deleted case counted. The case starts `sent`, with a history of one entry. The encounter keeps its own rounded place, and nothing is written to the dataset. Moderation never holds it (CA8). Since #208 (CA3), `place?`: `{lat, lon, accuracyM}`, the phone's position at that moment; `lat` −90 to 90, `lon` −180 to 180, `accuracyM` metres, more than 0 and at most 5000; anything else is 400 (the error never repeats it). Stored as sent, not rounded, while the case is open, and rounded to three decimals with `accuracyM` dropped by the write that closes it. Never logged. Answers `{case}` |
+| `GET /cases/info` | `{ready, stopped, number, label, placeShownTo}`: whether a case can be opened now, and the number to call when it is an emergency with who answers it (CA4). `ready` is false, and `number` and `label` null, while no number is set. `stopped` is true, and `ready` false, while two of the caller's cases closed as false reports stop them (CA8); the number is still given. `placeShownTo` (since #244): who reads an open case's exact place, `"everyone"` (every signed-in member, CA3), so the form can say so before sending |
+| `POST /cases` | `{caseId, sessionId, photoIds, kinds, text?, urgency, canStay, catId?}`. `caseId` is a ULID from the phone: the same one again answers the case as the first time (409 if it is someone else's; 404 `gone` once its reporter deleted it). `sessionId` is the caller's own app encounter (404 `gone`, 403 `not_yours`), and `photoIds` one to six different photos of it, in order; a photo whose record is not written yet is 425 `uploading` (the outbox sends again), and a case does not wait for an upload to finish. `kinds`: one or more of `hurt`, `limping`, `eyes`, `thin`, `still`, `kitten`, `other`. `text`: up to 280 characters, cleaned like a post's. `urgency`: `now`, `today` or `wait`. `canStay`: `stay`, `back` or `no`. `catId`: a cat that exists. Needs the terms. 409 `not_ready` while no number is set; 403 `stopped` while the caller is stopped (the same `caseId` again still answers its case); three a day (`rate_limited`, CA8), a deleted case counted. The case starts `sent`, with a history of one entry. The encounter keeps its own rounded place, and nothing is written to the dataset. Moderation never holds it (CA8). Since #208 (CA3), `place?`: `{lat, lon, accuracyM}`, the phone's position at that moment; `lat` −90 to 90, `lon` −180 to 180, `accuracyM` metres, more than 0 and at most 5000; anything else is 400 (the error never repeats it). Stored as sent, not rounded, while the case is open, shown to every member (since #244), and rounded to three decimals with `accuracyM` dropped by the write that closes it. Never logged. Answers `{case}` |
 | `GET /cases/mine` | The caller's cases, newest first, not the deleted ones: `{cases: [case]}` |
 | `GET /cases/{caseId}` | One case, to every member, in their view (below). The first member other than its reporter to read a `sent` case makes it `seen`, in a write conditional on its still being `sent`, with a history entry; the reporter's own reading, and the lists, do not. A case that does not exist, or that its reporter deleted, is 404 `gone` |
 | `DELETE /cases/{caseId}` | Since H6. Its reporter only: anyone else, an admin included, is 403 `not_yours` (an admin closes). In one write the case becomes a tombstone (`status` `deleted`, off every list) and its place, who is going and who said it is OK are erased; its messages are deleted after. Every route then answers it 404 `gone`. The same call again answers the same, `{deleted: caseId}`. Its encounter and photos stay. Not a false report; still one of the day's three |
@@ -163,8 +163,14 @@ post's), `createdAt`, `history` (`[{status, at}]`: never who), `outcome`
 is set), `messages`, and since H6 `going` and `ok` (`[{userId,
 displayName}]`: who said "I'm going" and "The cat is OK", by their name
 in the app; a deleted account is left out), `goingByMe`, `okByMe`,
-`mine` (whether the reader reported it) and `reporter`, null: the app
-reads "a member". A message is `{messageId, from, name, text, at,
+`mine` (whether the reader reported it), `place` and `reporter`, null:
+the app reads "a member". `place` (since #208, CA3; to every member,
+the reporter too, since #244): `{lat, lon, accuracyM}` exactly as the
+phone sent it while the case is open, `{lat, lon}` rounded to three
+decimals once it is closed (or once the reporter's account is deleted),
+null when none was sent; a deleted case is 404 `gone`, its place erased.
+`GET /cases/mine` gives the same. Never in a log line, a push or a
+report's copy for the desk. A message is `{messageId, from, name, text, at,
 mine}`: `from` is `reporter` or `member` (`responder` on one written
 before H6); the reporter's carry no `name`, anyone else's carry their
 name in the app. `waiting` (since #214, H4): for a case still
@@ -178,13 +184,8 @@ does not change the lists' order. As an admin sees it, all of that and
 `reporter` (`{userId, displayName, avatar}`, null once the reporter's
 account is deleted), `history` as `[{status, at, by: {userId,
 displayName}}]` (`by` null for a deleted person), the reporter's name on
-their messages, `falseReports`: how many of the reporter's other cases
-were closed as false reports, and `place` (since #208, CA3): `{lat, lon,
-accuracyM}` exactly as the phone sent it while the case is open, `{lat,
-lon}` rounded to three decimals once it is closed (or once the reporter's
-account is deleted), null when none was sent. No other view has `place`
-in H6: showing it to every member edits a rule of `CLAUDE.md`, and is the
-next issue, in the owner's lane.
+their messages, and `falseReports`: how many of the reporter's other
+cases were closed as false reports.
 
 Messages come oldest first. `name` is null once the writer's account is
 deleted, and on the reporter's own messages to everyone but an admin;

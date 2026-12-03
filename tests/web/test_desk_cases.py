@@ -113,6 +113,7 @@ def test_an_admin_sets_and_clears_the_number_to_call(app, open_app, shot, cases_
         "stopped": False,
         "number": "+1 (555) 010-0199",
         "label": "The campus vet, made up",
+        "placeShownTo": "everyone",
     }
     panel.scroll_into_view_if_needed()
     shot(page, "people-cases-number")
