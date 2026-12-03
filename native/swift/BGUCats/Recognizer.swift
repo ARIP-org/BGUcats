@@ -6,7 +6,8 @@ import Foundation
 /// member says which cat it was, and their answer, with what was shown,
 /// is how the model is scored. While the camera is on a cat it also looks
 /// at the live view (`glance`, `rank`; Live.swift), for a guess the member
-/// confirms.
+/// confirms; the photos taken meanwhile are looked at as they come, and
+/// their vectors join that guess (`seen`).
 ///
 /// It matches against the labeled photos' vectors for its own version,
 /// which every phone downloads (`GET /api/recognition/vectors`): numbers,
@@ -66,6 +67,9 @@ final class Recognizer: ObservableObject {
     /// How long each photo took, in milliseconds: said once per guess, not
     /// once per photo, so the trail's eighty lines keep the rest.
     private var took: [String: (read: Int, all: Int)] = [:]
+    /// The vectors already made, by their photo's id: what the live guess
+    /// reads without waiting (`seen`). For this run only, as `vectors`.
+    private var finished: [String: [Float]] = [:]
 
     init(source: ModelSource, backend: Backend, photos: Photos, trail: Trail) {
         self.source = source
@@ -155,6 +159,7 @@ final class Recognizer: ObservableObject {
                     return nil
                 }
                 self.took[shot.id] = (read, SiteModel.ms(since: began))
+                self.finished[shot.id] = vector
                 return vector
             }
         }
@@ -214,6 +219,13 @@ final class Recognizer: ObservableObject {
         let pixels = await Task.detached(priority: .utility) { Pixels.of(frame.crop, size: size) }.value
         guard let pixels else { return nil }
         return try? await engine.embed(pixels)
+    }
+
+    /// Live recognition: the vectors already made of these photos, in
+    /// their order (`look` makes them). It waits for none and makes none:
+    /// a photo still being looked at is not there yet.
+    func seen(_ photoIds: [String]) -> [[Float]] {
+        photoIds.compactMap { finished[$0] }
     }
 
     /// Live recognition: the ranking for the vectors of a cat in view, over
