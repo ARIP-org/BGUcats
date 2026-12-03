@@ -36,11 +36,13 @@ on:
       - "scripts/ios_archive.py"
       - "scripts/ios_walk.py"
       - ".github/workflows/ios.yml"
-  # A merge that changes the Swift app goes to TestFlight (testflight below).
+  # A merge that changes the Swift app goes to TestFlight (testflight below);
+  # one that changes only its words (a README) is not built again.
   push:
     branches: [main]
     paths:
       - "native/swift/**"
+      - "!native/swift/**/*.md"
       - "scripts/ios_archive.py"
       - ".github/workflows/ios.yml"
   workflow_dispatch:
