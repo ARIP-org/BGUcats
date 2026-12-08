@@ -53,7 +53,7 @@ struct Sight: Sendable {
     /// About how tall the cat is, in metres, from its box and how far it
     /// is: how high over it the card floats.
     let tall: Float
-    let world: Int
+    let world: String
 }
 
 /// A photo from ARKit's camera, upright, with where the camera stood.
@@ -93,7 +93,7 @@ final class SpaceRig: NSObject, ARSessionDelegate, @unchecked Sendable {
     private var busy = false
     private var handed: Double = -1
     private var viewport = CGSize.zero
-    private var world = 0
+    private var world = ""
     // On the work queue only.
     private var current: ARFrame?
     private var seenIn = CGSize.zero
@@ -133,11 +133,13 @@ final class SpaceRig: NSObject, ARSessionDelegate, @unchecked Sendable {
     }
 
     /// Starts the session in a new world: tracking from nothing, no
-    /// anchors kept. Answers with the world's number, from 1.
+    /// anchors kept. Answers with the world's id, made here and never
+    /// made twice: a count would start again with each launch, and a
+    /// photo back from a draft would pass for one of a new world.
     @discardableResult
-    func run() -> Int {
+    func run() -> String {
         lock.lock()
-        world += 1
+        world = UUID().uuidString
         handed = -1
         let now = world
         lock.unlock()
@@ -169,7 +171,7 @@ final class SpaceRig: NSObject, ARSessionDelegate, @unchecked Sendable {
         lock.unlock()
     }
 
-    private func worldNow() -> Int {
+    private func worldNow() -> String {
         lock.lock()
         defer { lock.unlock() }
         return world
@@ -513,7 +515,9 @@ final class SpaceCamera: NSObject {
 
     private var watching = false
     private var announced = false
-    private var world = 0
+    private var world = ""
+    /// How many worlds this camera has started, for the trail.
+    private var starts = 0
     private var trail: Trail?
     private var tap: (() -> Void)?
     // For the trail: looks with a cat, those that placed it, and how
@@ -579,6 +583,7 @@ final class SpaceCamera: NSObject {
         guard !failed else { return }
         if !running {
             world = rig.run()
+            starts += 1
             running = true
             looks = 0
             placed = 0
@@ -589,7 +594,7 @@ final class SpaceCamera: NSObject {
         // Said once a start, as soon as there is a trail to say it in.
         if !announced, let trail = self.trail {
             announced = true
-            trail.mark("ar: started, world \(world)")
+            trail.mark("ar: started, world \(starts)")
         }
         watching = true
         rig.watch(true)
@@ -767,7 +772,8 @@ final class SpaceCamera: NSObject {
             changed?()
         } else {
             world = rig.run()
-            trail?.mark("ar: back, world \(world)")
+            starts += 1
+            trail?.mark("ar: back, world \(starts)")
         }
     }
 
