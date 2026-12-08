@@ -166,6 +166,10 @@ def test_every_merge_of_the_swift_app_goes_to_testflight_and_no_walk_runs():
     push = flow[True]["push"]
     assert push["branches"] == ["main"]
     assert "native/swift/**" in push["paths"] and "scripts/ios_archive.py" in push["paths"]
+    # A README alone is no new app (a promise on #242): the exclusion comes
+    # after what it narrows, as GitHub reads the list in order.
+    paths = push["paths"]
+    assert paths.index("native/swift/**") < paths.index("!native/swift/**/*.md")
     assert "github.event_name == 'push'" in flow["jobs"]["testflight"]["if"]
     assert "github.ref == 'refs/heads/main'" in flow["jobs"]["testflight"]["if"]
     assert flow["jobs"]["testflight"]["environment"] == "testflight"
