@@ -1687,7 +1687,7 @@ def test_the_collection_is_every_cat_a_slot_filled_once_met():
     grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
     met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
     assert "NavigationLink(value: CatRoute(id: slot.cat.id))" in met_branch
-    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos)" in met_branch
+    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos, fresh: CollectionMemory.shared.isFresh(slot.cat.id))" in met_branch
     assert "UnmetSlot(cat: slot.cat, photos: world.photos)" in grid.split("if let times = slot.met {")[1].split("} else {")[1]
     assert ".navigationDestination(for: CatRoute.self)" in gallery and ".navigationDestination(for: CatRoute.self)" in code["FeedView.swift"]
     met_slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
@@ -1749,6 +1749,242 @@ def test_the_stand_in_member_met_one_cat_of_three_as_her_page_says():
     assert '["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]' in collection
     page = stand_in.split("func cat(id: String)")[1].split("func catPosts")[0]
     assert "met: Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))" in page
+
+
+
+# ------------------------------------------- The unlock, and collecting cats
+
+
+def unlock_parts():
+    code = sources()
+    scan = code["ScanView.swift"]
+    unlock = code["Unlock.swift"]
+    return {
+        "unlock": unlock,
+        "memory": unlock.split("final class CollectionMemory {")[1].split("\n}\n")[0],
+        "meeting": unlock.split("    func meeting(")[1].split("\n    }\n")[0],
+        "view": unlock.split("struct UnlockView: View {")[1].split("\n}\n")[0],
+        "met": code["ScanScreens.swift"].split("struct MetScreen")[1].split("struct NewPostScreen")[0],
+        "meet": scan.split("private func meet(_ cat: Cat) async {")[1].split("\n    }\n")[0],
+        "scan": scan,
+    }
+
+
+def test_the_phone_tells_a_first_meeting_from_what_it_read_before_the_answer():
+    # The owner, 2026-12-08: the first time a member meets a cat, it is
+    # unlocked for them. The pick goes only with Done or Post and the
+    # server counts it a moment later, so the phone decides at "Meet",
+    # from the collection it read (`GET /me/cats`) and the cats said on
+    # this phone since, never by waiting for the server.
+    parts = unlock_parts()
+    memory, meeting, meet, scan = parts["memory"], parts["meeting"], parts["meet"], parts["scan"]
+    assert "static let shared = CollectionMemory()" in memory
+    # Read when Scan opens, and each time the collection is read.
+    assert "guard let met = try? await backend.meCats() else { return false }" in memory
+    assert ".task {\n            // The member's collection, read before they say which cat, so\n            // the phone can tell a first meeting at once.\n            await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)\n        }" in scan
+    model = sources()["CollectionView.swift"].split("final class CollectionModel: ObservableObject {")[1].split("\n}\n")[0]
+    assert model.index("let read = try await world.backend.meCats()") < model.index("CollectionMemory.shared.learn(read, member: member)")
+    assert "CollectionModel(world: world, member: session.me?.userId)" in sources()["CatsView.swift"]
+    # A cat in neither is new; one in either is met again. The encounter's
+    # own earlier answer ("not this cat", then the same cat) is not "before".
+    assert "guard let read, !cats.isEmpty else { return .unknown }" in meeting
+    assert "for (encounter, one) in said where encounter != encounterId {" in meeting
+    assert meeting.index("if let before = known[cat.id] {") < meeting.index("return .again(") < meeting.index("return .first(")
+    # "8 of 24 collected": the cats met that the campus lists, as the
+    # collection counts them, and this one.
+    assert "let before = known.keys.filter { listed.contains($0) }.count" in meeting
+    assert "let after = before + 1" in meeting
+    # Decided at "Meet", after the photos are queued and before the cat
+    # met shows; the cat's page is read after, as before, and not waited for.
+    assert meet.index("await commit {") < meet.index("meeting = CollectionMemory.shared.meeting(")
+    assert meet.index("unlock = meeting.unlock") < meet.index("stage = .met") < meet.index("try? await world.backend.cat(id: cat.id)")
+    assert "encounterId: outbox.flow?.encounterId" in meet and "now: world.now()" in meet
+    # Offline, or nothing read yet: it cannot tell, and the cat met is as it
+    # always was, with no unlock and no "Met again".
+    assert "case unknown" in parts["unlock"]
+    assert '@State private var meeting: Meeting = .unknown' in scan
+    # The member's own, for this launch: another member signed in starts
+    # afresh, and nothing is kept on the phone.
+    assert "guard who != member else { return }" in memory and "said = [:]" in memory
+    for kept in ("UserDefaults", "FileManager", ".write(", "Keychain"):
+        assert kept not in swift_code(parts["unlock"]), kept
+    # The day is Israel's, as the server writes an encounter's.
+    assert 'TimeZone(identifier: "Asia/Jerusalem")' in memory and 'Read.day(CollectionMemory.israelDate(now))' in meeting
+
+
+def test_the_unlock_shows_only_for_a_first_meeting():
+    parts = unlock_parts()
+    unlock, met, scan = parts["unlock"], parts["met"], parts["scan"]
+    # Only a first meeting has one to play.
+    assert "if case .first(let unlock) = self {\n            return unlock\n        }\n        return nil" in unlock
+    # Over the cat met, until it is tapped away; ScanView keeps it, so the
+    # post and back do not play it again.
+    assert "@Binding var unlock: Unlock?" in met and "unlock: $unlock" in scan
+    assert "if let unlock {\n                UnlockView(unlock: unlock, photos: world.photos) {" in met
+    assert "self.unlock = nil" in met
+    # A new cat (a proposal), a flow resumed after a launch and a new post
+    # from "+" play nothing.
+    for name in ("private func newCat(", "private func resume()", "private func composePost()"):
+        body = scan.split(name)[1].split("\n    }\n")[0]
+        assert "meeting" not in body and "unlock" not in body, name
+    # A cat met again: the toast says so, for the cat said now.
+    assert "Label(againTimes.map(UnlockWords.again) ?? UnlockWords.met, systemImage: \"pawprint.fill\")" in met
+    assert 'guard case .again(let catId, let times, _) = meeting, catId == outbox.flow?.catId else { return nil }' in met
+    # The owner's words.
+    assert 'static let title = "New cat!"' in unlock
+    assert '"\\(count) of \\(total) collected"' in unlock
+    assert '"Met again · \\(times)×"' in unlock
+    assert '"Achievement: \\(name)"' in unlock
+    assert '"Met again, \\(times) \\(times == 1 ? "time" : "times")"' in unlock
+    # A reusable view, for any screen: the cat, its cover and the counts in,
+    # the way on out.
+    view = parts["view"]
+    assert "    let unlock: Unlock\n    let photos: Photos\n" in view and "let done: () -> Void" in view
+    assert "init(cat: Cat, collected: Int, total: Int, earned: [String] = []) {" in unlock
+    # The walk: the unlock in a launch of its own, in both looks, and the
+    # cat met again with none; the scan walk taps it away at once.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    for look in ("light", "dark"):
+        pair = tests.split(f"func testAchievementsIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        assert f'unlockLaunch(look: "{look}")' in pair, look
+    launch = tests.split("private func unlockLaunch(look: String) {")[1].split("\n    }\n")[0]
+    for said in ('expect(app, "unlock.title", "New cat!")', 'expect(app, "unlock.name", "Shachor")', 'expect(app, "unlock.count", "2 of 3 collected")'):
+        assert said in launch, said
+    assert 'keep(app, "unlock-\\(look)")' in launch and 'keep(app, "met-again-\\(look)")' in launch
+    assert 'XCTAssertFalse(find(app, "unlock").exists, "A cat met before was unlocked.' in launch
+    assert launch.index('keep(app, "unlock-\\(look)")') < launch.index('"scan.candidate.2"')
+    walk = tests.split("private func scan(look: String) {")[1].split("\n    }\n")[0]
+    assert walk.index('let unlocked = find(app, "unlock")') < walk.index('expect(app, "met.name", "Shachor")')
+    # Dark in both looks, as the camera is.
+    assert 'let camera = name.hasPrefix("camera-") || name.hasPrefix("unlock-")' in tests
+
+
+def test_the_unlock_moves_in_3d_and_respects_reduce_motion():
+    parts = unlock_parts()
+    view, unlock = parts["view"], parts["unlock"]
+    # The card spins in, in perspective, on a spring, and lands face up
+    # (past a quarter turn its back, a "?", shows); stars burst from it,
+    # drawn on the display's clock; the phone taps once.
+    assert ".rotation3DEffect(.degrees(degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.5)" in unlock
+    assert "private struct CardTurn<Back: View>: ViewModifier, Animatable {" in unlock
+    assert "@State private var turn: Double = 540" in view
+    assert "withAnimation(.spring(response: 0.95, dampingFraction: 0.72)) {\n            shown = true\n            turn = 0\n        }" in view
+    assert "TimelineView(.animation(paused: start == nil || over)) { timeline in\n            Canvas { context, size in" in unlock
+    assert ".sensoryFeedback(.success, trigger: landed)" in view
+    # A tap or a swipe goes on, and VoiceOver's way out too; it is modal.
+    assert ".onTapGesture(perform: finish)" in view and "DragGesture(minimumDistance: 30)" in view
+    assert ".accessibilityAction(.escape, finish)" in view and ".accessibilityAddTraits(.isModal)" in view
+    # Reduce Motion: no turn, no stars, no spring; the same words fade in.
+    assert "@Environment(\\.accessibilityReduceMotion) private var reduceMotion" in view
+    assert ".modifier(CardTurn(degrees: reduceMotion ? 0 : turn, back: cardBack))" in view
+    assert "if !reduceMotion {\n                StarBurst(start: burst)" in view
+    assert "if reduceMotion {\n            withAnimation(.easeInOut(duration: 0.2)) {\n                shown = true\n            }" in view
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.8).delay(delay)" in view
+    for still in (".scaleEffect(shown || reduceMotion ? 1 : 0.3)", ".offset(y: shown || reduceMotion ? 0 : 140)"):
+        assert still in view, still
+    # The touch for a cat met again and the slot's shine follow it too.
+    met = parts["met"]
+    assert "if !reduceMotion {\n                    bounce += 1\n                }" in met
+    assert ".symbolEffect(.bounce, value: bounce)" in met
+    shine = sources()["CollectionView.swift"].split("private struct Shine: ViewModifier {")[1].split("\n}\n")[0]
+    assert "if armed && !reduceMotion {" in shine and ".scaleEffect(lit && !reduceMotion ? 1.04 : 1)" in shine
+    # No fixed font size, no colour by hex, no blur (docs/ui-v4-spec.md, §18).
+    code = swift_code(unlock)
+    assert ".font(.system(size:" not in code and "Color(red:" not in code and "#" not in code.replace("#if", "")
+    assert ".blur(" not in code
+
+
+def test_the_unlock_sends_nothing_new():
+    # Pointing and saying the cat send exactly what they sent: the unlock
+    # only reads what the phone holds and the collection it read.
+    parts = unlock_parts()
+    code = swift_code(parts["unlock"])
+    assert code.count("backend.") == 1 and "backend.meCats()" in code
+    for word in ("outbox", "keepFlow", "finish(encounterId", "pick", "post(", "URLSession", "trail.mark("):
+        assert word not in code, word
+    # What "Meet" asks of the queue is what it asked: the same flow.
+    meet = parts["meet"]
+    said = meet.split("await commit { flow in")[1].split("}")[0]
+    assert [line.strip() for line in said.strip().splitlines()] == [
+        "flow.catId = cat.id",
+        "flow.catName = cat.name",
+        "flow.unsure = false",
+        "flow.proposal = nil",
+        "flow.proposalId = nil",
+        "flow.step = .post",
+    ]
+    # The cat met adds no call: its unlock and toasts are drawn from what
+    # it was handed.
+    met = swift_code(parts["met"])
+    assert "backend" not in met and "outbox.finish(" not in met
+    # The stand-in's collection keeps no line of what it was asked, so the
+    # walks' records of what was sent are as they were.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    assert "keep(" not in stand_in.split("func meCats() async throws -> [String: Met] {")[1].split("\n    }\n")[0]
+
+
+def test_the_trail_marks_the_unlock_and_never_which_cat():
+    met = unlock_parts()["met"]
+    marks = re.findall(r"trail\.mark\((.*)\)", met)
+    for mark in ('"unlock: shown, \\(unlock.earned.count) earned"', '"unlock: closed"', '"unlock: met again"', '"unlock: an achievement"'):
+        assert mark in marks, mark
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken == "unlock.earned.count", mark
+
+
+def test_the_achievements_a_meeting_earns_are_the_servers_badges():
+    rules = json.loads((REPO / "web" / "achievements.json").read_text())
+    unlock = sources()["Unlock.swift"]
+    badges = unlock.split("enum MeetingBadges {")[1].split("\n}\n")[0]
+    # The collection's milestones, the file's, in its order.
+    milestones = re.findall(r'\("([a-z-]+)", (\d+)\)', badges.split("static let milestones")[1].split("= [")[1].split("]")[0])
+    assert [(b, int(n)) for b, n in milestones] == [(b, r["cats"]) for b, r in rules["badges"].items() if "cats" in r]
+    assert [b for b, _ in milestones] == ["meet-cute", "high-five", "purrfect-ten", "clowder-keeper"]
+    # Every campus cat: worked out when asked on the server, by its id.
+    assert 'static let everyCat = "every-whisker"' in badges and rules["badges"]["every-whisker"] == {}
+    handler = (REPO / "src" / "app" / "handler.py").read_text().split("def _get_achievements(")[1].split("\ndef ")[0]
+    assert '"every-whisker": bool(campus) and set(campus) <= met' in handler
+    # One cat on ten different days, the file's number.
+    assert 'static let whisperer = "cat-whisperer"' in badges
+    assert f"static let whispererDays = {rules['badges']['cat-whisperer']['days']}" in badges
+    # A milestone is crossed by this cat, never one already passed.
+    assert "milestones.filter { before < $0.cats && $0.cats <= after }" in badges
+    assert "if total > 0, before < total, after >= total {" in badges
+    # Shown by the names the pop-up has (held to web/i18n/en.json and the
+    # file by test_the_levels_badges_and_rules_are_the_servers_with_the_web_apps_words):
+    # after the cat on the unlock, or as a toast on a cat met again.
+    view = unlock_parts()["view"]
+    assert "let known = unlock.earned.compactMap { AchievementsWords.badge($0) }" in view
+    assert view.index("card\n") < view.index("earned\n")
+    assert 'Text(UnlockWords.achievement(badge.name))' in view and '.accessibilityIdentifier("unlock.achievement.\\(badge.id)")' in view
+    met = unlock_parts()["met"]
+    assert "let badge = earned.compactMap({ AchievementsWords.badge($0)?.name }).first" in met
+    assert 'Label(UnlockWords.achievement(award), systemImage: "trophy.fill")' in met
+    page = sources()["AchievementsView.swift"]
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    for badge in ("meet-cute", "high-five", "purrfect-ten", "clowder-keeper", "every-whisker"):
+        assert f'Known(id: "{badge}", name: "{words[f"badge.{badge}"]}", how: "{words[f"badge.{badge}.how"]}"' in page, badge
+
+
+def test_the_collection_shows_how_far_along_and_shines_a_cat_just_unlocked():
+    view = sources()["CollectionView.swift"]
+    grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
+    # "N of M cats" and a bar of the same numbers, VoiceOver hearing the words.
+    assert grid.index('.accessibilityIdentifier("collection.count")') < grid.index(
+        "ProgressView(value: Double(CatCollection.collected(cats, met: met)), total: Double(cats.count))"
+    )
+    # A cat unlocked on this phone shines the first time its slot is seen
+    # filled: the server's answer fills it, as ever, and nothing is counted
+    # on the phone for the slot.
+    met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
+    assert ".onAppear {\n                                CollectionMemory.shared.seen(slot.cat.id)\n                            }" in met_branch
+    slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
+    assert ".modifier(Shine(playing: fresh))" in slot and "var fresh = false" in slot
+    unmet = view.split("private struct UnmetSlot: View {")[1].split("\n}\n")[0]
+    assert "Shine" not in unmet
+    memory = unlock_parts()["memory"]
+    assert "fresh.insert(cat.id)" in unlock_parts()["meeting"] and "fresh.remove(catId)" in memory
 
 
 # ------------------------------------------------------- Cats, the name poll
