@@ -869,6 +869,19 @@ struct Chosen: Identifiable {
     let capturedAt: Date?
     /// Where the phone was when it was taken. Always nil from the gallery.
     let place: Fix?
+    /// From where around the cat it was taken (Angle.swift): only a photo
+    /// ARKit's camera took of a cat that had a place in the room. Kept
+    /// with the photo on the phone and in the draft; not sent yet: the
+    /// photo record has no field for it until the server change that
+    /// adds one.
+    var angle: ShotAngle? = nil
+
+    /// The same photo, taken from this angle.
+    func at(_ angle: ShotAngle?) -> Chosen {
+        var photo = self
+        photo.angle = angle
+        return photo
+    }
 }
 
 /// Small copies of pictures, for the grid.
@@ -899,6 +912,9 @@ extension Outbox {
         let gallery: Bool
         let capturedAt: Date?
         let place: Fix?
+        /// The photo's angle around the cat. Optional, so a draft kept
+        /// by a build before it had one is read as it was.
+        var angle: ShotAngle? = nil
     }
 
     /// Writes and deletes in the order they were asked: a draft dropped
@@ -912,7 +928,7 @@ extension Outbox {
     /// The photos as the draft, in their order, in place of any before.
     func keepDraft(_ shots: [Chosen]) {
         let draft = draftFolder
-        let listing = shots.map { DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place) }
+        let listing = shots.map { DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place, angle: $0.angle) }
         let files = shots.map { (name: Outbox.fileName($0.id), jpeg: $0.jpeg) }
         Outbox.draftQueue.async {
             try? FileManager.default.removeItem(at: draft)
@@ -953,7 +969,7 @@ extension Outbox {
                         done.resume(returning: [])
                         return
                     }
-                    shots.append(Chosen(id: shot.id, jpeg: jpeg, thumb: Shrink.thumb(image), gallery: shot.gallery, capturedAt: shot.capturedAt, place: shot.place))
+                    shots.append(Chosen(id: shot.id, jpeg: jpeg, thumb: Shrink.thumb(image), gallery: shot.gallery, capturedAt: shot.capturedAt, place: shot.place, angle: shot.angle))
                 }
                 done.resume(returning: shots)
             }
