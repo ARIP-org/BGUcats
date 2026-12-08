@@ -16,11 +16,15 @@ import Vision
 // photos are (research/FINDINGS.md, round 2), so a new angle is what a
 // photo is taken for.
 //
-// With what the phone has, and no ARKit: Vision's box for the cat and its
-// aesthetics request, Core Motion's device motion (which asks nobody's
-// permission) for how far the phone has turned, the model's vector of the
-// frame when there is a model, and a count of the frame's own edges for
-// sharpness.
+// With what the phone has: Vision's box for the cat and its aesthetics
+// request, the model's vector of the frame when there is a model, and a
+// count of the frame's own edges for sharpness. For "a new angle" there
+// are two measures. With ARKit's camera on a cat that has a place in the
+// room (ARCamera.swift, since 2026-12-08), it is where the camera stands
+// around the cat (`Stance`, Angle.swift): a walk around the cat counts and
+// a turn of the wrist does not. Without that (the other camera, tracking
+// limited, a phone with no ARKit) it is Core Motion's device motion, which
+// asks nobody's permission: how far the phone has turned.
 //
 // A photo taken here is a photo like any other: it joins the scan's
 // photos, on the phone, and nothing is sent until the member says which
@@ -41,8 +45,9 @@ enum AutoRules {
     static let window: Double = 1
     /// Photos are at least this far apart, in seconds.
     static let apart: Double = 2
-    /// A new angle: the phone has turned this far around the cat, in
-    /// degrees, from every photo kept.
+    /// A new angle: the camera is this far around the cat, in degrees,
+    /// from every photo kept; where the cat has no place in the room,
+    /// the phone has turned this far.
     static let angle: Double = 25
     /// Two vectors of one model closer than this are the same view of the
     /// cat: a near-duplicate. It compares two frames of one encounter,
@@ -225,7 +230,9 @@ final class AutoShots: ObservableObject {
     enum Why: Equatable {
         /// Nothing kept of this cat yet.
         case first
-        /// The phone has turned so many degrees from every photo kept.
+        /// The camera is so many degrees around the cat from every photo
+        /// kept (or, with no place for the cat, the phone has turned so
+        /// many).
         case angle(Int)
         /// The model's vector is unlike every kept photo's.
         case view
@@ -251,6 +258,9 @@ final class AutoShots: ObservableObject {
         let sharp: Int
         /// Vision's overall score in hundredths; nil when it gave none.
         let looks: Int?
+        /// Where the camera stood around the cat (Angle.swift); nil with
+        /// no place for the cat.
+        let stance: Stance?
     }
 
     /// What is remembered of a photo kept, by the camera or by hand.
@@ -258,6 +268,7 @@ final class AutoShots: ObservableObject {
         let at: Double
         let heading: Double?
         let vector: [Float]?
+        let stance: Stance?
     }
 
     private struct Candidate: @unchecked Sendable {
@@ -266,6 +277,7 @@ final class AutoShots: ObservableObject {
         let at: Double
         let heading: Double?
         let vector: [Float]?
+        let stance: Stance?
         let why: Why
         let share: Int
     }
@@ -354,11 +366,12 @@ final class AutoShots: ObservableObject {
         }
     }
 
-    /// The member took a photo by hand: its view counts as kept, so the
-    /// camera does not take the same one a moment later.
-    func noted() {
+    /// The member took a photo by hand, from `stance` when the cat has a
+    /// place in the room: its view counts as kept, so the camera does not
+    /// take the same one a moment later.
+    func noted(_ stance: Stance? = nil) {
         guard running else { return }
-        kept.append(Kept(at: lastAt, heading: turning.degrees, vector: lastVector))
+        kept.append(Kept(at: lastAt, heading: turning.degrees, vector: lastVector, stance: stance))
     }
 
     /// An automatic photo joined the scan's photos.
@@ -416,14 +429,15 @@ final class AutoShots: ObservableObject {
         if kept.count == 1 || kept.count == 2 {
             suggest(best)
         }
-        kept.append(Kept(at: best.at, heading: best.heading, vector: best.vector))
+        kept.append(Kept(at: best.at, heading: best.heading, vector: best.vector, stance: best.stance))
         taken += 1
         return Shot(
             image: UIImage(cgImage: best.whole),
             why: best.why,
             share: best.share,
             sharp: Int(best.sharp.rounded()),
-            looks: looks.map { Int(($0.overall * 100).rounded()) }
+            looks: looks.map { Int(($0.overall * 100).rounded()) },
+            stance: best.stance
         )
     }
 
@@ -455,10 +469,10 @@ final class AutoShots: ObservableObject {
             soft += 1
             return nil
         }
-        // New: an angle the phone has not been at, or a view the model
+        // New: an angle the camera has not been at, or a view the model
         // has not seen of this cat.
         let heading = turning.degrees
-        guard let why = news(at: frame.at, heading: heading, vector: vector) else {
+        guard let why = news(at: frame.at, heading: heading, vector: vector, stance: frame.stance) else {
             same += 1
             return nil
         }
@@ -468,19 +482,28 @@ final class AutoShots: ObservableObject {
             at: frame.at,
             heading: heading,
             vector: vector,
+            stance: frame.stance,
             why: why,
             share: Int((area * 100).rounded())
         )
     }
 
     /// What is new about a frame beside the photos kept, or nil. Either
-    /// measure is enough: the phone turned, or the model sees another
-    /// view. With no model, the turn and the time decide alone.
-    private func news(at: Double, heading: Double?, vector: [Float]?) -> Why? {
+    /// measure is enough: a new angle, or the model sees another view.
+    /// The angle is the camera's place around the cat where that is
+    /// known (ARKit's camera, the cat placed): 25° from every photo kept
+    /// whose own place is known. Only without it is the angle the turn
+    /// of the phone, which a twist of the wrist also makes. With no
+    /// model, the angle and the time decide alone.
+    private func news(at: Double, heading: Double?, vector: [Float]?, stance: Stance?) -> Why? {
         guard let last = kept.last else { return .first }
         let gap = at >= last.at ? at - last.at : Double.infinity
         guard gap >= AutoRules.apart else { return nil }
-        if let turned = turned(from: heading), turned >= AutoRules.angle {
+        if let around = around(from: stance) {
+            if around >= AutoRules.angle {
+                return .angle(Int(around.rounded()))
+            }
+        } else if let turned = turned(from: heading), turned >= AutoRules.angle {
             return .angle(Int(turned.rounded()))
         }
         let known = kept.compactMap(\.vector)
@@ -500,11 +523,20 @@ final class AutoShots: ObservableObject {
         return marks.map { Turning.between(heading, $0) }.min()
     }
 
+    /// How far around the cat the camera is, in degrees, from the nearest
+    /// photo kept whose own place around the cat is known in the same
+    /// tracking world; nil when none is, or this one is not.
+    private func around(from stance: Stance?) -> Double? {
+        guard let stance else { return nil }
+        return kept.compactMap { $0.stance?.around(stance) }.min()
+    }
+
     /// A second or third photo from nearly where another was taken: say,
     /// once an encounter and for a few seconds, that a walk around the
     /// cat is what helps.
     private func suggest(_ best: Candidate) {
-        guard !hinted, let turned = turned(from: best.heading), turned < AutoRules.angle else { return }
+        let moved = around(from: best.stance) ?? turned(from: best.heading)
+        guard !hinted, let moved, moved < AutoRules.angle else { return }
         hinted = true
         hint = true
         hiding = Task { [weak self] in
