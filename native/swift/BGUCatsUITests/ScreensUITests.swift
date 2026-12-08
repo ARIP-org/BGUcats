@@ -563,8 +563,8 @@ final class ScreensUITests: XCTestCase {
         done.tap()
         XCTAssertTrue(gone(done), "Done did not end Scan. \(onScreen(app))")
 
-        // Mitzi, the model's second: met before, so no unlock.
-        switchTab(app, "Feed")
+        // Mitzi, the model's second: met before, so no unlock. Done left
+        // the home's camera fresh for her.
         openScan(app)
         find(app, "scan.take").tap()
         expect(app, "scan.count", "1 photo")
