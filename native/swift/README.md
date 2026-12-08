@@ -4,9 +4,12 @@ The member app rewritten for iPhone (`docs/ROADMAP.md`, 2g). **It is what
 TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
 the phone as it lands. **It is being redrawn to the owner's v4 design**
-(`docs/ui-v4-spec.md`, 2026-12-01): three tabs, Feed, Scan and Social,
-the system's own bar tinted orange; Scan opens over everything as a task
-with an end; the cats' gallery is pushed from Feed, and Social holds the
+(`docs/ui-v4-spec.md`, 2026-12-01). **It opens on the camera** (the
+owner, 2026-12-08: no loading screen, the camera at once, and the loop
+of Pokémon Go for cats): the camera is the home, with the tabs and the
+collection a tap away (`Home.swift`). Three tabs, Feed, Scan and Social,
+the system's own bar tinted orange, where Scan brings the camera back;
+the cats' gallery is pushed from Feed, and Social holds the
 member's bar, achievements, the global top of every member by points and
 the member's posts, with Profile and a person's page pushed from it
 (friends went, the owner's word of 2026-12-02). Built so far: the frame, signing in, Home (Feed, v4:
@@ -44,9 +47,10 @@ updates and the messages; an admin's "Close…").
 | `Auth.swift` | signing in: PKCE, the tokens in the keychain, renewing them |
 | `Backend.swift` | the member API, and the made-up one UI tests get |
 | `Models.swift` | what the API answers with, read field by field |
-| `Session.swift` | who is signed in, whether the app has started, and the terms first |
+| `Session.swift` | who is signed in, the account kept on the phone for the next launch (`KeptAccount`), and the terms first |
 | `Terms.swift` | the terms' words and their dialog |
-| `RootView.swift` | the first screen by state, and the tabs |
+| `Home.swift` | the home: the camera the app opens on, the tabs and the collection a tap away, the sign-in sheet over it, and what loads behind the camera once it is live |
+| `RootView.swift` | the root (the home), the tabs, and what stands in for them while the account cannot be shown |
 | `TabBarMotion.swift` | the tab bar's motion: shrunk as a page scrolls down, grown again as soon as it scrolls up |
 | `SocialView.swift` | Social, the third tab: the member's bar (the tab bar's glass capsule, across the screen), the achievements card and its pop-up, the global top (`TopModel`), My posts as a grid |
 | `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters (Cats, Posts), Cats met, My proposals and the cases, the settings (Language, Appearance, Privacy with Blocked people, App info), Sign out, Delete account; and the member's own posts |
@@ -56,7 +60,7 @@ updates and the messages; an admin's "Close…").
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
 | `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets (white, orange, green; red for a case), and the frames live recognition looks at and automatic photos are chosen from |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
-| `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
+| `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens (the sign-in a sheet over the camera, titled by what it is asked for) |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
@@ -194,6 +198,11 @@ defined, one iOS version, nothing that signs.
   /me/cats` say so alike, so the collection is "1 of 3 cats"), and the
   third has no name, place, coat, description, grade or meeting), and pictures that are drawn
   (`DrawnPhotos`), so two pictures of one screen are the same picture.
+  The account kept between launches is kept in memory (`MemoryAccount`),
+  so every launch reads it as a first one would. Every launch opens on
+  the camera, as the app does (2026-12-08): a part of the walk that wants
+  the tabs reaches them by its "Feed and more" circle (`toTabs`, which
+  `tabButton` goes through), and the warm-up waits for the shutter.
   `-signedOut` starts it with nobody signed in, `-termsRequired` with
   the terms not accepted, `-termsChanged` with terms that changed after
   the account was read (the first like is refused). On Scan a cat the camera
@@ -237,7 +246,10 @@ defined, one iOS version, nothing that signs.
 - **A screen not built says so** (`NotBuiltYet`), and never looks
   broken: the owner is using this app while it is being written.
 - **The privacy manifest** (`BGUCats/PrivacyInfo.xcprivacy`) says what
-  the app reads and sends. Today: the trail in UserDefaults; and, since
+  the app reads and sends. Today: the trail, the "Auto" switch and the
+  account as it was last read (`KeptAccount`, since 2026-12-08: what the
+  screens draw, never a token) in UserDefaults, the one API with a
+  reason given; and, since
   it signs in, the account (email, name, user id), what a person does (a
   like), and the servers' counters and logs; since Scan a cat, photos
   and the precise place a photo was taken; whom a person blocked
@@ -254,10 +266,12 @@ defined, one iOS version, nothing that signs.
   `org.arip.bgucats://signin`. Never in a web view: Google refuses that.
   The tokens are in the keychain, on this phone only. Signing out forgets
   them and stays in the app.
-- **A sign-in that ends puts the sign-in screen up.** When the API
-  answers 401, or Cognito refuses to renew (400, 401), the tokens go and
-  the session is told (`Gate.onEnded`), so nobody is left on a feed whose
-  every tap fails. A 429 or a 5xx from Cognito, or no connection, ends
+- **A sign-in that ends brings the camera back with the sign-in sheet
+  up.** When the API answers 401, or Cognito refuses to renew (400,
+  401), the tokens go and the session is told (`Gate.onEnded`), so
+  nobody is left on a feed whose every tap fails: the tabs go with the
+  account, and the sheet says why. A sign-in refused, Sign out and an
+  account being deleted end the same way, each with its own line. A 429 or a 5xx from Cognito, or no connection, ends
   nothing: the call says the server could not be reached, and no stale
   token is sent, because the API's 401 to it would read as a sign-in
   that ended.
@@ -271,10 +285,45 @@ defined, one iOS version, nothing that signs.
 - **It belongs to staging** (`Site.swift`), as every build so far. The
   site's public `config.json` says which Cognito; it is read at launch
   and the last one read is kept for a launch with no signal.
-- **Every state of the start says what it is** (`RootView`): loading,
-  the sign-in screen with the reason the last sign-in ended, the tabs,
-  or "The app could not start" with Try again, App info and Sign out.
-  Every call gives up after twenty seconds.
+- **The app opens on the camera, at once** (`Home.swift`; the owner,
+  2026-12-08: "no loading screen, the camera opens instantly"). The
+  first frame is the camera, whoever is signed in, and nothing on the
+  way to it waits: `BGUCatsApp` makes the camera and starts its session
+  (on its own queue, `CameraRig`) before anything is drawn, and reads
+  nothing else. Behind the first frame the session reads the keychain
+  and **the account kept on the phone** (`KeptAccount`, the last `Me`
+  read, never a token), shows it at once and reads `GET /me` again
+  behind the camera, as the web app opens with the account it last
+  read; no signal or a 5xx leaves the kept one up, and a 401, a
+  deleted or a banned account end as before. **Once the camera is
+  live**, with the tokens kept and without waiting for the account,
+  everything else loads behind it, each in the background: the upload
+  queue (`Outbox.open`; a scan the last launch left half done comes
+  back on the camera once it is read), the model and its shared
+  vectors, the cats and the collection (`Backend.readAhead`: used by
+  the screens that ask within two minutes, forgotten at any write), and
+  the tabs, which read the feed's first page. **The camera is the
+  home**: two glass circles on it, "Feed and more" (the tabs) and
+  "Collection" (the gallery on Collected, the camera its way back),
+  and from the tabs, Scan brings the camera back. The three are layers
+  of one screen, never rebuilt, so the tabs are as they were left, and
+  so are the camera's photos; hidden, the camera, its place, live
+  recognition and automatic photos stop, and start again when it is
+  back. A scan that ends on the camera (Done, Post, a case sent, photos
+  sent or left) leaves it fresh for the next cat; Close is there only
+  with photos taken or a case begun. **Signed out, or a first launch**,
+  the camera opens all the same, and sign-in is asked for in a sheet
+  over it when something needs the account: "Sign in to collect this
+  cat" at Ready or a tap on the card, "Sign in to see the campus" for
+  the tabs, "Sign in to see your collection"; what was asked goes on
+  once signed in. The one place something stands in: the tabs asked for
+  while the account is read with none kept ("Loading…", then the tabs)
+  or could not be read ("The app could not start" with Try again, App
+  info and Sign out), each with the camera a tap away. Every call gives
+  up after twenty seconds. The trail says when each was ready, in kinds
+  and milliseconds since the launch: "start: camera live in 412 ms",
+  "start: account read in 980 ms", "start: model ready in 2300 ms"
+  (`World.sinceLaunch`, by `Date`, never `systemUptime`).
 - **The terms come before the first write** (`Session.termsFirst`, as
   `web/social/terms.js`): when `GET /me` says they are required, the
   system's dialog asks, with the web app's words; "Accept and go on"
@@ -417,8 +466,9 @@ defined, one iOS version, nothing that signs.
   again, never a photo lost for it.
 - **Scan, v4** (`ScanView.swift`, `ScanScreens.swift`, `Camera.swift`;
   `docs/ui-v4-spec.md`, §12 to §16; the web app's words where the design
-  has none). Scan opens over the tabs, dark, on a live camera
-  (AVFoundation): the shutter takes as many photos of one cat as the
+  has none). Scan is the home the app opens on (above), dark, on a live
+  camera (AVFoundation); over the tabs it opens only for a new post and
+  "Report emergency", a task whose end is the tabs. The shutter takes as many photos of one cat as the
   member likes, each kept on the phone and shown small with a way to
   take it out; the gallery adds more (the system's picker); flash and
   the other camera are two glass circles. Vision looks for a cat about
@@ -465,8 +515,9 @@ defined, one iOS version, nothing that signs.
     the video enrolment of CLAUDE.md as photos. A tap still takes one.
   - **For a case the shutter is red with the case's mark**, and the
     corner brackets are red.
-  - **The Scan tab shows the cats' gallery under the camera**, so closing
-    the camera lands there, not on an empty page.
+  - **The Scan tab brings the camera back**, the app's home since
+    2026-12-08 (until then it showed the cats' gallery under a camera
+    opened over it, so closing the camera landed there).
   - **Feed's "+" opens a new post** (`ComposeScreen`): the library opens
     first; more photos come from the library or the camera ("Add" there
     goes back to the post); then the words, the cat ("Which cat is it?",
@@ -814,7 +865,8 @@ defined, one iOS version, nothing that signs.
 - **The collection** (`CollectionView.swift`; the owner, 2026-12-02:
   "like Pokémon Go, you collect the cats you met"). The system's
   segmented `Picker` at the top of the gallery, in both its places (the
-  Scan tab under the camera, and pushed from Feed), switches between
+  camera's Collection circle, which opens it on Collected, and pushed
+  from Feed), switches between
   **All cats** (the masonry, as above) and **Collected**: "N of M cats"
   (the cats met of every cat `GET /cats` lists, whatever is searched),
   then every cat as a square card in a grid of three columns (two at
@@ -1041,8 +1093,9 @@ defined, one iOS version, nothing that signs.
   person). It asks no terms (the API needs none); Cancel sends nothing.
   Confirmed, it sends `DELETE /me` with `{"confirm": "delete"}`; on
   `{"deleting": true}` the app forgets its tokens, drops the upload
-  queue and the kept flow (`Outbox.dropEverything`), and shows the
-  sign-in screen with "Your account is being deleted.". **Any call
+  queue and the kept flow (`Outbox.dropEverything`), and brings the
+  camera back with the sign-in sheet saying "Your account is being
+  deleted.". **Any call
   answered 403 `gone`** (the account is being deleted, from this phone
   or another) ends the session the same way (`Gate.onGone`), as a 401
   ends a sign-in; a 404 `gone` is a thing not there and ends nothing.

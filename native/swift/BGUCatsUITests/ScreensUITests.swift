@@ -60,23 +60,30 @@ final class ScreensUITests: XCTestCase {
     /// before a name suggested on a cat's page. Each is a launch of its
     /// own, closed before the next.
     private func account(look: String) {
-        // Nobody signed in: the sign-in screen, with its one button. The
-        // sheet behind it is Google's and is not opened here.
+        // Nobody signed in: the camera all the same (the owner,
+        // 2026-12-08), and the sign-in asked for in a sheet over it when
+        // something needs the account, here the rest of the app. The
+        // sheet's one button opens Google's, which is not opened here.
         let signedOut = XCUIApplication()
         signedOut.launchArguments = ["-uiTesting", "-look", look, "-signedOut"]
         signedOut.launch()
+        XCTAssertTrue(find(signedOut, "scan.take").waitForExistence(timeout: patience), "With nobody signed in, the app did not open on the camera. \(onScreen(signedOut))")
         let google = signedOut.descendants(matching: .any)["sign-in.google"].firstMatch
-        XCTAssertTrue(google.waitForExistence(timeout: patience), "With nobody signed in, the app did not show the sign-in screen.")
-        XCTAssertTrue(signedOut.buttons["App info"].exists, "The sign-in screen has no way to App info.")
+        XCTAssertFalse(google.exists, "The camera asked for the sign-in before anything needed it. \(onScreen(signedOut))")
+        keep(signedOut, "camera-signed-out-\(look)")
+        signedOut.buttons["home.tabs"].firstMatch.tap()
+        XCTAssertTrue(google.waitForExistence(timeout: patience), "The tabs, with nobody signed in, did not ask for the sign-in. \(onScreen(signedOut))")
+        XCTAssertTrue(signedOut.buttons["App info"].exists, "The sign-in sheet has no way to App info.")
         keep(signedOut, "sign-in-\(look)")
         signedOut.terminate()
 
         // A sign-in that ends while the app is open (the server refuses
-        // the token): the sign-in screen comes up and says why, instead of
-        // a feed whose every tap fails.
+        // the token): the camera, with the sign-in sheet saying why,
+        // instead of a feed whose every tap fails.
         let ending = XCUIApplication()
         ending.launchArguments = ["-uiTesting", "-look", look, "-signInEnds"]
         ending.launch()
+        toTabs(ending)
         let heart = ending.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(heart.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(ending))")
         heart.tap()
@@ -91,6 +98,7 @@ final class ScreensUITests: XCTestCase {
         let asking = XCUIApplication()
         asking.launchArguments = ["-uiTesting", "-look", look, "-termsRequired"]
         asking.launch()
+        toTabs(asking)
         let mitzi = asking.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(asking))")
         XCTAssertEqual(mitzi.label, "Like, 3")
@@ -138,6 +146,7 @@ final class ScreensUITests: XCTestCase {
         let changed = XCUIApplication()
         changed.launchArguments = ["-uiTesting", "-look", look, "-termsChanged"]
         changed.launch()
+        toTabs(changed)
         let late = changed.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(late.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(changed))")
         late.tap()
@@ -233,8 +242,15 @@ final class ScreensUITests: XCTestCase {
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
 
-        // Signed in, it opens on Home: the feed, under its row of glass.
-        XCTAssertTrue(atFeed(app), "The app did not open on Home. \(onScreen(app))")
+        // It opens on the camera, the app's home (2026-12-08), with its two
+        // circles; the tabs are one of them away, on Feed: the feed, under
+        // its row of glass.
+        XCTAssertTrue(find(app, "scan.take").waitForExistence(timeout: patience), "The app did not open on the camera. \(onScreen(app))")
+        XCTAssertTrue(find(app, "home.collection").exists, "The camera has no way to the collection. \(onScreen(app))")
+        XCTAssertFalse(find(app, "scan.close").exists, "The camera the app opens on offers to close itself. \(onScreen(app))")
+        keep(app, "camera-home-\(look)")
+        toTabs(app)
+        XCTAssertTrue(atFeed(app), "The tabs did not open on Home. \(onScreen(app))")
         let first = app.descendants(matching: .any)["like.p1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertTrue(app.staticTexts["By the library steps again, asleep in the sun."].exists, "The first post's words are not on screen. \(onScreen(app))")
@@ -921,8 +937,8 @@ final class ScreensUITests: XCTestCase {
         app.navigationBars["App info"].buttons.element(boundBy: 0).tap()
         XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: patience), "Back did not come to Profile. \(onScreen(app))")
 
-        // Confirmed: the account is being deleted, and the sign-in screen
-        // says so in one line.
+        // Confirmed: the account is being deleted, and the camera comes
+        // back with the sign-in sheet saying so in one line.
         reveal(deleteRow, in: app)
         deleteRow.tap()
         XCTAssertTrue(asked.waitForExistence(timeout: patience), "Delete account did not ask the second time. \(onScreen(app))")
@@ -1382,7 +1398,8 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        XCTAssertTrue(atFeed(app), "The app did not open on Home. \(onScreen(app))")
+        toTabs(app)
+        XCTAssertTrue(atFeed(app), "The tabs did not open on Home. \(onScreen(app))")
         XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         // Second Tester's post, the last: scrolled to, as a list does not
         // make a card it has not drawn.
@@ -1878,6 +1895,7 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look, "-casesOff"]
         app.launch()
+        toTabs(app)
         XCTAssertTrue(find(app, "like.p1").waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         XCTAssertFalse(find(app, "feed.tab.help").exists, "Help needed is there with the account's cases off. \(onScreen(app))")
         XCTAssertFalse(find(app, "feed.help.dot").exists, "The red dot is there with the account's cases off. \(onScreen(app))")
@@ -1941,10 +1959,11 @@ final class ScreensUITests: XCTestCase {
         send.tap()
         expect(app, "case.not-looked", "Sent. A person has not looked yet.")
         app.buttons["case.close"].firstMatch.tap()
-        // Done ends Scan: the tabs are back, and "Which cat is it?" was
-        // never asked.
+        // Done ends the case: the camera again, the app's home, out of the
+        // case's mode, and "Which cat is it?" was never asked.
         XCTAssertTrue(gone(find(app, "case.not-looked")), "Done did not close the case. \(onScreen(app))")
-        XCTAssertTrue(app.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Done did not end Scan. \(onScreen(app))")
+        XCTAssertTrue(find(app, "home.tabs").waitForExistence(timeout: patience), "Done did not bring the camera back. \(onScreen(app))")
+        XCTAssertFalse(find(app, "scan.case-hint").exists || find(app, "scan.count").exists, "The camera after the case is not fresh. \(onScreen(app))")
         XCTAssertFalse(app.staticTexts["Which cat is it?"].exists, "A case on its own asked which cat. \(onScreen(app))")
 
         // My cases: the case first; CA4 overdue, said above everything.
@@ -1997,7 +2016,8 @@ final class ScreensUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-uiTesting", "-look", look]
         app.launch()
-        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
+        toTabs(app)
+        XCTAssertTrue(atFeed(app), "The tabs did not open on Feed. \(onScreen(app))")
         let first = find(app, "like.p1")
         XCTAssertTrue(first.waitForExistence(timeout: patience), "The feed did not show its first post. \(onScreen(app))")
         let switcher = find(app, "feed.switch")
@@ -2360,9 +2380,10 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
-    /// Feed's Help needed tab.
+    /// Feed's Help needed tab, from the camera the app opens on.
     private func openHelp(_ app: XCUIApplication) {
-        XCTAssertTrue(atFeed(app), "The app did not open on Feed. \(onScreen(app))")
+        toTabs(app)
+        XCTAssertTrue(atFeed(app), "The tabs did not open on Feed. \(onScreen(app))")
         let help = find(app, "feed.tab.help")
         XCTAssertTrue(help.waitForExistence(timeout: patience), "Feed has no Help needed. \(onScreen(app))")
         help.tap()
@@ -2751,7 +2772,9 @@ final class ScreensUITests: XCTestCase {
         let leaving = third.alerts["Send these photos without saying which cat?"]
         XCTAssertTrue(leaving.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(third))")
         answer(leaving, "Send them")
-        XCTAssertTrue(third.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Send them did not end Scan. \(onScreen(third))")
+        // On the home the camera stays, fresh for the next cat.
+        XCTAssertTrue(gone(find(third, "scan.count")), "Send them did not end the scan. \(onScreen(third))")
+        XCTAssertTrue(find(third, "home.tabs").exists, "Send them did not leave the camera fresh. \(onScreen(third))")
         let told = appInfo(third)
         XCTAssertTrue(told.contains("scan: kept flow dropped, not whole"), "The trail does not say the flow was dropped.")
         XCTAssertTrue(told.contains("scan: not sure"), "The trail does not say the photos went with no cat.")
@@ -2783,11 +2806,10 @@ final class ScreensUITests: XCTestCase {
         let fifth = XCUIApplication()
         fifth.launchArguments = ["-uiTesting", "-look", "light", "-keepQueue"]
         fifth.launch()
-        let scanTab = tabButton(fifth, "Scan")
-        XCTAssertTrue(scanTab.waitForExistence(timeout: patience), "The tabs did not open. \(onScreen(fifth))")
-        scanTab.tap()
+        // The camera the app opens on brings them back by itself, once the
+        // queue is read.
         let again = fifth.staticTexts["Which cat is it?"]
-        XCTAssertTrue(again.waitForExistence(timeout: patience), "Scan did not come back to the photos left at Which cat is it?. \(onScreen(fifth))")
+        XCTAssertTrue(again.waitForExistence(timeout: patience), "The camera did not come back to the photos left at Which cat is it?. \(onScreen(fifth))")
         // Retake: the camera has them again, and one is taken out. The app
         // closed now must not bring back the set kept at Ready.
         let retakeAgain = fifth.buttons["scan.retake"].firstMatch
@@ -2810,7 +2832,8 @@ final class ScreensUITests: XCTestCase {
         let leave = sixth.alerts["Send these photos without saying which cat?"]
         XCTAssertTrue(leave.waitForExistence(timeout: patience), "Closing with photos did not ask first. \(onScreen(sixth))")
         answer(leave, "Discard them")
-        XCTAssertTrue(sixth.tabBars.buttons["Feed"].waitForExistence(timeout: patience), "Discard them did not end Scan. \(onScreen(sixth))")
+        XCTAssertTrue(gone(find(sixth, "scan.count")), "Discard them did not end the scan. \(onScreen(sixth))")
+        XCTAssertFalse(find(sixth, "scan.close").exists, "The fresh camera offers to close itself. \(onScreen(sixth))")
         let recalled = appInfo(sixth)
         XCTAssertFalse(recalled.contains("back from before"), "Photos kept from before Retake came back.")
         XCTAssertTrue(recalled.contains("scan: discarded 1 photos"), "The trail does not say the photo was discarded.")
@@ -2841,12 +2864,37 @@ final class ScreensUITests: XCTestCase {
         option.tap()
     }
 
-    /// Scan is an action of the tab bar (docs/ui-v4-spec.md, §3): it opens
-    /// over everything, on the camera, and the tab under it stays as it
+    /// The app opens on the camera (the owner, 2026-12-08): the tabs are
+    /// its "Feed and more" circle away. Waits for whichever is up, the
+    /// camera or the tabs; true for the camera.
+    private func cameraUp(_ app: XCUIApplication) -> Bool {
+        let home = app.buttons["home.tabs"].firstMatch
+        // The tabs, perhaps under a sheet: the caller goes on there.
+        let bar = app.tabBars.firstMatch
+        let either = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in home.exists || bar.exists }, object: nil)
+        _ = XCTWaiter().wait(for: [either], timeout: patience)
+        return home.exists && home.isHittable
+    }
+
+    /// From the camera to the tabs, by its circle. Already on the tabs,
+    /// nothing.
+    private func toTabs(_ app: XCUIApplication) {
+        guard cameraUp(app) else { return }
+        app.buttons["home.tabs"].firstMatch.tap()
+        XCTAssertTrue(app.tabBars.buttons["Feed"].firstMatch.waitForExistence(timeout: patience), "The camera's circle did not open the tabs. \(onScreen(app))")
+    }
+
+    /// Scan is an action of the tab bar (docs/ui-v4-spec.md, §3): it brings
+    /// back the camera, the app's home, and the tab under it stays as it
     /// was. Already open, it is left as it is.
     private func openScan(_ app: XCUIApplication) {
         let take = find(app, "scan.take")
         if take.exists && take.isHittable {
+            return
+        }
+        // The app opens on it: just launched, it is up.
+        if cameraUp(app) {
+            XCTAssertTrue(take.waitForExistence(timeout: patience), "The camera has no shutter. \(onScreen(app))")
             return
         }
         let tab = tabButton(app, "Scan")
@@ -2855,8 +2903,9 @@ final class ScreensUITests: XCTestCase {
         XCTAssertTrue(take.waitForExistence(timeout: patience), "Scan a cat did not open. \(onScreen(app))")
     }
 
-    /// A tab, with Scan ended first if it is up: the tabs are under it.
-    /// On the camera with no photo, "Close"; on the cat met, "Done".
+    /// A tab, with Scan ended first if it is up. Over the tabs with no
+    /// photo, "Close"; on the cat met, "Done", which leaves the home's
+    /// camera fresh, the tabs a circle away (`tabButton`).
     private func switchTab(_ app: XCUIApplication, _ name: String) {
         for id in ["scan.close", "met.done"] {
             let close = app.buttons[id].firstMatch
@@ -2884,6 +2933,8 @@ final class ScreensUITests: XCTestCase {
     /// up: the page is scrolled back up until they are, and failing that
     /// the small bar is tapped, which grows it (the walk, 2026-12-01).
     private func tabButton(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        // On the camera, the app's home: the tabs first.
+        toTabs(app)
         let button = app.tabBars.buttons[name]
         // No bar yet (the app still opening): the caller waits for it.
         if (button.exists && button.isHittable) || !app.tabBars.firstMatch.exists {
@@ -3080,7 +3131,10 @@ final class ScreensUITests: XCTestCase {
         let camera = name.hasPrefix("camera-") || name.hasPrefix("unlock-")
         let overPhoto = name.hasPrefix("which-")
         let hero = name.hasPrefix("met-") || name.hasPrefix("post-")
-        let light = popup ? 0.4 : map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
+        // The sign-in is a sheet over the camera since the camera is the
+        // home (2026-12-08): half of a light one is the dark camera.
+        let overCamera = name.hasPrefix("sign-in-") || name.hasPrefix("signed-out-")
+        let light = popup || overCamera ? 0.4 : map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
         if name.hasSuffix("-dark") {
             XCTAssertLessThan(bright, map || overPhoto ? 0.42 : 0.35, "\(name) is not dark: the screen's brightness is \(bright).")
         } else if !camera {

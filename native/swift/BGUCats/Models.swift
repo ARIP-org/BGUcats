@@ -4,7 +4,9 @@ import Foundation
 /// screens use it. Read by hand from the JSON, field by field, so one
 /// field a server adds or leaves out never empties a whole screen.
 
-struct Me: Equatable {
+/// Codable: the last one read is kept on the phone for the next launch
+/// (`KeptAccount`, Session.swift), which shows it at once.
+struct Me: Equatable, Codable {
     let userId: String
     let username: String?
     let displayName: String
