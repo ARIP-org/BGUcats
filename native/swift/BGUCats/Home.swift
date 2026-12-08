@@ -124,6 +124,14 @@ struct HomeView: View {
         .onChange(of: session.note) { _, note in
             ended(note)
         }
+        .onChange(of: session.me?.isAdmin == true) { _, admin in
+            // The model started behind the camera before the account was
+            // read: an admin's phone teaches as soon as it is known to be
+            // one (the reviewer, #262).
+            if admin && live {
+                world.recognizer.prepare(admin: true)
+            }
+        }
     }
 
     private var home: ScanHome {

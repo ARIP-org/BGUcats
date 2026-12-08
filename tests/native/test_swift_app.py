@@ -714,6 +714,35 @@ def test_the_account_kept_on_the_phone_is_shown_at_once_and_read_again():
     assert "account: MemoryAccount()," in app.split("static func standIn")[1]
 
 
+def test_a_pull_to_refresh_reads_anew_and_an_admins_phone_teaches_once_known():
+    # The reviewer, #262: the start's read-ahead answered every read for two
+    # minutes, a pull to refresh included; and the model, started before
+    # the account was read, learned as a member's phone and then waited
+    # five minutes before an admin's could teach.
+    code = sources()
+    backend = code["Backend.swift"]
+    assert "func forgetReadAhead()" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
+    live = backend.split("final class LiveBackend")[1].split("final class StandInBackend")[0]
+    forget = live.split("func forgetReadAhead() {")[1].split("\n    }\n")[0]
+    assert "aheadCats.forget()" in forget and "aheadMet.forget()" in forget
+    gallery = code["CatsView.swift"].split(".refreshable {")[1].split("\n            }\n")[0]
+    assert gallery.index("world.backend.forgetReadAhead()") < gallery.index("await model.refresh()")
+    recognizer = code["Recognizer.swift"]
+    learn = recognizer.split("private func learn(admin: Bool) {")[1].split("\n    }\n")[0]
+    assert "let teachDue = admin && (taughtAt.map" in learn and "guard readDue || teachDue else { return }" in learn
+    assert learn.index("await teach(engine)") < learn.index("taughtAt = Date()")
+    home = code["Home.swift"]
+    known = home.split(".onChange(of: session.me?.isAdmin == true) { _, admin in")[1].split("\n        }\n")[0]
+    assert "if admin && live {" in known and "world.recognizer.prepare(admin: true)" in known
+    # An admin's ask that comes while the model still loads or reads is kept
+    # and acted on when that ends, never dropped (the reviewer, #263).
+    prepare = recognizer.split("func prepare(admin: Bool, anyway: Bool = false) {")[1].split("\n    }\n")[0]
+    assert prepare.index("if admin {\n            adminAsked = true") < prepare.index("if loading == nil {")
+    assert "self.learn(admin: self.adminAsked)" in prepare and "learn(admin: adminAsked)" in prepare
+    assert "learn(admin: admin)" not in prepare
+    assert learn.index("learning = nil") < learn.index("if adminAsked && !teachDue {\n                learn(admin: true)")
+
+
 def test_what_loads_behind_the_camera_waits_for_it_and_never_for_the_account():
     # The owner: "while people interact with the cat on the camera,
     # everything else loads in the background". Once the camera is live,
@@ -5110,7 +5139,7 @@ def test_a_model_waiting_for_low_data_mode_is_said_and_asked_for():
     # for the start goes on: a guess made while the model downloads finds
     # the labeled photos, not an empty list.
     ready = prepare.split("case .ready(let made):")[1].split("case .lowData")[0]
-    assert ready.index("self.learn(admin: admin)") < ready.index("return made")
+    assert ready.index("self.learn(admin: self.adminAsked)") < ready.index("return made")
     assert "loading = Task { () -> Engine? in" in prepare
     # With no model on its way nothing is looked at, so the photos are
     # looked at again once one is.
