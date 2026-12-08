@@ -47,6 +47,26 @@ Things decided to leave for later, so they are not lost. Newest first.
 
 ## Recognition (phase 1c)
 
+- **Send each photo's angle around the cat.** The Swift app's ARKit camera
+  measures, for every photo it takes of a cat it has placed in the room,
+  the azimuth from the encounter's first photo, the elevation and the
+  distance (`native/swift/BGUCats/Angle.swift`). They are kept with the
+  photo on the phone and in the scan's draft, and not sent: the photo
+  record has no field for them. The server change is four optional
+  numbers on `POST /api/encounters/{id}/media` (checked, stored on the
+  photo record, added to `docs/data-model.md`, and said in
+  `scripts/privacy_table.py` as every new key is: metres and degrees
+  around a cat, not a place on Earth), and on the phone `Outbox.Item`
+  and `PhotoStart` carrying them. Then enrolment diversity
+  (`research/FINDINGS.md`, round 2) can be counted in degrees instead of
+  guessed from vectors. *(Raised 2026-12-08.)*
+- **Earn the card's place in the room.** The 3D card stands where a
+  raycast from the middle of Vision's box lands, which may be the cat,
+  the ground or the wall behind it. The trail counts looks and how many
+  placed the cat; if the card sits beside cats, track the body instead
+  (a tracked raycast, or the box's lower edge on the ground plane).
+  *(Raised 2026-12-08.)*
+
 - **Never show a similarity as a percentage.** The morning prototype of
   2026-11-12 showed "92% match"; the same day's redesign shows three
   candidate photos and no numbers, which is right. Kept here so the
