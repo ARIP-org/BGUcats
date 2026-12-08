@@ -5998,7 +5998,12 @@ def test_the_shutter_in_arkit_is_the_full_still_and_the_flash_is_the_torch():
     # The full-resolution still, which does not stop tracking; where the
     # phone gives none, the video's latest frame, so the tap is a photo.
     assert "self.session.captureHighResolutionFrame { frame, _ in" in shoot
-    assert "let got = frame ?? self.session.currentFrame" in shoot
+    assert "answer(frame ?? self.session.currentFrame, frame != nil)" in shoot
+    # Answered once, and never left waiting: a still that does not come
+    # is not waited for, so the shutter cannot hang.
+    assert "self.work.asyncAfter(deadline: .now() + SpaceRig.patience) {\n                    answer(self.session.currentFrame, false)" in shoot
+    assert "guard !answered.yet else { return }\n                    answered.yet = true" in shoot
+    assert shoot.count("done(") == 2 and "static let patience: Double = 2.5" in rig
     assert "plan.videoFormat = sharp" in rig
     # Upright as a hold's frame is, and no larger than any photo sent
     # before it is ever drawn: then the JPEG every photo gets.
@@ -6017,7 +6022,9 @@ def test_the_shutter_in_arkit_is_the_full_still_and_the_flash_is_the_torch():
     assert "let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera," in torch
     assert "device.hasTorch, device.isTorchAvailable, device.isTorchModeSupported(mode)" in torch
     assert torch.index("try device.lockForConfiguration()") < torch.index("device.torchMode = mode") < torch.index("device.unlockForConfiguration()")
-    assert shoot.index("let lit = flash && SpaceRig.torch(true)") < shoot.index("captureHighResolutionFrame") < shoot.index("SpaceRig.torch(false)")
+    assert shoot.index("let lit = flash && SpaceRig.torch(true)") < shoot.index("captureHighResolutionFrame")
+    answer = shoot.split("let answer: @Sendable (ARFrame?, Bool) -> Void = { got, full in")[1].split("let take:")[0]
+    assert "if lit {\n                        SpaceRig.torch(false)" in answer and answer.index("SpaceRig.torch(false)") < answer.index("done(")
     assert "let flash = flashOn" in taken
     # ARKit's camera opens no capture session of its own.
     for word in ("AVCaptureSession", "AVCapturePhotoOutput", "AVCaptureVideoDataOutput", "startRunning"):
