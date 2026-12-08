@@ -647,7 +647,7 @@ def test_the_first_frame_is_the_camera_with_no_loading_screen():
     assert "RootView(world: world, session: session, camera: camera)" in app
     # Its session starts off the main thread, as it always did.
     rig = code["Camera.swift"].split("final class CameraRig")[1]
-    start = rig.split("func start(_ done:")[1].split("\n    }\n")[0]
+    start = rig.split("func start(front: Bool, _ done:")[1].split("\n    }\n")[0]
     assert "queue.async {" in start and "self.session.startRunning()" in start
     # A call gives up, so "Loading" ends; and a start that failed offers
     # the way on, App info and the way out, and the camera, which needs
@@ -6325,7 +6325,7 @@ def test_the_card_in_the_room_keeps_the_2d_cards_rules():
     assert 'UIImage(systemName: "cat.fill"' in art
     assert "let size = LiveCard.about" in art and "width: LiveCard.side, height: LiveCard.side" in art
     # The same tap: the card in the room calls what the 2D card calls.
-    assert "tap: { openLive() }" in parts["capture"] and scan.count("openLive()") == 4
+    assert "tap: { openLive() }" in parts["capture"] and scan.count("openLive()") == 5
     tapped = parts["main"].split("@objc private func tapped(_ sender: UITapGestureRecognizer) {")[1].split("\n    }\n")[0]
     assert "guard watching, anchored, let corners = card.corners() else { return }" in tapped
     assert tapped.rstrip().endswith("if around.contains(sender.location(in: view)) {\n            tap?()\n        }")
@@ -6487,6 +6487,20 @@ def test_arkits_session_is_paused_when_scan_closes_or_the_app_leaves_the_screen(
     assert "if away {\n                // Off the screen: the session waits for the app.\n                space.stop()" in settle
     start = main.split("func start(trail: Trail?) {")[1].split("\n    }\n")[0]
     assert "if !running {\n            world = rig.run()" in start
+    # The home's camera starts with the app, before there is a trail:
+    # the start is said once, as soon as there is one.
+    assert "if !announced, let trail = self.trail {\n            announced = true" in start
+    use = model.split("func use(plain: Bool, trail: Trail) {")[1].split("\n    }\n")[0]
+    assert "let first = self.trail == nil" in use and "guard self.plain != plain || first else { return }" in use
+    # The home hides its camera under the tabs and the collection: it is
+    # stopped, which pauses the session, and started when it is back.
+    home = sources()["Home.swift"]
+    off = home.split("private func cameraOff() {")[1].split("\n    }\n")[0]
+    on = home.split("private func cameraOn() {")[1].split("\n    }\n")[0]
+    assert "camera.stop()" in off and "camera.start()" in on
+    # Another encounter on the home's camera has its own first photo.
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "angles = Angles()" in fresh and "catching = false" in fresh
     # The one time it is kept: behind "Which cat is it?", for the
     # answer's moment, looking at nothing, and not for long.
     assert "static let wait: Double = 30" in model
@@ -6556,7 +6570,7 @@ def test_the_answers_moment_is_played_in_arkit_before_the_cat_met():
 
 def test_the_trail_marks_arkit_in_kinds_and_numbers():
     parts = ar_parts()
-    marks = re.findall(r"trail\?\.mark\((.*)\)\s*$", parts["space"], re.MULTILINE)
+    marks = re.findall(r"trail\??\.mark\((.*)\)\s*$", parts["space"], re.MULTILINE)
     assert sorted(marks) == sorted([
         '"ar: started, world \\(world)"',
         '"ar: kept for the answer"',
