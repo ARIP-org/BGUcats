@@ -184,12 +184,17 @@ final class CollectionMemory {
     /// The read on its way: a second asker waits for it.
     private var reading: Task<Bool, Never>?
 
+    /// Another member signed in starts it afresh. A read made while the
+    /// account was not known yet (no id) was the signed-in member's own, so
+    /// it is kept for them.
     private func own(_ who: String?) {
-        guard who != member else { return }
+        guard let who, who != member else { return }
+        if member != nil {
+            read = nil
+            said = [:]
+            fresh = []
+        }
         member = who
-        read = nil
-        said = [:]
-        fresh = []
     }
 
     /// What a read of `GET /me/cats` answered, Scan's or the collection's.
