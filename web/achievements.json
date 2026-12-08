@@ -1,5 +1,5 @@
 {
-  "comment": "The rules of achievements, one list for the events Lambda (which counts) and the member API (which shows): docs/app-plan/01-product.md, 'The rules' (D11). points: what earns them. levels: the points each level starts at, level 1 first; the prototype's 'Level 4, 1,240 points, 260 to Level 5' fits levels 4 and 5 at 500 and 1,500. badges: in the order shown, each with what its rule needs. The names of badges and levels are the app's strings (web/i18n/). feedingsCountedADay: how many of a person's feedings in one Israel day earn points (D10); more can be logged and earn nothing. Critic has no meaning since D9 and is not here until the designer says what it is.",
+  "comment": "The rules of achievements, one list for the events Lambda (which counts) and the member API (which shows): docs/app-plan/01-product.md, 'The rules' (D11). points: what earns them. levels: the points each level starts at, level 1 first; the prototype's 'Level 4, 1,240 points, 260 to Level 5' fits levels 4 and 5 at 500 and 1,500. badges: in the order shown, each with what its rule needs; `cats` is a milestone of the collection, at least so many cats met, counted by the events Lambda from the cats a person's MET# items are written from (the ones GET /me/cats lists), and every-whisker is every cat the campus lists, met, worked out when asked like deans-list (the owner, 2026-12-08: collect the cats, and get achievements for that). The names of badges and levels are the app's strings (web/i18n/). feedingsCountedADay: how many of a person's feedings in one Israel day earn points (D10); more can be logged and earn nothing. Critic has no meaning since D9 and is not here until the designer says what it is.",
   "points": {"post": 5, "feed": 10},
   "feedingsCountedADay": 2,
   "levels": [0, 50, 200, 500, 1500, 3000],
@@ -10,6 +10,11 @@
     "explorer": {},
     "name-giver": {},
     "deans-list": {"gpa": 3.5},
-    "cat-whisperer": {"days": 10}
+    "cat-whisperer": {"days": 10},
+    "meet-cute": {"cats": 1},
+    "high-five": {"cats": 5},
+    "purrfect-ten": {"cats": 10},
+    "clowder-keeper": {"cats": 25},
+    "every-whisker": {}
   }
 }
