@@ -137,10 +137,12 @@ _NUMBER = re.compile(r"^[0-9 +\-()]+$")
 
 
 # The exact place the cat was seen (CA3, "The exact place is new"): as the
-# phone gave it while the case is open, for admins only (until the next
-# issue shows it to every member, CLAUDE.md's rule); rounded like
-# every other stored place (three decimals, about 100 m) when it closes,
-# its accuracy dropped. A fix wider than a few kilometres is no place.
+# phone gave it while the case is open, shown to every signed-in member
+# (the owner, 2026-12-01; CLAUDE.md's one exception to rounding); rounded
+# like every other stored place (three decimals, about 100 m) when it
+# closes, its accuracy dropped, and erased when its reporter deletes it.
+# A fix wider than a few kilometres is no place.
+PLACE_SHOWN_TO = "everyone"
 PLACE_DECIMALS = 3
 PLACE_ACCURACY_MAX_M = 5000
 

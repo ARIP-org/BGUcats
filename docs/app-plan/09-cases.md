@@ -441,3 +441,18 @@ is delivered, and not at all for a case already closed or deleted.
 `hide` and `ban` are 400 for a case. Next: the exact place to every
 member (the owner's lane); then H7, the iPhone app's screens (the switch
 in Profile, Report on a case's page).
+
+H6, the exact place (2026-12-02, #244; the owner's lane, CA3): **every
+member sees the exact place of an open case.** `place` (`{lat, lon,
+accuracyM}`, as the phone sent it) is in every member's view of an open
+case, on its page, in the open list and in the reporter's own (`GET
+/cases/mine` and the answer to opening it), not an admin's alone. A
+closed case gives everyone who can read it the rounded place (three
+decimals, no accuracy); a deleted case is `gone` and its place erased,
+as built. Still in no log line, no push and no report's copy for the
+desk. `GET /cases/info` says `placeShownTo: "everyone"`, so the form
+can say so before sending. `CLAUDE.md`'s two sentences on the one
+exception to rounding say so, in the same change. That ends H6's
+backend. Next: H7, the iPhone app's screens (the switch in Profile,
+Report on a case's page, the form's sentence on the place and its map
+for every member).
