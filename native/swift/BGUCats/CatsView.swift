@@ -158,6 +158,8 @@ struct CatsView: View {
                 }
             }
             .refreshable {
+                // A pull reads anew, never what the start read ahead.
+                world.backend.forgetReadAhead()
                 await model.refresh()
                 if showing == .collected {
                     await collection.refresh()
