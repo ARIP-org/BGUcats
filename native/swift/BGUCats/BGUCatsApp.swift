@@ -2,11 +2,17 @@ import SwiftUI
 import UIKit
 
 /// The iPhone app, in Swift (docs/ROADMAP.md, 2g): what TestFlight gets.
-/// Built so far: signing in, the feed, Scan a cat, Cats, Profile and "App
-/// info".
+/// It opens on the camera (Home.swift); the feed, Social, Profile and
+/// "App info" are a tap away.
 @main
 struct BGUCatsApp: App {
     private let world: World
+    /// The camera the app opens on, made and started here, before anything
+    /// is drawn: its session starts on its own queue (`CameraRig`) while
+    /// the first frame is made, so the picture comes as soon as it can.
+    /// Nothing else is read or started here: the account, the upload
+    /// queue, the model and the cats wait until the camera is live.
+    private let camera: CameraModel
     @StateObject private var session: Session
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
@@ -17,13 +23,19 @@ struct BGUCatsApp: App {
     init() {
         let world = World.current()
         self.world = world
+        let camera = CameraModel()
+        // UI tests draw their camera: the simulator has none.
+        if !world.drawn {
+            camera.start()
+        }
+        self.camera = camera
         _session = StateObject(wrappedValue: Session(world: world))
         world.trail.mark("start: launched")
     }
 
     var body: some Scene {
         WindowGroup {
-            RootView(world: world, session: session)
+            RootView(world: world, session: session, camera: camera)
                 .onChange(of: phase) { _, now in
                     // When the app left the screen and came back: an
                     // upload's fate reads against it in App info.
@@ -80,6 +92,19 @@ struct World {
     /// The model: it looks at an encounter's photos and ranks the cats for
     /// "Which cat?".
     let recognizer: Recognizer
+    /// The account as it was last read, kept on the phone for the next
+    /// launch (Session.swift).
+    let account: AccountStore
+    /// When the app started, by `now`: what the trail's "start:" lines
+    /// count from.
+    let launched: Date
+
+    /// Milliseconds since the app started, for the trail's "start:" lines
+    /// ("start: camera live in 412 ms"). By the world's clock, so a UI
+    /// test's, which stands still, says 0.
+    var sinceLaunch: Int {
+        max(0, Int((now().timeIntervalSince(launched) * 1000).rounded()))
+    }
 
     /// The real one, or the stand-in when a UI test started the app.
     @MainActor
@@ -141,6 +166,7 @@ struct World {
             }
             return world
         }
+        let launched = Date()
         let info = Bundle.main.infoDictionary ?? [:]
         let version = "\(info["CFBundleShortVersionString"] ?? "?") (\(info["CFBundleVersion"] ?? "?"))"
         let trail = Trail()
@@ -158,7 +184,9 @@ struct World {
             outbox: Outbox(folder: Outbox.home, backend: backend, trail: trail),
             places: DevicePlaces(),
             drawn: false,
-            recognizer: Recognizer(source: SiteModel(trail: trail), backend: backend, photos: photos, trail: trail)
+            recognizer: Recognizer(source: SiteModel(trail: trail), backend: backend, photos: photos, trail: trail),
+            account: KeptAccount(),
+            launched: launched
         )
     }
 
@@ -249,7 +277,9 @@ struct World {
             outbox: Outbox(folder: queue, backend: backend, trail: trail, waits: [20]),
             places: StandInPlaces(never: noPlace),
             drawn: drawn,
-            recognizer: Recognizer(source: source, backend: backend, photos: photos, trail: trail)
+            recognizer: Recognizer(source: source, backend: backend, photos: photos, trail: trail),
+            account: MemoryAccount(),
+            launched: start
         )
     }
 }
