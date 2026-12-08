@@ -153,10 +153,11 @@ On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a 
   - Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**. A checkmark marks the current one.
   - Changing the sort re-flows the masonry with a spring.
 - **Collected** (the owner, 2026-12-02: "like Pokémon Go, you collect the cats you met"): a native segmented `Picker` at the top of the gallery, **All cats** · **Collected**.
-  - Collected: "N of M cats", then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
+  - Collected: "N of M cats" and under it a thin orange bar of the same numbers (the owner, 2026-12-08: a little more Pokédex; the system's `ProgressView`, which VoiceOver skips: the words say it), then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
   - A cat met: its photo in colour, its name and "met N×"; tap → its profile (§7). VoiceOver: "Hummus, met 3 times".
   - A cat not met yet: its photo greyed and faint, **"?"** in place of the name, never the name. Tap → a small popover, "Meet this cat to collect it.". VoiceOver: "A cat not met yet".
   - Read each time it shows, pulled to refresh, and again a moment after the upload queue goes quiet, so a cat just met fills its slot. Data: `GET /api/v1/me/cats` joined with `GET /cats`.
+  - A cat unlocked on this phone (§14) **shines once** the first time its slot is seen filled: a light crosses the photo, an orange ring comes and goes, the card lifts a little. With Reduce Motion, the ring alone. The slot still fills only when the server says the cat was met.
 
 ## 7. Cat profile — `50:345`
 
@@ -273,7 +274,7 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
   - points;
   - level + progress;
   - stats (met / fed / graded);
-  - badges 6 of 8 (locked ones show `lock.fill`).
+  - badges 6 of 8 (locked ones show `lock.fill`). Since 2026-12-08 the collection's too, after the others: **Meet-Cute** (the first cat), **High Five** (5), **Purrfect Ten** (10), **Clowder Keeper** (25) and **Every Whisker** (every cat on campus), "Collect … cats." for how.
 - **Earn:** a 2×2 grid of small tiles, icon + name + points only: Feed a cat **+20**, Meet a cat **+10**, Post a cat **+15**, Grade a cat **+5**. The values are placeholders; read them from the server.
 - Close: tap outside, swipe down, or `xmark`.
 
@@ -333,6 +334,15 @@ This is the heart of the app: **photo → see the cat → (maybe) post**.
 - The **encounter is recorded right away** (meeting counts without posting). A glass toast "🐾 Met +10" drops in at the top and fades after 2 s.
 - Same profile content as §7 (pills, About, poll if open, Met by with **You · Just now** first). The tab bar is **not** shown (modal flow).
 - Glass back circle top-leading → back to the candidates ("not this cat"). Map circle top-trailing.
+- **The unlock** (the owner, 2026-12-08: "like Pokémon Go, but for cats"; no frame in the design). When the cat said is not in the member's collection, the cat met opens with a full-screen moment over it, until a tap or a swipe:
+  - the screen dimmed to black, an orange glow behind;
+  - the cat's card (cover, radius 20, its name; solid, with an orange edge) spins in on a spring, a turn and a half about its upright axis in perspective (`rotation3DEffect`), its back the collection's "?" until it lands face up;
+  - as it lands, a burst of small stars and dots (`TimelineView` + `Canvas`) and the success haptic;
+  - **"New cat!"**, the name, **"8 of 24 collected"** with a bar, then each badge this meeting earns, "Achievement: High Five" (regular glass capsules), then "Tap to continue";
+  - Reduce Motion: no turn, no stars, no spring: the same words fade in (0.2 s).
+  - The phone decides, at "Meet": a cat neither in the collection it last read (`GET /me/cats`, read when Scan opens and whenever the collection shows) nor said on this phone since is new. It never waits for the server. Offline since Scan opened, it cannot tell, and the cat met is as before.
+  - Display only: Meet and Done send what they sent. Reusable (`UnlockView`: the cat, its cover and the counts in), for any camera's own moment.
+- **A cat met again** gets a smaller touch instead: the toast says **"Met again · 3×"** (the count with this meeting), its paw bounces once with a light haptic. A badge it earns (Cat Whisperer, the tenth different day with one cat) comes as a second toast, "Achievement: Cat Whisperer".
 - Bottom bar, pinned: **Done** (large glass, 120 pt) + **Post** (large prominent orange, fills the rest, `plus`).
   - Done closes the flow.
   - Post → New post with the photo and the cat filled in.
