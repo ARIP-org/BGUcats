@@ -788,16 +788,18 @@ struct ScanView: View {
         let image = shot.image
         let place = world.places.fix
         let at = world.now()
-        // From where around the cat, when ARKit's camera had it placed.
-        let angle = angles.of(shot.stance)
-        let around = ShotAngle.words(angle)
         Task {
             let made = await Task.detached(priority: .utility) {
-                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)?.at(angle)
+                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
             }.value
             // Only onto the plain camera it was taken on.
             guard let made, stage == .camera, !alone, !composing, shots.count < ScanFlow.photoLimit else { return }
-            shots.append(made)
+            // From where around the cat, when ARKit's camera had it
+            // placed: said only now that the photo is kept, so the
+            // encounter's zero is a photo it has.
+            let angle = angles.of(shot.stance)
+            let around = ShotAngle.words(angle)
+            shots.append(made.at(angle))
             auto.joined(made.id)
             UIImpactFeedbackGenerator(style: .soft).impactOccurred()
             lookAtShots()
@@ -888,9 +890,9 @@ struct ScanView: View {
                 note = "The camera gave no photo. Try again."
                 return
             }
-            let angle = angles.of(camera.stood)
+            let stance = camera.stood
             let made = await Task.detached(priority: .userInitiated) {
-                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)?.at(angle)
+                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
             }.value
             working = false
             guard let made else {
@@ -898,7 +900,9 @@ struct ScanView: View {
                 return
             }
             guard stage == .camera else { return }
-            shots.append(made)
+            // Its angle, now that it is kept.
+            let angle = angles.of(stance)
+            shots.append(made.at(angle))
             world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")\(ShotAngle.words(angle))")
             ready()
         }
@@ -1234,14 +1238,16 @@ struct ScanView: View {
         // took it with the cat placed (`CameraModel.stood`): kept with
         // the photo, on the phone.
         let stance = camera.stood
-        let angle = angles.of(stance)
         Task {
             let made = await Task.detached(priority: .userInitiated) {
-                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)?.at(angle)
+                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
             }.value
             working = false
             if let made {
-                shots.append(made)
+                // Its angle is said only now that the photo is kept: the
+                // encounter's zero is never a photo that was dropped.
+                let angle = angles.of(stance)
+                shots.append(made.at(angle))
                 // Its view is one the camera need not take again, and
                 // the card's guess takes it in.
                 auto.noted(stance)
