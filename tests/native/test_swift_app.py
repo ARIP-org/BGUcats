@@ -732,6 +732,13 @@ def test_a_pull_to_refresh_reads_anew_and_an_admins_phone_teaches_once_known():
     home = code["Home.swift"]
     known = home.split(".onChange(of: session.me?.isAdmin == true) { _, admin in")[1].split("\n        }\n")[0]
     assert "if admin && live {" in known and "world.recognizer.prepare(admin: true)" in known
+    # An admin's ask that comes while the model still loads or reads is kept
+    # and acted on when that ends, never dropped (the reviewer, #263).
+    prepare = recognizer.split("func prepare(admin: Bool, anyway: Bool = false) {")[1].split("\n    }\n")[0]
+    assert prepare.index("if admin {\n            adminAsked = true") < prepare.index("if loading == nil {")
+    assert "self.learn(admin: self.adminAsked)" in prepare and "learn(admin: adminAsked)" in prepare
+    assert "learn(admin: admin)" not in prepare
+    assert learn.index("learning = nil") < learn.index("if adminAsked && !teachDue {\n                learn(admin: true)")
 
 
 def test_what_loads_behind_the_camera_waits_for_it_and_never_for_the_account():
@@ -4888,7 +4895,7 @@ def test_a_model_waiting_for_low_data_mode_is_said_and_asked_for():
     # for the start goes on: a guess made while the model downloads finds
     # the labeled photos, not an empty list.
     ready = prepare.split("case .ready(let made):")[1].split("case .lowData")[0]
-    assert ready.index("self.learn(admin: admin)") < ready.index("return made")
+    assert ready.index("self.learn(admin: self.adminAsked)") < ready.index("return made")
     assert "loading = Task { () -> Engine? in" in prepare
     # With no model on its way nothing is looked at, so the photos are
     # looked at again once one is.
