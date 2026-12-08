@@ -3,8 +3,16 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Scan (docs/ui-v4-spec.md, §12 to §16): a task over the tabs, with an
-/// end. The camera takes as many photos of one cat as the member likes,
+/// Scan (docs/ui-v4-spec.md, §12 to §16), and since 2026-12-08 the app's
+/// home: the first screen, open for anyone, with the tabs and the
+/// collection a tap away (`home`, Home.swift). A scan that ends there
+/// (Done, Post, a case sent, photos sent or left) leaves the camera fresh
+/// for the next cat. Opened over the tabs (a new post from "+", "Report
+/// emergency") it is still a task with an end, and its end is the tabs.
+/// On the home, signed out, the sign-in is asked for before a cat is
+/// collected, and "Ready" goes on after it.
+///
+/// The camera takes as many photos of one cat as the member likes,
 /// "Ready" asks "Which cat is it?" over the last one, with the model's
 /// three closest first, and "Meet" opens the cat met, where "Done" ends it
 /// with the meeting counted and "Post" goes on to the post.
@@ -34,9 +42,14 @@ import UIKit
 struct ScanView: View {
     let world: World
     let session: Session
+    /// The app's home (Home.swift): the camera the app opens on. Nil when
+    /// Scan opens over the tabs, a task with an end.
+    let home: ScanHome?
     @ObservedObject private var outbox: Outbox
     @ObservedObject private var recognizer: Recognizer
-    @StateObject private var camera = CameraModel()
+    /// The home's is the app's, started with it; one over the tabs makes
+    /// its own.
+    @StateObject private var camera: CameraModel
     @StateObject private var live = LiveRecognition()
     @StateObject private var auto = AutoShots()
     @Environment(\.dismiss) private var dismiss
@@ -110,13 +123,19 @@ struct ScanView: View {
     /// The camera takes photos by itself (`AutoSwitch`): on unless the
     /// member turned it off.
     @State private var autoOn: Bool
+    /// The home's camera brought back what the last launch left, once the
+    /// queue was read and it was on the screen.
+    @State private var resumed = false
 
     /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
     /// the case's mode from the start, as "A cat needs help" opens it; for
-    /// a member who may open a case alone.
-    init(world: World, session: Session, asCase: Bool = false, compose: Bool = false) {
+    /// a member who may open a case alone. `camera` and `home`: the app's
+    /// home, on the camera started with the app.
+    init(world: World, session: Session, asCase: Bool = false, compose: Bool = false, camera: CameraModel? = nil, home: ScanHome? = nil) {
         self.world = world
         self.session = session
+        self.home = home
+        _camera = StateObject(wrappedValue: camera ?? CameraModel())
         _outbox = ObservedObject(wrappedValue: world.outbox)
         _recognizer = ObservedObject(wrappedValue: world.recognizer)
         _alone = State(initialValue: asCase && session.me?.mayOpenCase == true)
@@ -269,9 +288,15 @@ struct ScanView: View {
             Task { await read(items) }
         }
         .onAppear {
-            world.places.start()
-            world.recognizer.prepare(admin: admin)
-            resume()
+            // The home's camera (Home.swift) has the place and the model
+            // started behind it once it is live, and brings back what the
+            // last launch left once the queue is read (below); a camera
+            // opened over the tabs does all three as it opens.
+            if home == nil {
+                world.places.start()
+                world.recognizer.prepare(admin: admin)
+                resume()
+            }
             if !world.drawn && stage == .camera {
                 camera.start()
             }
@@ -290,12 +315,25 @@ struct ScanView: View {
                 camera.stop()
             }
         }
+        .onChange(of: outbox.isOpen && scenePhase == .active) { _, now in
+            // The home's camera is up before the queue is read: a scan the
+            // last launch left half done, or photos left at "Which cat is
+            // it?", come back once it is, with the camera on the screen.
+            if now, home != nil, !resumed {
+                resumed = true
+                resume()
+            }
+        }
         .onDisappear {
             world.places.stop()
             stopLive()
             camera.stop()
         }
-        .task {
+        .task(id: home?.ready ?? true) {
+            // On the home, the cats are read once the camera is live and
+            // someone is signed in: never in its way, and never a call
+            // that can only be refused.
+            guard home?.ready ?? true else { return }
             await loadCats()
         }
     }
@@ -386,7 +424,9 @@ struct ScanView: View {
                         stopRecording()
                         stage = .compose
                     }
-                } else {
+                } else if home == nil || alone || !shots.isEmpty {
+                    // On the home, Close is for photos taken or a case
+                    // begun: with neither, there is nothing to close.
                     circle("xmark", label: "Close", id: "scan.close") {
                         stopRecording()
                         if shots.isEmpty {
@@ -395,6 +435,19 @@ struct ScanView: View {
                         } else {
                             leaving = true
                         }
+                    }
+                }
+                // The camera is the app's home: the rest of the app and the
+                // collection are one tap away, the photos taken kept here
+                // meanwhile. Not in a case, a task Close ends.
+                if let home, !alone {
+                    circle(HomeWords.appSymbol, label: HomeWords.app, id: "home.tabs") {
+                        stopRecording()
+                        home.go(.tabs)
+                    }
+                    circle(HomeWords.collectionSymbol, label: HomeWords.collection, id: "home.collection") {
+                        stopRecording()
+                        home.go(.collection)
                     }
                 }
                 Spacer()
@@ -693,6 +746,13 @@ struct ScanView: View {
     /// looked yet) the tap takes one photo and goes on as "Ready" does.
     private func openLive() {
         guard stage == .camera, !working else { return }
+        // Signed out, on the home: the sign-in first, then the card's tap.
+        if let home, !session.signedIn {
+            home.signIn(.collect) {
+                openLive()
+            }
+            return
+        }
         let held = live.take()
         world.trail.mark("live: card tapped, \(held.frames.count) frames, a guess from \(held.vectors) vectors")
         guard shots.isEmpty else {
@@ -1219,6 +1279,15 @@ struct ScanView: View {
             stage = .compose
             return
         }
+        // Signed out, on the home (it opens for anyone): a cat met is
+        // counted to an account, so "Sign in to collect this cat" comes
+        // first, and Ready goes on once someone is signed in.
+        if let home, !session.signedIn {
+            home.signIn(.collect) {
+                ready()
+            }
+            return
+        }
         if alone {
             Task { await sendForCase() }
             return
@@ -1359,8 +1428,15 @@ struct ScanView: View {
         stage = .which
     }
 
-    /// Closed with photos and no cat said: they go, as "Not sure".
+    /// Closed with photos and no cat said: they go, as "Not sure". Signed
+    /// out, on the home, once someone is signed in.
     private func sendUnsure() async {
+        if let home, !session.signedIn {
+            home.signIn(.send) {
+                Task { await sendUnsure() }
+            }
+            return
+        }
         let ok = await commit { flow in
             flow.catId = nil
             flow.catName = nil
@@ -1596,7 +1672,8 @@ struct ScanView: View {
         }
     }
 
-    /// Scan ends: the flow leaves the screen (what it queued goes on), and
+    /// Scan ends: the flow leaves the screen (what it queued goes on). On
+    /// the home the camera stays, fresh, for the next cat; over the tabs,
     /// the tabs are back.
     private func close() {
         if outbox.flow != nil {
@@ -1607,7 +1684,30 @@ struct ScanView: View {
         shots = []
         liveFrames = []
         fromLive = false
-        dismiss()
+        if home != nil {
+            fresh()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// The home's camera after a scan: as it opens, for the next cat. What
+    /// the scan held on screen goes; what it queued goes on.
+    private func fresh() {
+        stopRecording()
+        alone = false
+        caseDraft = nil
+        hero = nil
+        guess = nil
+        guessing = false
+        selected = nil
+        detail = nil
+        text = ""
+        shareRegion = true
+        excluded = []
+        auto.fresh()
+        stage = .camera
+        world.trail.mark("scan: the camera again")
     }
 }
 
