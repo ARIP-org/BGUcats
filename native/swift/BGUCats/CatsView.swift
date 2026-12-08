@@ -35,7 +35,7 @@ struct CatsView: View {
         self.session = session
         self.embedded = embedded
         _model = StateObject(wrappedValue: CatsModel(world: world))
-        _collection = StateObject(wrappedValue: CollectionModel(world: world))
+        _collection = StateObject(wrappedValue: CollectionModel(world: world, member: session.me?.userId))
     }
 
     var body: some View {
