@@ -5841,7 +5841,7 @@ def test_an_automatic_photo_is_a_new_view_and_the_best_of_a_window():
     noted = auto.split("func noted(_ stance: Stance? = nil) {")[1].split("\n    }\n")[0]
     assert "kept.append(Kept(at: lastAt, heading: turning.degrees, vector: lastVector, stance: stance))" in noted
     by_hand = parts["scan"].split("private func keep(_ image: UIImage, place: Fix?, at: Date) {")[1].split("\n    }\n")[0]
-    assert by_hand.index("let stance = camera.stood") < by_hand.index("shots.append(made)") < by_hand.index("auto.noted(stance)")
+    assert by_hand.index("let stance = camera.stood") < by_hand.index("shots.append(made.at(angle))") < by_hand.index("auto.noted(stance)")
     # Core Motion's device motion, which asks no permission: the rotation
     # about the vertical, added up. No ARKit, no compass, no new key.
     turning = auto.split("final class Turning")[1].split("\n}\n")[0]
@@ -5913,7 +5913,7 @@ def test_automatic_photos_have_a_cap_and_keep_out_of_the_members_way():
     assert ended.index("if recording {") < ended.index("take()")
     # Felt softly, seen in the strip and on the brackets; a video frame
     # makes no sound, and the member's own photos keep their own tap.
-    assert kept.index("shots.append(made)") < kept.index("auto.joined(made.id)") < kept.index("UIImpactFeedbackGenerator(style: .soft).impactOccurred()")
+    assert kept.index("shots.append(made.at(angle))") < kept.index("auto.joined(made.id)") < kept.index("UIImpactFeedbackGenerator(style: .soft).impactOccurred()")
     joined = auto.split("func joined(_ id: String) {")[1].split("\n    }\n")[0]
     assert "ids.insert(id)" in joined and "pulse += 1" in joined
     assert ".sensoryFeedback(.impact(weight: .medium), trigger: shots.filter { !auto.ids.contains($0.id) }.count)" in scan
@@ -5961,7 +5961,7 @@ def test_automatic_photos_are_the_scans_photos_and_go_only_after_the_answer():
     # after the member has said which cat (or sends them unnamed).
     parts = live_parts()
     scan = parts["scan"]
-    assert "shots.append(made)" in parts["keepAuto"]
+    assert "shots.append(made.at(angle))" in parts["keepAuto"]
     for part in ("weigh", "keepAuto"):
         for word in ("send(", "commit", "keepDraft", "outbox", "finish("):
             assert word not in parts[part], (part, word)
@@ -6020,7 +6020,7 @@ def test_the_trail_marks_live_recognition_and_automatic_photos_in_kinds_and_numb
     assert 'let seen = shot.looks.map { ", looks \\($0)" } ?? ""' in kept
     # And from where, when that is known: degrees and metres, made by
     # one function from three numbers.
-    assert "let angle = angles.of(shot.stance)\n        let around = ShotAngle.words(angle)" in kept
+    assert "let angle = angles.of(shot.stance)\n            let around = ShotAngle.words(angle)" in kept
     words = code["Angle.swift"].split("static func words(_ angle: ShotAngle?) -> String {")[1].split("\n    }\n")[0]
     assert 'guard let angle else { return "" }' in words
     assert 'return ", azimuth \\(Int(angle.azimuth))°, \\(String(format: "%.1f", angle.distance)) m"' in words
@@ -6124,7 +6124,7 @@ def test_the_plain_scans_back_camera_is_plain_world_tracking_and_nothing_of_dept
         "}",
         "return plan",
     ]
-    run = parts["rig"].split("func run() -> Int {")[1].split("\n    }\n")[0]
+    run = parts["rig"].split("func run() -> String {")[1].split("\n    }\n")[0]
     assert "session.run(SpaceRig.plan(), options: [.resetTracking, .removeExistingAnchors])" in run
     assert parts["space"].count("session.run(") == 1 and parts["space"].count("ARWorldTrackingConfiguration()") == 1
     # The view configures nothing by itself.
@@ -6409,7 +6409,7 @@ def test_every_photo_knows_its_angle_around_the_cat_and_keeps_it_on_the_phone():
     parts = ar_parts()
     angle, scan, model = parts["angle"], parts["scan"], parts["model"]
     # The maths, from where the camera is and where the cat is.
-    stance = angle.split("static func of(eye: SIMD3<Float>, cat: SIMD3<Float>, world: Int) -> Stance? {")[1].split("\n    }\n")[0]
+    stance = angle.split("static func of(eye: SIMD3<Float>, cat: SIMD3<Float>, world: String) -> Stance? {")[1].split("\n    }\n")[0]
     assert "let away = eye - cat" in stance and "let far = Double(simd_length(away))" in stance
     assert "let bearing = atan2(Double(away.x), Double(away.z)) * 180 / Double.pi" in stance
     assert "let elevation = asin(max(-1, min(1, Double(away.y) / far))) * 180 / Double.pi" in stance
@@ -6421,21 +6421,42 @@ def test_every_photo_knows_its_angle_around_the_cat_and_keeps_it_on_the_phone():
     assert "let azimuth = (stance.bearing - zero).remainder(dividingBy: 360)" in of
     assert "distance: (stance.distance * 10).rounded() / 10," in of
     kept = angle.split("struct ShotAngle: Codable, Equatable, Sendable {")[1].split("static func words")[0]
-    assert re.findall(r"let (\w+): (\w+)", kept) == [("azimuth", "Double"), ("elevation", "Double"), ("distance", "Double"), ("world", "Int")]
+    assert re.findall(r"let (\w+): (\w+)", kept) == [("azimuth", "Double"), ("elevation", "Double"), ("distance", "Double"), ("world", "String")]
     # Each way a photo is taken: the shutter, a hold, the camera itself.
     by_hand = scan.split("private func keep(_ image: UIImage, place: Fix?, at: Date) {")[1].split("\n    }\n")[0]
-    assert "let stance = camera.stood\n        let angle = angles.of(stance)" in by_hand
-    assert "Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)?.at(angle)" in by_hand
+    # The encounter's zero is its first photo kept: an angle is said only
+    # once the photo is past everything that can still drop it, and on
+    # its way into the scan's photos (the reviewer, #261).
+    assert "if let made {" in by_hand
+    assert by_hand.index("if let made {") < by_hand.index("let angle = angles.of(stance)") < by_hand.index("shots.append(made.at(angle))")
+    assert by_hand.count("angles.of(") == 1 and ".at(angle)" not in by_hand.split("if let made {")[0]
     assert "auto.noted(stance)" in by_hand
     hold = model.split("func startRecording(_ kept: @escaping @MainActor (UIImage) -> Void) {")[1].split("\n    }\n")[0]
     assert hold.index("self?.stood = stance") < hold.index("kept(image)")
     burst = parts["rig"].split("func startBurst(every: Double, _ kept: @escaping @Sendable (CGImage, Stance?) -> Void) {")[1].split("\n    }\n")[0]
     assert "kept(picture, self?.standing())" in burst
     auto = scan.split("private func keepAuto(_ shot: AutoShots.Shot) {")[1].split("\n    }\n")[0]
-    assert "let angle = angles.of(shot.stance)" in auto
-    assert "Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)?.at(angle)" in auto
+    dropped = "guard let made, stage == .camera, !alone, !composing, shots.count < ScanFlow.photoLimit else { return }"
+    assert auto.index(dropped) < auto.index("let angle = angles.of(shot.stance)") < auto.index("shots.append(made.at(angle))")
+    assert auto.count("angles.of(") == 1 and "return" not in auto.split("let angle = angles.of(shot.stance)")[1].split("shots.append(")[0]
     card = scan.split("private func shootAndReady() {")[1].split("\n    }\n")[0]
-    assert "let angle = angles.of(camera.stood)" in card
+    assert card.index("let stance = camera.stood") < card.index("guard stage == .camera else { return }")
+    assert card.index("guard stage == .camera else { return }") < card.index("let angle = angles.of(stance)") < card.index("shots.append(made.at(angle))")
+    assert scan.count("angles.of(") == 3 and scan.count("shots.append(made.at(angle))") == 3
+    # A tracking world's id is made at each start and never made twice:
+    # a count began again at 1 with every launch, and a photo back from a
+    # draft passed for one of a new world with another zero (the
+    # reviewer, #261). The trail still counts starts, in numbers.
+    run = parts["rig"].split("func run() -> String {")[1].split("\n    }\n")[0]
+    assert "world = UUID().uuidString" in run and "world += 1" not in parts["space"]
+    assert "private var first: [String: Double] = [:]" in angle
+    assert "let world: String" in angle.split("struct Stance")[1].split("static let nearest")[0]
+    # A draft of the build that counted them is still read: its number is
+    # a world of its own, which no id made since can be.
+    old = angle.split("extension ShotAngle {")[1].split("\n}\n")[0]
+    assert "if let id = try? kept.decode(String.self, forKey: .world) {\n            world = id" in old
+    assert 'let counted = try kept.decode(Int.self, forKey: .world)' in old and 'world = "before-\\(counted)"' in old
+    assert "case azimuth, elevation, distance, world" in angle
     assert "@State private var angles = Angles()" in scan
     # A photo from the gallery has none, nor a drawn one.
     gallery = scan.split("static func fromGallery(_ data: Data) -> Chosen? {")[1].split("\n    }\n")[0]
@@ -6572,7 +6593,7 @@ def test_the_trail_marks_arkit_in_kinds_and_numbers():
     parts = ar_parts()
     marks = re.findall(r"trail\??\.mark\((.*)\)\s*$", parts["space"], re.MULTILINE)
     assert sorted(marks) == sorted([
-        '"ar: started, world \\(world)"',
+        '"ar: started, world \\(starts)"',
         '"ar: kept for the answer"',
         '"ar: paused, \\(looks) looks, \\(placed) placed, tracking changed \\(turns) times"',
         '"ar: no full still, the frame instead"',
@@ -6580,13 +6601,13 @@ def test_the_trail_marks_arkit_in_kinds_and_numbers():
         '"ar: tracking \\(words)"',
         '"ar: failed"',
         '"ar: interrupted"',
-        '"ar: back, world \\(world)"',
+        '"ar: back, world \\(starts)"',
     ])
     # What a line takes from the running app is a count, or one of a few
     # fixed words: never a place, a pose, a cat or a photo.
     for mark in marks:
         for taken in re.findall(r"\\\((.*?)\)", mark):
-            assert taken in {"world", "looks", "placed", "turns", "words"}, mark
+            assert taken in {"starts", "looks", "placed", "turns", "words"}, mark
     words = parts["rig"].split("static func words(_ state: ARCamera.TrackingState) -> String {")[1].split("\n    }\n")[0]
     assert sorted(re.findall(r'return "(.*)"', words)) == [
         "limited (excessive motion)", "limited (initializing)", "limited (insufficient features)",
