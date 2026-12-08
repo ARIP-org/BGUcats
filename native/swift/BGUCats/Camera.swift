@@ -208,8 +208,11 @@ final class CameraModel: NSObject, ObservableObject {
     /// post's stay AVFoundation's. The trail is where ARKit's camera says
     /// how tracking went.
     func use(plain: Bool, trail: Trail) {
+        // The home's camera is started with the app, before Scan is
+        // there to hand over the trail: ARKit's start is said then.
+        let first = self.trail == nil
         self.trail = trail
-        guard self.plain != plain else { return }
+        guard self.plain != plain || first else { return }
         self.plain = plain
         later()
     }
