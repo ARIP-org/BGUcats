@@ -762,7 +762,10 @@ defined, one iOS version, nothing that signs.
     or its camera leaves the screen for anything but that question, and
     when the app leaves the screen (`willResignActive`); it runs again,
     in a new world, when the app is back and Scan still wants it. An
-    interruption ends the same way.
+    interruption ends the same way. On the home (the app opens on the
+    camera), the session starts with the app, as the camera does; under
+    the tabs or the collection the camera is stopped, which pauses it,
+    and it runs again when the camera is back.
   - **The trail** says how it went, in kinds and numbers: "ar: started,
     world 1", "ar: tracking limited (initializing)", "ar: tracking
     normal" (six such lines a start at most), "ar: kept for the answer",
