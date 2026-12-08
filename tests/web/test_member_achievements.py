@@ -1,7 +1,8 @@
 """Achievements (B7, E8): the card on Home and the sheet it opens. The
-seeded collaborator met Mitzi and posted her: five points and "First Meow".
-The seed's encounter is made now, whenever now is, so after ten at night in
-Israel it also earns "Night Owl"; the numbers here are asked of the API."""
+seeded collaborator met Mitzi and posted her: five points, "First Meow" and
+the first cat collected, "Meet-Cute". The seed's encounter is made now,
+whenever now is, so after ten at night in Israel it also earns "Night Owl";
+the numbers here are asked of the API."""
 
 from .localapp import ADMIN, COLLABORATOR
 from .test_member_home import home
@@ -25,7 +26,7 @@ def open_sheet(page):
 
 def test_homes_card_says_the_points_and_the_badges(app, open_member_app, shot):
     body, earned = from_api(app)
-    assert body["points"] == 5 and "first-meow" in earned
+    assert body["points"] == 5 and {"first-meow", "meet-cute"} <= set(earned)
     page = home(open_member_app)
     card = page.locator(".achievements-card")
     card.locator(".achievements-sub").wait_for()
@@ -51,7 +52,7 @@ def test_the_sheet_shows_the_level_the_badges_and_how_points_are_earned(app, ope
         ["0", "Cats fed"],
         ["1", "Post"],
     ]
-    assert sheet.locator(".ach-section-head span").inner_text() == f"{len(earned)} of 7"
+    assert sheet.locator(".ach-section-head span").inner_text() == f"{len(earned)} of 12"
     names = [b.inner_text() for b in sheet.locator(".ach-badge").all()]
     assert names == [
         "First Meow",
@@ -61,6 +62,11 @@ def test_the_sheet_shows_the_level_the_badges_and_how_points_are_earned(app, ope
         "Name Giver",
         "Dean’s List",
         "Cat Whisperer",
+        "Meet-Cute",
+        "High Five",
+        "Purrfect Ten",
+        "Clowder Keeper",
+        "Every Whisker",
     ]
     got = [
         b.get_attribute("data-badge")
@@ -81,6 +87,10 @@ def test_the_sheet_shows_the_level_the_badges_and_how_points_are_earned(app, ope
     page.locator(".toast.on").get_by_text("Not yet. Meet the same cat on 10 different days.").wait_for()
     sheet.locator(".ach-badge[data-badge=first-meow]").click()
     page.locator(".toast.on").get_by_text("Earned. Save your first encounter with a cat.").wait_for()
+    sheet.locator(".ach-badge[data-badge=meet-cute]").click()
+    page.locator(".toast.on").get_by_text("Earned. Collect your first cat.").wait_for()
+    sheet.locator(".ach-badge[data-badge=every-whisker]").click()
+    page.locator(".toast.on").get_by_text("Not yet. Collect every cat on campus.").wait_for()
 
     sheet.get_by_role("button", name="Close").click()
     sheet.wait_for(state="detached")
@@ -99,5 +109,5 @@ def test_someone_who_has_done_nothing_yet_starts_at_zero(app, open_member_app):
     sheet = open_sheet(page)
     assert sheet.locator(".ach-number").inner_text() == "0"
     assert sheet.locator(".ach-level-next").inner_text() == "50 to Level 2"
-    assert sheet.locator(".ach-section-head span").inner_text() == "0 of 7"
-    assert sheet.locator(".ach-badge.locked").count() == 7
+    assert sheet.locator(".ach-section-head span").inner_text() == "0 of 12"
+    assert sheet.locator(".ach-badge.locked").count() == 12

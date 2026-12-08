@@ -291,8 +291,8 @@
   --m-stripes: 0;
 }
 /* The badges (web/social/achievements.js): each its own colour, the same
-   in every theme. The prototype's, and two chosen for the badges it shows
-   locked only. */
+   in every theme. The prototype's, two chosen for the badges it shows
+   locked only, and the collection's, from Meet-Cute on. */
 .badge-disc {
   --b-fill: #9A5F35;
   --b-ink: #ffffff;
@@ -318,6 +318,22 @@
 }
 .badge-disc[data-badge="cat-whisperer"] {
   --b-fill: #9A5F35;
+}
+.badge-disc[data-badge="meet-cute"] {
+  --b-fill: #B5566A;
+}
+.badge-disc[data-badge="high-five"] {
+  --b-fill: #3F7FA0;
+}
+.badge-disc[data-badge="purrfect-ten"] {
+  --b-fill: #6A5FA8;
+}
+.badge-disc[data-badge="clowder-keeper"] {
+  --b-fill: #3E7D5A;
+}
+.badge-disc[data-badge="every-whisker"] {
+  --b-fill: #D9A93A;
+  --b-ink: #1a1a1a;
 }
 /* The default avatar: a black cat's face on the avatar's pale disc. */
 .cat-face {

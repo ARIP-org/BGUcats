@@ -95,6 +95,10 @@ struct ScanView: View {
     @State private var selected: String?
     /// The cat met, as its page has it; nil until read, and for a new cat.
     @State private var detail: CatDetail?
+    /// What saying the cat was for the member, told on the phone at "Meet"
+    /// (Unlock.swift); a first meeting's unlock, until it is tapped away.
+    @State private var meeting: Meeting = .unknown
+    @State private var unlock: Unlock?
     // The post.
     @State private var text = ""
     @State private var shareRegion = true
@@ -182,7 +186,9 @@ struct ScanView: View {
                     back: { backToWhich() },
                     done: { Task { await done() } },
                     post: { goPost() },
-                    openCase: { openCase() }
+                    openCase: { openCase() },
+                    meeting: meeting,
+                    unlock: $unlock
                 )
             case .post:
                 NewPostScreen(
@@ -347,6 +353,13 @@ struct ScanView: View {
             // that can only be refused.
             guard home?.ready ?? true else { return }
             await loadCats()
+        }
+        .task(id: home?.ready ?? true) {
+            // The member's collection, read before they say which cat, so
+            // the phone can tell a first meeting at once; on the home, as
+            // the cats are, once someone is signed in (it was read ahead).
+            guard home?.ready ?? true else { return }
+            await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)
         }
     }
 
@@ -1500,6 +1513,17 @@ struct ScanView: View {
         guard ok else { return }
         world.trail.mark("scan: cat chosen")
         detail = nil
+        // First or again, from what the phone read before this answer:
+        // nothing waits for the server, and nothing more is sent.
+        meeting = CollectionMemory.shared.meeting(
+            cat,
+            encounterId: outbox.flow?.encounterId ?? "",
+            cats: cats,
+            member: session.me?.userId,
+            now: world.now()
+        )
+        unlock = meeting.unlock
+        // ARKit's "caught" moment first, then the cat met with its unlock.
         await celebrate(cat)
         stage = .met
         if let read = try? await world.backend.cat(id: cat.id) {
@@ -1825,6 +1849,8 @@ struct ScanView: View {
         guessing = false
         selected = nil
         detail = nil
+        meeting = .unknown
+        unlock = nil
         text = ""
         shareRegion = true
         excluded = []

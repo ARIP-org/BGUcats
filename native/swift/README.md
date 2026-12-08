@@ -22,7 +22,8 @@ Help needed (every open case, as emergency cards, with "I can help"), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
-with "Done" or "Post", and the post), Cats (v4: the
+with "Done" or "Post", opening with the unlock when the cat is new to
+the member, and the post), Cats (v4: the
 gallery in two columns of masonry with its sort menu, "Collected", the
 member's collection, every cat a slot filled once met, and a cat's page:
 the cover, likes and GPA pills, About, "I fed this cat", the name poll
@@ -63,7 +64,8 @@ updates and the messages; an admin's "Close…").
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
-| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats", the slots, and their words |
+| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats" and its bar, the slots, the shine of a cat just unlocked, and their words |
+| `Unlock.swift` | the unlock: what the phone knows of the collection and how it tells a first meeting (`CollectionMemory`), the badges a meeting earns that it can tell at once (`MeetingBadges`), and the moment itself (`UnlockView`: the card spinning in, the stars, the words), shown from anywhere |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
@@ -167,7 +169,8 @@ defined, one iOS version, nothing that signs.
   On a slow Mac the every-screen walk ran 9 min 50 s and the account's
   9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
   launches of their own (`testAchievementsIn…`: `achievementsLaunch`,
-  `achievementsFailed`), and My proposals launches after Scan a cat's
+  `achievementsFailed`, and since 2026-12-08 the unlock's, `unlockLaunch`),
+  and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
   their own (`testCasesIn…`, #201), five launches each since #230, and
   so is the Emergency case page (`testEmergencyCaseIn…`, H7, in place of
@@ -1033,6 +1036,72 @@ defined, one iOS version, nothing that signs.
   is not on the card: in three columns it does not fit beside "met N×"
   at larger text sizes, and §1 asks for less text. The trail says "api:
   my cats 200 in … ms" and "collection: 2 met", never which cat.
+  **A little more Pokédex** (the owner, 2026-12-08): under "N of M
+  cats", a thin orange bar of the same numbers (the system's
+  `ProgressView`, hidden from VoiceOver, which hears the words), and a
+  cat unlocked on this phone (below) shines once, the first time its
+  slot is seen filled: a light crosses its photo, an orange ring comes
+  and goes and the card lifts a little (`Shine`; with Reduce Motion, the
+  ring alone). The slot itself still fills only when the server says
+  so: the shine waits for it, and plays when it comes.
+- **The unlock** (`Unlock.swift`; the owner, 2026-12-08: "like Pokémon
+  Go, but for cats. When people interact with a cat for the first time,
+  the cat is unlocked for them"; `docs/ui-v4-spec.md`, §14). When the
+  member says which cat it is ("Meet", from "Which cat is it?" or
+  "Browse all", the live card's too) and has not met it before, the cat
+  met opens with a full-screen moment over it: the screen dimmed to
+  black with an orange glow, the cat's card (its cover and name)
+  spinning in on a spring, a turn and a half about its upright axis in
+  perspective, its back the collection's "?" until it lands face up; a
+  burst of stars and dots as it lands (`StarBurst`: `Canvas` on a
+  `TimelineView`, which stops when it is over) and the success haptic;
+  "New cat!", the name, "2 of 3 collected" with a bar, then each badge
+  the meeting earns, "Achievement: High Five", and "Tap to continue". A
+  tap or a swipe anywhere (VoiceOver's escape too) goes on to the cat
+  met, which is as it was, Done and Post included. With Reduce Motion:
+  no turn, no stars, no spring, the same words fading in. It is dark in
+  both looks, as the camera is. **A cat met before** gets the smaller
+  touch: the cat met's toast says "Met again · 3×" (the count with this
+  meeting; VoiceOver "Met again, 3 times"), its paw bounces once with a
+  light tap; and a badge that meeting earns (Cat Whisperer, a tenth
+  different day with one cat) comes as a second toast. **How the phone
+  knows it is the first time** (`CollectionMemory`): the pick goes only
+  with Done or Post and the server counts it a second or two later, so
+  nothing waits for the server. Scan reads `GET /me/cats` when it opens
+  (the home's camera once it is live and someone is signed in, from
+  what was read ahead behind it), and the collection each time it
+  shows, into the same memory; at
+  "Meet" a cat that is neither in that read nor said on this phone
+  since, in another encounter, is new. The same encounter's earlier
+  answer ("not this cat", then the same one) does not count as before.
+  "N of M" is the cats of that read the campus lists (`GET /cats`), as
+  the collection counts them, and this one. The memory is the member's
+  (another member signed in starts it afresh; a read made before the
+  account is known is kept for them), for this launch, in
+  memory only: nothing of it is written on the phone or sent.
+  **Offline**: with no read since Scan opened, the phone cannot tell,
+  and the cat met is as it always was, with no unlock and no "Met
+  again": no party it cannot stand behind; a read from earlier in the
+  launch still tells. **What a meeting earns** (`MeetingBadges`, a copy
+  of `web/achievements.json`'s numbers held to it by a Linux test): a
+  collection milestone this cat crosses (Meet-Cute at 1, High Five at
+  5, Purrfect Ten at 10, Clowder Keeper at 25), Every Whisker at the
+  last cat the campus lists, and Cat Whisperer; the names are the
+  pop-up's (`AchievementsWords`). The server counts them again from the
+  pick, and `GET /achievements` stays its word. **Display only**: Meet,
+  Done and Post send exactly what they sent; the unlock reads only the
+  collection. A new cat (a proposal), a flow resumed at a launch and a
+  new post from "+" play nothing, and the home's camera starts each
+  scan with no meeting. **For any screen**: `UnlockView` takes
+  an `Unlock` (the cat, its cover, the counts and the badges) and a
+  "done", so another camera can play its own moment. The stand-in's
+  member met Mitzi alone: Shachor, the model's first, unlocks "2 of 3
+  collected"; Mitzi says "Met again · 3×". Pictured in a launch of its
+  own (`unlockLaunch`, `unlock-light`, `met-again-dark`, ...); Scan a
+  cat's walk taps the unlock away at once, so the retry it reads next
+  is still on screen. The trail says "unlock: shown, 1 earned",
+  "unlock: closed", "unlock: met again" and "unlock: an achievement",
+  never which cat.
 - **The name poll on a cat's page** (`NamePoll.swift`, the web app's
   `web/social/poll.js` and its `poll.*` words; drawn to the v4 design,
   §7, #231), under the feeding card: `GET /cats/{catId}/names`, "Name
@@ -1309,7 +1378,10 @@ defined, one iOS version, nothing that signs.
   server's side fails it until it is added here. A level past the six
   is said by its number. A field the server left out reads as a zero,
   an empty list or no level (`Read.achievements`), never a crash.
-  Loading, and "Your achievements could not be loaded." with Try again. The stand-in's member is part-way through level 2
+  Since 2026-12-08 the server sends the collection's badges after the
+  others (Meet-Cute, High Five, Purrfect Ten, Clowder Keeper, Every
+  Whisker; heart, raised hand, 10, paw and crown), and this app knows
+  them. Loading, and "Your achievements could not be loaded." with Try again. The stand-in's member is part-way through level 2
   (120 points), two badges earned and four locked, no feeding, and
   sends a badge (`critic`) and a rule (`grade`) the app does not know;
   it records "achievements" (or "achievements 503"). The pop-up's steps
