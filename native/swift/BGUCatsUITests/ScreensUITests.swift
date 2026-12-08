@@ -515,6 +515,63 @@ final class ScreensUITests: XCTestCase {
         app.terminate()
     }
 
+    /// The unlock (Unlock.swift), a launch of its own: Shachor, whom the
+    /// member has not met (the stand-in's collection is Mitzi alone), met
+    /// from "Which cat is it?": the unlock over the cat met, "New cat!", his
+    /// name and "2 of 3 collected", gone at a tap. Then Mitzi, met twice
+    /// before: no unlock, and "Met again" on the cat met. What App info
+    /// kept of both.
+    private func unlockLaunch(look: String) {
+        let app = XCUIApplication()
+        // "-model": a stand-in model ranks the made-up cats, Shachor first.
+        app.launchArguments = ["-uiTesting", "-look", look, "-model"]
+        app.launch()
+        openScan(app)
+        find(app, "scan.take").tap()
+        expect(app, "scan.count", "1 photo")
+        let meet = app.buttons["scan.meet"].firstMatch
+        tapUntil(app.buttons["scan.send"].firstMatch, in: app, shows: meet)
+        expect(app, "scan.meet", "Meet Shachor")
+        let unlocked = find(app, "unlock.title")
+        tapUntil(meet, in: app, shows: unlocked)
+        XCTAssertTrue(unlocked.waitForExistence(timeout: patience), "A cat not met before did not open the unlock. \(onScreen(app))")
+        expect(app, "unlock.title", "New cat!")
+        expect(app, "unlock.name", "Shachor")
+        expect(app, "unlock.count", "2 of 3 collected")
+        keep(app, "unlock-\(look)")
+        let done = app.buttons["met.done"].firstMatch
+        tapUntil(app.buttons["unlock.continue"].firstMatch, in: app, shows: done)
+        XCTAssertTrue(gone(unlocked), "The unlock did not go at a tap. \(onScreen(app))")
+        expect(app, "met.name", "Shachor")
+        XCTAssertTrue(done.waitForExistence(timeout: patience), "The unlock did not leave the cat met. \(onScreen(app))")
+        done.tap()
+        XCTAssertTrue(gone(done), "Done did not end Scan. \(onScreen(app))")
+
+        // Mitzi, the model's second: met before, so no unlock.
+        switchTab(app, "Feed")
+        openScan(app)
+        find(app, "scan.take").tap()
+        expect(app, "scan.count", "1 photo")
+        tapUntil(app.buttons["scan.send"].firstMatch, in: app, shows: meet)
+        let mitzi = find(app, "scan.candidate.2")
+        XCTAssertTrue(mitzi.waitForExistence(timeout: patience), "Which cat is it? shows no guess. \(onScreen(app))")
+        mitzi.tap()
+        expect(app, "scan.meet", "Meet Mitzi")
+        tapUntil(meet, in: app, shows: find(app, "met.name"))
+        expect(app, "met.name", "Mitzi")
+        XCTAssertFalse(find(app, "unlock").exists, "A cat met before was unlocked. \(onScreen(app))")
+        keep(app, "met-again-\(look)")
+        app.buttons["met.done"].firstMatch.tap()
+        XCTAssertTrue(gone(done), "Done did not end Scan. \(onScreen(app))")
+
+        let shown = appInfo(app)
+        let trail = shown.components(separatedBy: "stand-in server:").first ?? shown
+        for line in ["unlock: shown, 0 earned", "unlock: closed", "unlock: met again"] {
+            XCTAssertTrue(trail.contains(line), "App info did not keep \"\(line)\".")
+        }
+        app.terminate()
+    }
+
     /// Cats (the v4 design, §6 and §7): the gallery, two columns of the
     /// made-up campus's three cats, their names alone, under the cat of
     /// the day (Shachor, back since 2026-12-02);
@@ -1113,11 +1170,13 @@ final class ScreensUITests: XCTestCase {
     func testAchievementsInLight() {
         achievementsLaunch(look: "light")
         achievementsFailed(look: "light")
+        unlockLaunch(look: "light")
     }
 
     func testAchievementsInDark() {
         achievementsLaunch(look: "dark")
         achievementsFailed(look: "dark")
+        unlockLaunch(look: "dark")
     }
 
     /// Social's global top, a launch of its own (docs/ui-v4-spec.md, §4,
@@ -2414,7 +2473,15 @@ final class ScreensUITests: XCTestCase {
         expect(app, "scan.meet", "Meet Mitzi")
         best.tap()
         expect(app, "scan.meet", "Meet Shachor")
-        tapUntil(app.buttons["scan.meet"].firstMatch, in: app, shows: find(app, "met.name"))
+        // Shachor is not in the member's collection (Mitzi alone is): the
+        // unlock comes first, over the cat met (pictured in a launch of its
+        // own, `unlockLaunch`), and goes at a tap, at once, so the retry
+        // below is still on screen to be read.
+        let unlocked = find(app, "unlock")
+        tapUntil(app.buttons["scan.meet"].firstMatch, in: app, shows: unlocked)
+        XCTAssertTrue(unlocked.waitForExistence(timeout: patience), "A cat not met before did not open the unlock. \(onScreen(app))")
+        tapUntil(unlocked, in: app, shows: find(app, "met.name"))
+        XCTAssertTrue(gone(unlocked), "The unlock did not go at a tap. \(onScreen(app))")
 
         // The cat met. The photos go now, as one encounter: the second's
         // upload fails once, the screen says so in words, and the other
@@ -3009,7 +3076,8 @@ final class ScreensUITests: XCTestCase {
         // Scan (docs/ui-v4-spec.md, §12, §13): the camera is dark in both
         // looks, and "Which cat is it?" is a sheet over the photo just
         // taken. The cat met and the post have a photo across the top.
-        let camera = name.hasPrefix("camera-")
+        // The unlock (Unlock.swift) is dark in both looks, as the camera is.
+        let camera = name.hasPrefix("camera-") || name.hasPrefix("unlock-")
         let overPhoto = name.hasPrefix("which-")
         let hero = name.hasPrefix("met-") || name.hasPrefix("post-")
         let light = popup ? 0.4 : map || overPhoto ? 0.5 : dimmed ? 0.52 : photos || hero ? 0.58 : 0.65
