@@ -256,6 +256,8 @@ The prototype names these and does not define them.
 | Snack Giver | your first feeding |
 | Dean's List | you met every cat whose GPA is 3.5 or more |
 | Cat Whisperer | the same cat met on 10 different days |
+| Meet-Cute, High Five, Purrfect Ten, Clowder Keeper | the collection: 1, 5, 10 and 25 different cats met (the owner, 2026-12-08: "they gather as many cats as they can, and they get achievements for that") |
+| Every Whisker | every cat the campus lists, met; one added later is one more to meet |
 | Critic | *has no meaning since D9: nobody grades.* Proposed: you voted in 10 name polls. Not built until the designer confirms or renames it |
 
 Points: +5 for an encounter that became a post, once per cat per day, so

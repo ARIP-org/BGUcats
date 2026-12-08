@@ -14,6 +14,14 @@
 
 ## 0. Sources of truth
 
+> **The camera is home** (the owner, 2026-12-08, after the design was
+> drawn): "I want the camera open when the application opens. The first
+> thing people see is the camera, and it has to be very fast: no loading
+> screen." The basic loop is Pokémon Go's, for cats: collect the cats
+> not met yet. The feed, the likes and the gallery stay, a tap away. The
+> design's frames are unchanged; §3 and §12 say where the shell differs
+> from them.
+
 Figma file: https://www.figma.com/design/3Z8N1eKduSwGDCZxqSB9Lp — page **"v4 — minimal"**.
 Read frames with the Figma MCP (`get_screenshot` / `get_design_context`). Exact sizes and spacing come from Figma; this file says what things do.
 
@@ -66,12 +74,38 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - Reduce Motion: replace springs with 0.2 s cross-fades.
 - Reference device: iPhone 17 Pro simulator (402 × 874 pt).
 
-## 3. App shell — native tab bar
+## 3. App shell — the camera is home, the tabs a tap away
+
+**The app opens on the camera** (§0, the owner, 2026-12-08), whoever is
+signed in, with no loading screen: the first frame is the camera, its
+session started with the app, and nothing on the way to it waits for the
+account or the network. Everything else loads behind it once it is
+live: the account kept from the last launch at once and read again, the
+upload queue, the model, the cats, the collection, and the tabs with the
+feed's first page.
+
+The home is three layers of one screen, never rebuilt (`Home.swift`):
+
+- **the camera** (§12), on top, with two clear-glass circles at the top
+  leading: `rectangle.grid.1x2.fill` "Feed and more" → the tabs
+  (`home.tabs`), and `square.grid.2x2.fill` "Collection" → the gallery
+  on Collected (`home.collection`; the same symbol as Feed's circle to
+  the gallery, §4);
+- **the tabs**, below, as they were left;
+- **the collection**, made each time it opens, its bar's leading circle
+  `camera.fill` the way back (`home.camera`).
+
+Hidden, the camera stops (and the place, live recognition and automatic
+photos with it); back, it starts again, its photos as they were.
+Signed out, the camera opens all the same, and a sheet over it asks for
+the sign-in when something needs the account ("Sign in to collect this
+cat" at Ready or a tap on the card; the tabs; the collection), then what
+was asked goes on.
 
 ```swift
 TabView(selection: Binding(
   get: { tab },
-  set: { if $0 == .scan { showScan = true } else { tab = $0 } }   // Scan never becomes selected
+  set: { if $0 == .scan { camera() } else { tab = $0 } }   // Scan never becomes selected: it brings the camera back
 )) {
   Tab("Feed",   systemImage: "pawprint.fill", value: .feed)   { NavigationStack { FeedView() } }
   Tab("Scan",   systemImage: "camera.fill",   value: .scan)   { Color.clear }
@@ -79,14 +113,14 @@ TabView(selection: Binding(
 }
 .tint(.orange)
 .tabBarMinimizeBehavior(.onScrollDown)
-.fullScreenCover(isPresented: $showScan) { ScanFlow() }
+.fullScreenCover(item: $scanning) { ScanView(asCase:compose:) }   // a new post ("+") and "Report emergency" only
 ```
 
 **The bar grows again as soon as a page scrolls up** (the owner, on TestFlight, 2026-12-02: `.onScrollDown` alone grew it back only at the very top). The pages tell the tabs which way they scroll, and the tabs hold the bar open (`.never`) after more than 24 pt up, giving it back to `.onScrollDown` after more than 24 pt down or at the top (§4's thresholds).
 
 **The tab bar is on every screen you navigate to** — Feed, Help needed, Gallery, Cat profile, Emergency case, Social. Pushed screens keep it (the iOS default, so don't hide it).
 
-It is covered only by **modal tasks**: the Scan flow and New post. Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave.
+It is covered only by **the camera** (the home, above) and by **modal tasks** over the tabs: New post and "Report emergency". Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave. A scan on the home ends on the camera, fresh for the next cat; the camera's Close is there only with photos taken or a case begun.
 
 Minimized = one circle with the current tab (native). Identifiers: `tab.feed`, `tab.scan`, `tab.social`.
 
@@ -153,10 +187,11 @@ On Feed, the feed tabs sit under the row (§5). On scroll the pill shrinks to a 
   - Options: **Most met** (default), **Recently seen**, **Highest GPA**, **Name**. A checkmark marks the current one.
   - Changing the sort re-flows the masonry with a spring.
 - **Collected** (the owner, 2026-12-02: "like Pokémon Go, you collect the cats you met"): a native segmented `Picker` at the top of the gallery, **All cats** · **Collected**.
-  - Collected: "N of M cats", then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
+  - Collected: "N of M cats" and under it a thin orange bar of the same numbers (the owner, 2026-12-08: a little more Pokédex; the system's `ProgressView`, which VoiceOver skips: the words say it), then every cat as a square card (radius 20) in a 3-column grid (2 at the accessibility text sizes), in a fixed order, the order the campus got them, so a slot fills where it stands. The sort menu is hidden there; the search filters by name as in All cats.
   - A cat met: its photo in colour, its name and "met N×"; tap → its profile (§7). VoiceOver: "Hummus, met 3 times".
   - A cat not met yet: its photo greyed and faint, **"?"** in place of the name, never the name. Tap → a small popover, "Meet this cat to collect it.". VoiceOver: "A cat not met yet".
   - Read each time it shows, pulled to refresh, and again a moment after the upload queue goes quiet, so a cat just met fills its slot. Data: `GET /api/v1/me/cats` joined with `GET /cats`.
+  - A cat unlocked on this phone (§14) **shines once** the first time its slot is seen filled: a light crosses the photo, an orange ring comes and goes, the card lifts a little. With Reduce Motion, the ring alone. The slot still fills only when the server says the cat was met.
 
 ## 7. Cat profile — `50:345`
 
@@ -273,33 +308,59 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
   - points;
   - level + progress;
   - stats (met / fed / graded);
-  - badges 6 of 8 (locked ones show `lock.fill`).
+  - badges 6 of 8 (locked ones show `lock.fill`). Since 2026-12-08 the collection's too, after the others: **Meet-Cute** (the first cat), **High Five** (5), **Purrfect Ten** (10), **Clowder Keeper** (25) and **Every Whisker** (every cat on campus), "Collect … cats." for how.
 - **Earn:** a 2×2 grid of small tiles, icon + name + points only: Feed a cat **+20**, Meet a cat **+10**, Post a cat **+15**, Grade a cat **+5**. The values are placeholders; read them from the server.
 - Close: tap outside, swipe down, or `xmark`.
 
 ## 12. Scan — camera — `50:499`
 
-- Full-screen cover. Clear-glass controls:
-  - close;
-  - flash;
+- The app's home and first screen (§3), full screen; over the tabs only for New post and "Report emergency". Clear-glass controls:
+  - on the home, "Feed and more" and "Collection" (§3); close only with photos taken or a case begun (over the tabs, always);
+  - "Auto" (automatic photos, §12a) and flash;
   - library thumbnail (PhotosPicker; a picked photo goes through the same recognition);
   - shutter (white disc, orange paw);
   - flip.
 - **No hint text.** Corner brackets do the talking.
   - Run Vision `VNRecognizeAnimalsRequest` on the preview, on device. It returns cat bounding boxes.
-  - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered.
+  - When a cat is found, the brackets spring to its box and turn **orange**. When there's no cat, they're white and centered. Green: see §12a.
   - Shutter is always enabled.
 - From a Missing case: a small glass capsule with the missing cat's name under the top row.
 
-## 12a. Scan — live recognition (the owner, 2026-12-02; no frame in the design)
+## 12a. Scan — live recognition and automatic photos (the owner, 2026-12-02, 2026-12-03 and 2026-12-08; no frame in the design)
 
-- While a cat is in the brackets and no photo is taken yet, a small clear-glass capsule sits just above the cat's box and moves with it.
-  - **"?"** while the app is unsure: fewer than three looks, a top guess still changing, no model, or no labeled cats.
-  - **"Simba?"** once the top guess has held for three updates: cover thumbnail, the name, "met 3×". Always with the question mark. Admins also see the similarity.
-- No confidence threshold. A steady top guess is the only rule; the model ranks, the member decides.
-- Tap the chip: the sheet of §13 on the live guess. "Not sure" takes the place of "Retake" and goes back to the camera.
-- Pointing sends nothing. The answer keeps about four frames of the live view as the encounter's photos, then §14.
-- No chip in case mode (red), in new-post mode, or once the photo strip has a photo.
+- While a cat is in the brackets, a clear-glass card sits just above the cat's box and moves with it. The accent is the photo, not the name.
+  - **Guess:** the guessed cat's cover, a rounded square of 96 pt. Under it, small, **"Simba?"**, always with the question mark; smaller, "met 3×".
+  - **Unsure:** the same card, same size, with a cat's outline where the photo will be and **"?"** under it: fewer than three looks, a top guess still changing, no model, or no labeled cats. A guess arrives with a cross-fade.
+  - **No number on the card for anyone.** Admins see the similarity in §13, as before.
+  - The card stays above the box, inside the safe area, clear of the top controls and of the shutter row and photo strip. The whole card is the tap target.
+  - VoiceOver: "Maybe Simba, met 3 times" or "A cat, not known yet". The caption follows Dynamic Type.
+- **Bracket colours** replace the number:
+  - white: looking, no cat;
+  - orange: a cat in view, guess not settled;
+  - green (system green): the top guess has held for three updates.
+  - The stroke grows slightly with the share of recent looks that agree. Green means the looks agree, not that the guess is right. No confidence threshold.
+  - Case mode stays red; new-post mode stays white and orange. Colour changes fade.
+- **Automatic photos.** The camera takes a photo by itself when a frame is worth keeping: the cat large and whole in the frame, sharp, and a new view (the phone turned around the cat, or the model sees a different view). The best frame of about a second; at most six per encounter.
+  - Feedback: a soft haptic, the thumbnail in the strip, a brief flash of the brackets. No sound.
+  - **Auto** switch in the top row beside the flash. On by default, remembered.
+  - Not while the shutter is held, not in case mode, not in new-post mode.
+  - Once per encounter, when two photos come from nearly the same place: "Walk around the cat" above the shutter, for a few seconds.
+  - The shutter is unchanged: tap for a photo, hold to record.
+- Tap the card: the sheet of §13 on the live guess.
+  - With photos in the strip (automatic or by hand): they are the encounter's photos, as after "Ready". "Retake" goes back to the camera.
+  - With none: "Not sure" takes the place of "Retake" and goes back to the camera; the answer keeps about four frames of the live view as the encounter's photos.
+- Pointing sends nothing. Automatic photos stay on the phone like any others until the member says which cat, then §14.
+- No card in case mode (red), in new-post mode, or while a hold records.
+- **In AR** (the owner, 2026-12-08: "like Pokémon Go: AR, real 3D"). The plain scan's back camera is ARKit world tracking, drawn by RealityKit, on phones that have it.
+  - **The card is in the room.** When the cat has a place there, the card floats over the cat in 3D: the cover on a rounded plane, **"Simba?"** and "met 3×" under it, light and readable in daylight. It always faces the camera, follows the cat smoothly, floats gently, scales in when it appears, and has a soft shadow on the ground.
+  - Same rules as the 2D card: always the question mark, no number for anyone, the same "unsure" card, the same tap, the same VoiceOver words.
+  - **Fallback:** with no place for the cat (tracking limited, no surface, the first second) the 2D card above the box, as before. The brackets stay 2D in both, with their colours.
+  - **Not AR:** the front camera, case mode, new-post mode, and phones without world tracking keep the plain camera. Flipping to the front camera leaves AR; flipping back returns to it.
+  - **No depth sensor.** Plain world tracking only; the place is for drawing and for the photo's angle, never for recognition.
+  - **Every photo keeps its angle around the cat:** azimuth from the encounter's first photo, elevation, distance. Automatic photos take "a new angle" as 25° of azimuth from every kept photo. Kept on the phone; not sent yet.
+  - **Caught.** On "Meet", where AR is still up behind the sheet, the camera returns for about a second: the card, with the chosen cat's name and no question mark, spins with a burst of sparks where the cat was; then §14. Reduce Motion: no spin, no sparks.
+  - Shutter: a full-resolution still; hold to record as before; the flash is the torch.
+  - The session pauses when Scan closes or the app leaves the screen.
 
 ## 13. Scan — which cat? — `50:523`
 
@@ -317,6 +378,15 @@ This is the heart of the app: **photo → see the cat → (maybe) post**.
 - The **encounter is recorded right away** (meeting counts without posting). A glass toast "🐾 Met +10" drops in at the top and fades after 2 s.
 - Same profile content as §7 (pills, About, poll if open, Met by with **You · Just now** first). The tab bar is **not** shown (modal flow).
 - Glass back circle top-leading → back to the candidates ("not this cat"). Map circle top-trailing.
+- **The unlock** (the owner, 2026-12-08: "like Pokémon Go, but for cats"; no frame in the design). When the cat said is not in the member's collection, the cat met opens with a full-screen moment over it, until a tap or a swipe:
+  - the screen dimmed to black, an orange glow behind;
+  - the cat's card (cover, radius 20, its name; solid, with an orange edge) spins in on a spring, a turn and a half about its upright axis in perspective (`rotation3DEffect`), its back the collection's "?" until it lands face up;
+  - as it lands, a burst of small stars and dots (`TimelineView` + `Canvas`) and the success haptic;
+  - **"New cat!"**, the name, **"8 of 24 collected"** with a bar, then each badge this meeting earns, "Achievement: High Five" (regular glass capsules), then "Tap to continue";
+  - Reduce Motion: no turn, no stars, no spring: the same words fade in (0.2 s).
+  - The phone decides, at "Meet": a cat neither in the collection it last read (`GET /me/cats`, read when Scan opens, on the home's camera once someone is signed in, and whenever the collection shows) nor said on this phone since is new. It never waits for the server. Offline since Scan opened, it cannot tell, and the cat met is as before.
+  - Display only: Meet and Done send what they sent. Reusable (`UnlockView`: the cat, its cover and the counts in), for any camera's own moment.
+- **A cat met again** gets a smaller touch instead: the toast says **"Met again · 3×"** (the count with this meeting), its paw bounces once with a light haptic. A badge it earns (Cat Whisperer, the tenth different day with one cat) comes as a second toast, "Achievement: Cat Whisperer".
 - Bottom bar, pinned: **Done** (large glass, 120 pt) + **Post** (large prominent orange, fills the rest, `plus`).
   - Done closes the flow.
   - Post → New post with the photo and the cat filled in.
@@ -410,6 +480,7 @@ Not designed yet — build plain placeholders titled with the screen name: repor
 
 - `xcodebuild test` is green. UI tests use these identifiers:
   - `tab.*`, `chrome.top`, `feed.switch`, `post.<id>`, `case.<id>`;
+  - `home.tabs`, `home.collection`, `home.camera` (§3);
   - `scan.candidate.<n>`, `scan.meet`, `met.post`, `met.done`;
   - `grade.track`, `newpost.post`.
 - Evidence comes from the iPhone 17 Pro simulator in Dark mode: `xcrun simctl io booted screenshot` / `recordVideo`.

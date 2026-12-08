@@ -3,8 +3,16 @@ import PhotosUI
 import SwiftUI
 import UIKit
 
-/// Scan (docs/ui-v4-spec.md, §12 to §16): a task over the tabs, with an
-/// end. The camera takes as many photos of one cat as the member likes,
+/// Scan (docs/ui-v4-spec.md, §12 to §16), and since 2026-12-08 the app's
+/// home: the first screen, open for anyone, with the tabs and the
+/// collection a tap away (`home`, Home.swift). A scan that ends there
+/// (Done, Post, a case sent, photos sent or left) leaves the camera fresh
+/// for the next cat. Opened over the tabs (a new post from "+", "Report
+/// emergency") it is still a task with an end, and its end is the tabs.
+/// On the home, signed out, the sign-in is asked for before a cat is
+/// collected, and "Ready" goes on after it.
+///
+/// The camera takes as many photos of one cat as the member likes,
 /// "Ready" asks "Which cat is it?" over the last one, with the model's
 /// three closest first, and "Meet" opens the cat met, where "Done" ends it
 /// with the meeting counted and "Post" goes on to the post.
@@ -22,18 +30,35 @@ import UIKit
 /// For whoever may open a case, "A cat needs help" on the camera (#221):
 /// the same camera and queue, then straight to the case form (Cases.swift).
 ///
-/// While the camera is on a cat and no photo is taken yet, a chip over the
-/// cat says which one the model thinks it is, always as a question
-/// (Live.swift). Pointing sends nothing; a tap on the chip opens "Which
-/// cat is it?" on that guess, and only the member's answer makes the live
-/// view's last frames the encounter's photos.
+/// While the camera is on a cat, a card over the cat shows which one the
+/// model thinks it is, its photo first, always as a question (Live.swift),
+/// and the camera takes a photo by itself when it has a good new view of
+/// the cat (Auto.swift; the "Auto" switch at the top turns that off).
+/// Pointing sends nothing: the camera's own photos are photos like the
+/// member's, not sent until the cat is said. A tap on the card opens
+/// "Which cat is it?" on that guess; with no photo taken yet, only the
+/// member's answer makes the live view's last frames the encounter's
+/// photos.
+///
+/// The plain scan's back camera is ARKit's where the phone has world
+/// tracking (ARCamera.swift; the owner, 2026-12-08): the cat gets a place
+/// in the room, the card is drawn there in 3D (ARCard.swift), and each
+/// photo keeps the angle around the cat it was taken from (Angle.swift),
+/// on the phone. The front camera, a case, a new post and UI tests keep
+/// AVFoundation's camera; `CameraModel` is asked the same things of both.
 struct ScanView: View {
     let world: World
     let session: Session
+    /// The app's home (Home.swift): the camera the app opens on. Nil when
+    /// Scan opens over the tabs, a task with an end.
+    let home: ScanHome?
     @ObservedObject private var outbox: Outbox
     @ObservedObject private var recognizer: Recognizer
-    @StateObject private var camera = CameraModel()
+    /// The home's is the app's, started with it; one over the tabs makes
+    /// its own.
+    @StateObject private var camera: CameraModel
     @StateObject private var live = LiveRecognition()
+    @StateObject private var auto = AutoShots()
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
 
@@ -70,6 +95,10 @@ struct ScanView: View {
     @State private var selected: String?
     /// The cat met, as its page has it; nil until read, and for a new cat.
     @State private var detail: CatDetail?
+    /// What saying the cat was for the member, told on the phone at "Meet"
+    /// (Unlock.swift); a first meeting's unlock, until it is tapped away.
+    @State private var meeting: Meeting = .unknown
+    @State private var unlock: Unlock?
     // The post.
     @State private var text = ""
     @State private var shareRegion = true
@@ -94,24 +123,42 @@ struct ScanView: View {
     /// The encounter this new post sent, once its photos are in the queue:
     /// a second "Post" goes on with it, never refused as another scan.
     @State private var composeSent: String?
-    // Live recognition: "Which cat is it?" opened from the chip, and the
+    // Live recognition: "Which cat is it?" opened from the card, and the
     // live view's frames, in memory until the member says which cat.
     @State private var fromLive = false
     @State private var liveFrames: [UIImage] = []
     @State private var liveTask: Task<Void, Never>?
+    /// The card's size as it is drawn, so it is kept clear of the controls
+    /// at any text size.
+    @State private var cardSize = LiveCard.about
+    /// The camera takes photos by itself (`AutoSwitch`): on unless the
+    /// member turned it off.
+    @State private var autoOn: Bool
+    /// From where around the cat each photo was taken, counted from the
+    /// encounter's first (Angle.swift): only ARKit's camera knows.
+    @State private var angles = Angles()
+    /// The answer's moment is playing in ARKit's picture (`celebrate`).
+    @State private var catching = false
+    /// The home's camera brought back what the last launch left, once the
+    /// queue was read and it was on the screen.
+    @State private var resumed = false
 
     /// `asCase`: opened by "Report emergency" on Feed's Help needed, in
     /// the case's mode from the start, as "A cat needs help" opens it; for
-    /// a member who may open a case alone.
-    init(world: World, session: Session, asCase: Bool = false, compose: Bool = false) {
+    /// a member who may open a case alone. `camera` and `home`: the app's
+    /// home, on the camera started with the app.
+    init(world: World, session: Session, asCase: Bool = false, compose: Bool = false, camera: CameraModel? = nil, home: ScanHome? = nil) {
         self.world = world
         self.session = session
+        self.home = home
+        _camera = StateObject(wrappedValue: camera ?? CameraModel())
         _outbox = ObservedObject(wrappedValue: world.outbox)
         _recognizer = ObservedObject(wrappedValue: world.recognizer)
         _alone = State(initialValue: asCase && session.me?.mayOpenCase == true)
         let composes = compose && !asCase
         _composing = State(initialValue: composes)
         _stage = State(initialValue: composes ? .compose : .camera)
+        _autoOn = State(initialValue: AutoSwitch.on(drawn: world.drawn))
     }
 
     var body: some View {
@@ -139,7 +186,9 @@ struct ScanView: View {
                     back: { backToWhich() },
                     done: { Task { await done() } },
                     post: { goPost() },
-                    openCase: { openCase() }
+                    openCase: { openCase() },
+                    meeting: meeting,
+                    unlock: $unlock
                 )
             case .post:
                 NewPostScreen(
@@ -257,9 +306,15 @@ struct ScanView: View {
             Task { await read(items) }
         }
         .onAppear {
-            world.places.start()
-            world.recognizer.prepare(admin: admin)
-            resume()
+            // The home's camera (Home.swift) has the place and the model
+            // started behind it once it is live, and brings back what the
+            // last launch left once the queue is read (below); a camera
+            // opened over the tabs does all three as it opens.
+            if home == nil {
+                world.places.start()
+                world.recognizer.prepare(admin: admin)
+                resume()
+            }
             if !world.drawn && stage == .camera {
                 camera.start()
             }
@@ -278,13 +333,33 @@ struct ScanView: View {
                 camera.stop()
             }
         }
+        .onChange(of: outbox.isOpen && scenePhase == .active) { _, now in
+            // The home's camera is up before the queue is read: a scan the
+            // last launch left half done, or photos left at "Which cat is
+            // it?", come back once it is, with the camera on the screen.
+            if now, home != nil, !resumed {
+                resumed = true
+                resume()
+            }
+        }
         .onDisappear {
             world.places.stop()
             stopLive()
             camera.stop()
         }
-        .task {
+        .task(id: home?.ready ?? true) {
+            // On the home, the cats are read once the camera is live and
+            // someone is signed in: never in its way, and never a call
+            // that can only be refused.
+            guard home?.ready ?? true else { return }
             await loadCats()
+        }
+        .task(id: home?.ready ?? true) {
+            // The member's collection, read before they say which cat, so
+            // the phone can tell a first meeting at once; on the home, as
+            // the cats are, once someone is signed in (it was read ahead).
+            guard home?.ready ?? true else { return }
+            await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)
         }
     }
 
@@ -299,7 +374,7 @@ struct ScanView: View {
     }
 
     private var whichShown: Binding<Bool> {
-        Binding(get: { stage == .which && caseDraft == nil }, set: { _ in })
+        Binding(get: { stage == .which && caseDraft == nil && !catching }, set: { _ in })
     }
 
     private var noteShown: Binding<Bool> {
@@ -316,15 +391,59 @@ struct ScanView: View {
         ZStack {
             if world.drawn || camera.state != .running {
                 still
+            } else if camera.ar {
+                // The plain scan's back camera, in ARKit: its picture,
+                // and the card in the room when the cat has a place
+                // there (ARCamera.swift).
+                SpacePreview(camera: camera, catFrame: $catFrame, face: spaceFace, photos: world.photos, tap: { openLive() })
+                    .ignoresSafeArea()
             } else {
                 CameraPreview(session: camera.session, catBox: camera.catBox, catFrame: $catFrame)
                     .ignoresSafeArea()
             }
             GeometryReader { geometry in
-                CatBrackets(frame: catFrame, size: geometry.size, alarm: alone)
-                if chipShown {
-                    liveChip
-                        .position(LiveChip.place(over: catFrame, in: geometry.size))
+                // White while looking, orange on a cat, green once the
+                // guess has held; red is a case's, whatever is seen.
+                CatBrackets(
+                    frame: catFrame,
+                    size: geometry.size,
+                    alarm: alone,
+                    settled: cardShown && guessed != nil,
+                    agreement: cardShown ? live.agreement : 0,
+                    pulse: auto.pulse
+                )
+                if cardShown && camera.anchored {
+                    // The card is in the room, over the cat (ARCard.swift).
+                    // Here is what VoiceOver reads and taps in its place.
+                    liveStandIn
+                        .position(
+                            LiveCard.place(
+                                over: catFrame,
+                                in: geometry.size,
+                                card: cardSize,
+                                top: roomAbove(geometry.safeAreaInsets.top),
+                                bottom: roomBelow(geometry.safeAreaInsets.bottom)
+                            )
+                        )
+                } else if cardShown {
+                    // No place for the cat in the room (no ARKit, tracking
+                    // limited, no surface found, the first second): the
+                    // card over its box, as ever.
+                    liveCard
+                        .onGeometryChange(for: CGSize.self) { proxy in
+                            proxy.size
+                        } action: { size in
+                            cardSize = size
+                        }
+                        .position(
+                            LiveCard.place(
+                                over: catFrame,
+                                in: geometry.size,
+                                card: cardSize,
+                                top: roomAbove(geometry.safeAreaInsets.top),
+                                bottom: roomBelow(geometry.safeAreaInsets.bottom)
+                            )
+                        )
                         .animation(.spring(response: 0.35, dampingFraction: 0.8), value: catFrame)
                 }
             }
@@ -352,7 +471,9 @@ struct ScanView: View {
                         stopRecording()
                         stage = .compose
                     }
-                } else {
+                } else if home == nil || alone || !shots.isEmpty {
+                    // On the home, Close is for photos taken or a case
+                    // begun: with neither, there is nothing to close.
                     circle("xmark", label: "Close", id: "scan.close") {
                         stopRecording()
                         if shots.isEmpty {
@@ -363,10 +484,24 @@ struct ScanView: View {
                         }
                     }
                 }
+                // The camera is the app's home: the rest of the app and the
+                // collection are one tap away, the photos taken kept here
+                // meanwhile. Not in a case, a task Close ends.
+                if let home, !alone {
+                    circle(HomeWords.appSymbol, label: HomeWords.app, id: "home.tabs") {
+                        stopRecording()
+                        home.go(.tabs)
+                    }
+                    circle(HomeWords.collectionSymbol, label: HomeWords.collection, id: "home.collection") {
+                        stopRecording()
+                        home.go(.collection)
+                    }
+                }
                 Spacer()
-                if caseMember && !alone && !composing && shots.isEmpty {
+                if caseMember && !alone && !composing && noneByHand {
                     Button {
                         world.trail.mark("case: started on its own")
+                        dropAuto()
                         alone = true
                     } label: {
                         Image(systemName: "cross.case.fill")
@@ -377,6 +512,16 @@ struct ScanView: View {
                     .glassEffect(.clear.interactive(), in: .circle)
                     .accessibilityLabel(CasesWords.start)
                     .accessibilityIdentifier("scan.case-start")
+                }
+                // "Auto": the camera takes photos of the cat by itself.
+                // Not for a case or a new post, whose photos are chosen.
+                if !alone && !composing && (world.drawn || camera.state == .running) {
+                    circle(autoOn ? "livephoto" : "livephoto.slash", label: autoOn ? "Automatic photos on" : "Automatic photos off", id: "scan.auto") {
+                        autoOn.toggle()
+                        AutoSwitch.keep(autoOn, drawn: world.drawn)
+                        world.trail.mark(autoOn ? "auto: turned on" : "auto: turned off")
+                    }
+                    .accessibilityHint("The camera takes a photo by itself when it has a good new view of the cat. Nothing is sent until you say which cat it is.")
                 }
                 if !world.drawn && camera.state == .running {
                     circle(camera.flashOn ? "bolt.fill" : "bolt.slash.fill", label: camera.flashOn ? "Flash on" : "Flash off", id: "scan.flash") {
@@ -391,6 +536,18 @@ struct ScanView: View {
             VStack(spacing: 18) {
                 if !shots.isEmpty {
                     strip
+                }
+                // Two automatic photos from nearly one place: once an
+                // encounter, for a few seconds.
+                if auto.hint && !alone && !composing {
+                    Text("Walk around the cat")
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .glassEffect(.clear, in: .capsule)
+                        .transition(.opacity)
+                        .accessibilityIdentifier("scan.auto-hint")
                 }
                 // A case's photos say so just above the shutter, where the
                 // eye is: at the top, under the close button, it read out
@@ -422,16 +579,32 @@ struct ScanView: View {
                 .padding(.horizontal, 32)
             }
             .padding(.bottom, 12)
+            .animation(.easeInOut(duration: 0.25), value: auto.hint)
         }
     }
 
     // ------------------------------------------------------------ live recognition
 
-    /// The camera with live recognition following it: on while it is
-    /// wanted, off the moment it is not or the camera leaves the screen.
+    /// The camera with live recognition and automatic photos following
+    /// it: each on while it is wanted, off the moment it is not or the
+    /// camera leaves the screen. The frames come while either wants them.
     private var liveCapture: some View {
         capture
             .onChange(of: liveWanted, initial: true) { _, wanted in
+                if wanted {
+                    live.start(trail: world.trail)
+                } else {
+                    live.stop(trail: world.trail)
+                }
+            }
+            .onChange(of: autoWanted, initial: true) { _, wanted in
+                if wanted {
+                    auto.start()
+                } else {
+                    auto.stop(trail: world.trail)
+                }
+            }
+            .onChange(of: liveWanted || autoWanted, initial: true) { _, wanted in
                 if wanted {
                     startLive()
                 } else {
@@ -442,69 +615,160 @@ struct ScanView: View {
                 // The cat left the view: what was held of it is dropped.
                 if gone {
                     live.lost()
+                    auto.lost()
                 }
+            }
+            .onChange(of: alone || composing, initial: true) { _, chosen in
+                // ARKit's camera is the plain scan's. A case's photos and
+                // a new post's are chosen ones: AVFoundation's, as ever.
+                camera.use(plain: !chosen, trail: world.trail)
+            }
+            .onChange(of: camera.ar) {
+                // Another camera: the box the last one saw is not its.
+                catFrame = nil
             }
             .onDisappear {
                 stopLive()
             }
     }
 
-    /// Live recognition runs only on the plain camera with nothing taken
-    /// yet: not for a case, not for a new post, not while photos are being
-    /// taken or a hold records, not with the app off the screen, and not
-    /// without a model.
+    /// Live recognition runs only on the plain camera: not for a case, not
+    /// for a new post, not while a hold records, not with the app off the
+    /// screen, and not without a model. It goes on once photos are taken:
+    /// their vectors join the guess.
     private var liveWanted: Bool {
-        stage == .camera && !alone && !composing && shots.isEmpty && !recording
+        stage == .camera && !alone && !composing && !recording
             && scenePhase == .active && recognizer.phase == .ready
             && (world.drawn || camera.state == .running)
     }
 
-    /// The chip is there while a cat is in view on the plain camera. With
-    /// no model it says "?" and a tap takes the photo itself. The drawn
-    /// camera has no cat to find: its chip is there once its model is.
-    private var chipShown: Bool {
-        guard !alone, !composing, shots.isEmpty, !recording else { return false }
+    /// The camera takes photos by itself only with "Auto" on, on the plain
+    /// camera: never for a case, never for a new post, never while a hold
+    /// records, never with the app off the screen. It needs no model.
+    private var autoWanted: Bool {
+        autoOn && stage == .camera && !alone && !composing && !recording
+            && scenePhase == .active
+            && (world.drawn || camera.state == .running)
+    }
+
+    /// The card is there while a cat is in view on the plain camera,
+    /// photos taken or not. With no model it says "?" and a tap takes the
+    /// photo itself. The drawn camera has no cat to find: its card is
+    /// there once its model is.
+    private var cardShown: Bool {
+        guard !alone, !composing, !recording else { return false }
         return world.drawn ? liveWanted : catFrame != nil
     }
 
-    private var liveChip: some View {
-        var guessed: Cat?
-        var score: Double?
-        if case .named(let catId, let close) = live.chip {
-            guessed = cats.first { $0.id == catId }
-            score = admin ? close : nil
-        }
-        return LiveChip(
-            cat: guessed,
-            met: guessed.map { recognizer.encounters(of: $0.id) } ?? 0,
-            score: score,
+    /// The cat the card shows: the steady top guess, when it is a cat
+    /// listed.
+    private var guessed: Cat? {
+        guard case .named(let catId) = live.card else { return nil }
+        return cats.first { $0.id == catId }
+    }
+
+    private var liveCard: some View {
+        let cat = guessed
+        return LiveCard(
+            cat: cat,
+            met: cat.map { recognizer.encounters(of: $0.id) } ?? 0,
             photos: world.photos,
             tap: { openLive() }
         )
     }
 
+    /// What the card in the room shows (ARCard.swift): the 2D card's own
+    /// guess, or "unsure"; nil when there is no card. The same cat, the
+    /// same count, and nothing else: no number goes to it.
+    private var spaceFace: CardFace? {
+        guard cardShown else { return nil }
+        let cat = guessed
+        return CardFace(
+            catId: cat?.id,
+            name: cat?.name,
+            met: cat.map { recognizer.encounters(of: $0.id) } ?? 0,
+            cover: cat.flatMap { $0.coverMedium ?? $0.cover }
+        )
+    }
+
+    /// While the card is in the room, what VoiceOver finds where the 2D
+    /// card would be: the same words and the same tap, and nothing drawn.
+    /// A finger's tap goes through it to the card itself.
+    private var liveStandIn: some View {
+        let cat = guessed
+        let met = cat.map { recognizer.encounters(of: $0.id) } ?? 0
+        return Color.clear
+            .frame(width: cardSize.width, height: cardSize.height)
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(LiveCard.spoken(cat?.name, guessed: cat != nil, met: met))
+            .accessibilityHint("Say which cat it is")
+            .accessibilityAction { openLive() }
+            .accessibilityIdentifier("scan.live")
+    }
+
+    /// What the card keeps clear of at the top: the round controls. An
+    /// island or a notch is at least 47 points, whatever the reader says.
+    private func roomAbove(_ inset: CGFloat) -> CGFloat {
+        max(inset, 47) + 8 + 44 + 12
+    }
+
+    /// And at the bottom: the shutter's row, the photo strip when there is
+    /// one, and the hint over it.
+    private func roomBelow(_ inset: CGFloat) -> CGFloat {
+        var room = max(inset, 34) + 12 + 84 + 16
+        if !shots.isEmpty {
+            room += 18 + 64
+        }
+        if auto.hint {
+            room += 18 + 44
+        }
+        return room
+    }
+
+    /// Whether every photo here is one the camera took by itself (or
+    /// there is none): nothing the member chose.
+    private var noneByHand: Bool {
+        shots.allSatisfy { auto.ids.contains($0.id) }
+    }
+
+    /// A case's photos are the ones taken for it: what the camera took by
+    /// itself before goes, never sent.
+    private func dropAuto() {
+        let before = shots.count
+        shots.removeAll { auto.ids.contains($0.id) }
+        if before > shots.count {
+            world.trail.mark("auto: \(before - shots.count) photos dropped for a case")
+        }
+        auto.fresh()
+    }
+
+    /// The frames start: from the camera while a cat is found in them, or
+    /// drawn ones from the stand-in camera.
     private func startLive() {
-        live.start(trail: world.trail)
         if world.drawn {
             // The stand-in camera: a drawn cat in the middle, looked at
-            // until the stand-in model's guess is steady.
+            // until the stand-in model's guess is steady and, with
+            // automatic photos on, one has been taken.
             liveTask?.cancel()
             liveTask = Task {
                 for number in 0..<20 {
-                    guard !Task.isCancelled, live.chip == .unsure, let picture = DrawnPhotos.draw("live").cgImage else { return }
+                    guard !Task.isCancelled, live.card == .unsure || auto.waiting, let picture = DrawnPhotos.draw("live").cgImage else { return }
                     let frame = LiveFrame(
                         crop: picture,
                         whole: picture,
+                        sharp: 0,
                         box: CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
                         at: Double(number) * CatWatcher.liveEvery
                     )
-                    await live.saw(frame, recognizer: world.recognizer, cats: Set(cats.map(\.id)))
+                    await weigh(frame)
                     try? await Task.sleep(for: .seconds(CatWatcher.liveEvery))
                 }
             }
         } else {
             camera.startLive { frame in
-                await live.saw(frame, recognizer: world.recognizer, cats: Set(cats.map(\.id)))
+                await weigh(frame)
             }
         }
     }
@@ -514,17 +778,79 @@ struct ScanView: View {
         liveTask = nil
         camera.stopLive()
         live.stop(trail: world.trail)
+        auto.stop(trail: world.trail)
     }
 
-    /// A tap on the chip: "Which cat is it?" over the live guess as it
-    /// stood, made before the member says anything. Nothing is written or
-    /// sent here: the frames stay in memory until the answer (`keepLive`).
-    /// With no frames held (no model, or it has not looked yet) the tap
-    /// takes one photo and goes on as "Ready" does.
+    /// One live frame. The model looks at it for the card's guess, ranked
+    /// with the photos already taken; then it is weighed as a photo the
+    /// camera might take by itself. Each does nothing when it is off.
+    private func weigh(_ frame: LiveFrame) async {
+        let vector = await live.saw(frame, recognizer: world.recognizer, cats: Set(cats.map(\.id)), taken: shots.map(\.id))
+        let room = shots.count < ScanFlow.photoLimit
+        guard let shot = await auto.saw(frame, vector: vector, holding: pressing || working, room: room, vet: !world.drawn) else { return }
+        keepAuto(shot)
+    }
+
+    /// The camera chose a frame: it becomes a photo as a recorded hold's
+    /// frames do, an upright JPEG no larger than any photo sent, and joins
+    /// the scan's photos. Nothing is sent: it waits, as they all do, for
+    /// the member to say which cat. A soft tap of the phone, the photo in
+    /// the strip and a flash of the brackets say it was taken; a video
+    /// frame makes no sound.
+    private func keepAuto(_ shot: AutoShots.Shot) {
+        let image = shot.image
+        let place = world.places.fix
+        let at = world.now()
+        Task {
+            let made = await Task.detached(priority: .utility) {
+                Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
+            }.value
+            // Only onto the plain camera it was taken on.
+            guard let made, stage == .camera, !alone, !composing, shots.count < ScanFlow.photoLimit else { return }
+            // From where around the cat, when ARKit's camera had it
+            // placed: said only now that the photo is kept, so the
+            // encounter's zero is a photo it has.
+            let angle = angles.of(shot.stance)
+            let around = ShotAngle.words(angle)
+            shots.append(made.at(angle))
+            auto.joined(made.id)
+            UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+            lookAtShots()
+            let seen = shot.looks.map { ", looks \($0)" } ?? ""
+            world.trail.mark("auto: took a photo (\(shot.why.words)\(around)), the cat \(shot.share)% of the frame, sharpness \(shot.sharp)\(seen)")
+        }
+    }
+
+    /// While the camera is on the cat, the photos taken are looked at as
+    /// they come, so the card's guess is ranked with them. Not during a
+    /// hold: its frames are looked at with "Ready", as ever.
+    private func lookAtShots() {
+        guard recognizer.phase == .ready, !recording, stage == .camera, !alone, !composing else { return }
+        world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
+    }
+
+    /// A tap on the card: "Which cat is it?" over the live guess as it
+    /// stood, made before the member says anything. With photos taken,
+    /// by the camera or by hand, they are the encounter's photos and the
+    /// tap is "Ready" on that guess (`readyLive`). With none, nothing is
+    /// written or sent here: the frames stay in memory until the answer
+    /// (`keepLive`). With no frames held either (no model, or it has not
+    /// looked yet) the tap takes one photo and goes on as "Ready" does.
     private func openLive() {
         guard stage == .camera, !working else { return }
+        // Signed out, on the home: the sign-in first, then the card's tap.
+        if let home, !session.signedIn {
+            home.signIn(.collect) {
+                openLive()
+            }
+            return
+        }
         let held = live.take()
-        world.trail.mark("live: chip tapped, \(held.frames.count) frames, a guess from \(held.vectors) vectors")
+        world.trail.mark("live: card tapped, \(held.frames.count) frames, a guess from \(held.vectors) vectors")
+        guard shots.isEmpty else {
+            readyLive(held.guess)
+            return
+        }
         guard !held.frames.isEmpty else {
             shootAndReady()
             return
@@ -535,10 +861,30 @@ struct ScanView: View {
         guess = held.guess
         guessing = false
         selected = held.guess?.shownIds.first
+        camera.linger()
         stage = .which
     }
 
-    /// The chip tapped with nothing held: a photo as the shutter takes it,
+    /// The card tapped with photos taken: "Ready" for them, kept as the
+    /// scan's draft as "Ready" keeps them, with the guess the card stood
+    /// on, which was ranked from the live view and these photos together.
+    /// With no guess it is "Ready" itself.
+    private func readyLive(_ stood: Guess?) {
+        guard let stood else {
+            ready()
+            return
+        }
+        world.trail.mark("scan: ready from the card, \(shots.count) photos")
+        outbox.keepDraft(shots)
+        hero = shots.last.flatMap { UIImage(data: $0.jpeg) } ?? shots.last?.thumb
+        guess = stood
+        guessing = false
+        selected = stood.shownIds.first
+        camera.linger()
+        stage = .which
+    }
+
+    /// The card tapped with nothing held: a photo as the shutter takes it,
     /// then "Ready".
     private func shootAndReady() {
         let place = world.places.fix
@@ -557,6 +903,7 @@ struct ScanView: View {
                 note = "The camera gave no photo. Try again."
                 return
             }
+            let stance = camera.stood
             let made = await Task.detached(priority: .userInitiated) {
                 Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
             }.value
@@ -566,8 +913,10 @@ struct ScanView: View {
                 return
             }
             guard stage == .camera else { return }
-            shots.append(made)
-            world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")")
+            // Its angle, now that it is kept.
+            let angle = angles.of(stance)
+            shots.append(made.at(angle))
+            world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")\(ShotAngle.words(angle))")
             ready()
         }
     }
@@ -590,7 +939,7 @@ struct ScanView: View {
         world.trail.mark("live: kept \(made.count) frames")
     }
 
-    /// "Not sure" on a guess opened from the chip: back to the camera, and
+    /// "Not sure" on a guess opened from the card: back to the camera, and
     /// nothing of the live view is kept.
     private func leaveLive() {
         world.trail.mark("live: not sure, nothing kept")
@@ -773,7 +1122,9 @@ struct ScanView: View {
                 .onChanged { _ in pressBegan() }
                 .onEnded { _ in pressEnded() }
         )
-        .sensoryFeedback(.impact(weight: .medium), trigger: shots.count)
+        // The member's own photos: the camera's are felt more softly
+        // (`keepAuto`).
+        .sensoryFeedback(.impact(weight: .medium), trigger: shots.filter { !auto.ids.contains($0.id) }.count)
         .sensoryFeedback(.start, trigger: recording)
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
@@ -896,14 +1247,25 @@ struct ScanView: View {
 
     private func keep(_ image: UIImage, place: Fix?, at: Date) {
         working = true
+        // From where around the cat it was taken, when ARKit's camera
+        // took it with the cat placed (`CameraModel.stood`): kept with
+        // the photo, on the phone.
+        let stance = camera.stood
         Task {
             let made = await Task.detached(priority: .userInitiated) {
                 Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)
             }.value
             working = false
             if let made {
-                shots.append(made)
-                world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")")
+                // Its angle is said only now that the photo is kept: the
+                // encounter's zero is never a photo that was dropped.
+                let angle = angles.of(stance)
+                shots.append(made.at(angle))
+                // Its view is one the camera need not take again, and
+                // the card's guess takes it in.
+                auto.noted(stance)
+                lookAtShots()
+                world.trail.mark("scan: took a photo\(place == nil ? ", no place yet" : "")\(ShotAngle.words(angle))")
             } else {
                 note = "The photo could not be made into a JPEG. Take it again."
             }
@@ -955,22 +1317,34 @@ struct ScanView: View {
     /// them as "Not sure".
     private var frozen: some View {
         ZStack {
-            Color.black
-                .overlay {
-                    if let hero {
-                        Image(uiImage: hero)
-                            .resizable()
-                            .scaledToFill()
+            if catching {
+                // The answer's moment: ARKit's picture again, and in it
+                // the card turning where the cat was (`celebrate`).
+                SpacePreview(camera: camera, catFrame: $catFrame, photos: world.photos, still: true)
+                    .ignoresSafeArea()
+            } else {
+                Color.black
+                    .overlay {
+                        if let hero {
+                            Image(uiImage: hero)
+                                .resizable()
+                                .scaledToFill()
+                        }
                     }
-                }
-                .clipped()
-                .ignoresSafeArea()
+                    .clipped()
+                    .ignoresSafeArea()
+            }
+        }
+        .onDisappear {
+            // The question is over, answered or not: ARKit's session,
+            // kept behind it for the answer's moment, is let go.
+            camera.letGo()
         }
         .overlay(alignment: .top) {
             HStack {
                 Spacer()
                 if outbox.flow == nil && fromLive {
-                    // Opened from the chip: the way back keeps nothing.
+                    // Opened from the card: the way back keeps nothing.
                     Button {
                         leaveLive()
                     } label: {
@@ -1008,6 +1382,8 @@ struct ScanView: View {
             }
             .padding(.horizontal, 20)
             .padding(.top, 8)
+            .opacity(catching ? 0 : 1)
+            .allowsHitTesting(!catching)
         }
     }
 
@@ -1021,6 +1397,15 @@ struct ScanView: View {
             stage = .compose
             return
         }
+        // Signed out, on the home (it opens for anyone): a cat met is
+        // counted to an account, so "Sign in to collect this cat" comes
+        // first, and Ready goes on once someone is signed in.
+        if let home, !session.signedIn {
+            home.signIn(.collect) {
+                ready()
+            }
+            return
+        }
         if alone {
             Task { await sendForCase() }
             return
@@ -1031,6 +1416,9 @@ struct ScanView: View {
         world.recognizer.look(shots.map { (id: $0.id, jpeg: $0.jpeg) })
         guess = nil
         selected = nil
+        // ARKit's camera stays up a while behind the question, looking
+        // at nothing, for the answer's moment (`celebrate`).
+        camera.linger()
         stage = .which
         Task { await makeGuess(photoIds: shots.map(\.id)) }
     }
@@ -1058,7 +1446,7 @@ struct ScanView: View {
         }
         let found = await recognizer.guess(photoIds: photoIds, cats: Set(cats.map(\.id)))
         guessing = false
-        // A guess opened from the chip stays as it stood when it was tapped.
+        // A guess opened from the card stays as it stood when it was tapped.
         guard stage == .which || stage == .compose, !fromLive, let found else { return }
         guess = found
         if selected == nil {
@@ -1125,10 +1513,36 @@ struct ScanView: View {
         guard ok else { return }
         world.trail.mark("scan: cat chosen")
         detail = nil
+        // First or again, from what the phone read before this answer:
+        // nothing waits for the server, and nothing more is sent.
+        meeting = CollectionMemory.shared.meeting(
+            cat,
+            encounterId: outbox.flow?.encounterId ?? "",
+            cats: cats,
+            member: session.me?.userId,
+            now: world.now()
+        )
+        unlock = meeting.unlock
+        // ARKit's "caught" moment first, then the cat met with its unlock.
+        await celebrate(cat)
         stage = .met
         if let read = try? await world.backend.cat(id: cat.id) {
             detail = read
         }
+    }
+
+    /// The cat is said. Where ARKit's camera is still up behind the
+    /// question, its picture comes back for a second with the card in
+    /// it, that cat on it, turning with a burst of sparks where the cat
+    /// was (ARCard.swift); then on to the cat met, as ever. The photos
+    /// are in the queue by now. With any other camera there is no
+    /// moment, and this returns at once.
+    private func celebrate(_ cat: Cat) async {
+        guard camera.lingers else { return }
+        catching = true
+        let face = CardFace(catId: cat.id, name: cat.name, met: 0, cover: cat.coverMedium ?? cat.cover, said: true)
+        await camera.caught(face, photos: world.photos)
+        catching = false
     }
 
     private func newCat(_ proposal: ScanFlow.Proposal) async {
@@ -1161,8 +1575,15 @@ struct ScanView: View {
         stage = .which
     }
 
-    /// Closed with photos and no cat said: they go, as "Not sure".
+    /// Closed with photos and no cat said: they go, as "Not sure". Signed
+    /// out, on the home, once someone is signed in.
     private func sendUnsure() async {
+        if let home, !session.signedIn {
+            home.signIn(.send) {
+                Task { await sendUnsure() }
+            }
+            return
+        }
         let ok = await commit { flow in
             flow.catId = nil
             flow.catName = nil
@@ -1398,7 +1819,8 @@ struct ScanView: View {
         }
     }
 
-    /// Scan ends: the flow leaves the screen (what it queued goes on), and
+    /// Scan ends: the flow leaves the screen (what it queued goes on). On
+    /// the home the camera stays, fresh, for the next cat; over the tabs,
     /// the tabs are back.
     private func close() {
         if outbox.flow != nil {
@@ -1409,7 +1831,35 @@ struct ScanView: View {
         shots = []
         liveFrames = []
         fromLive = false
-        dismiss()
+        if home != nil {
+            fresh()
+        } else {
+            dismiss()
+        }
+    }
+
+    /// The home's camera after a scan: as it opens, for the next cat. What
+    /// the scan held on screen goes; what it queued goes on.
+    private func fresh() {
+        stopRecording()
+        alone = false
+        caseDraft = nil
+        hero = nil
+        guess = nil
+        guessing = false
+        selected = nil
+        detail = nil
+        meeting = .unknown
+        unlock = nil
+        text = ""
+        shareRegion = true
+        excluded = []
+        auto.fresh()
+        // Another encounter: its first photo is its own zero.
+        angles = Angles()
+        catching = false
+        stage = .camera
+        world.trail.mark("scan: the camera again")
     }
 }
 

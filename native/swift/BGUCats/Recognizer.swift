@@ -6,7 +6,8 @@ import Foundation
 /// member says which cat it was, and their answer, with what was shown,
 /// is how the model is scored. While the camera is on a cat it also looks
 /// at the live view (`glance`, `rank`; Live.swift), for a guess the member
-/// confirms.
+/// confirms; the photos taken meanwhile are looked at as they come, and
+/// their vectors join that guess (`seen`).
 ///
 /// It matches against the labeled photos' vectors for its own version,
 /// which every phone downloads (`GET /api/recognition/vectors`): numbers,
@@ -60,12 +61,21 @@ final class Recognizer: ObservableObject {
     private var failedAt: Date?
     private var learning: Task<Void, Never>?
     private var learnedAt: Date?
+    /// When an admin's phone last shared the vectors nobody had made.
+    private var taughtAt: Date?
+    /// The account was found to be an admin's: kept, so the phone teaches
+    /// once the model has loaded and any read under way has ended, even if
+    /// it was asked while either was going on.
+    private var adminAsked = false
     /// Each photo's vector, by its id, for this run only: never written
     /// to the phone.
     private var vectors: [String: Task<[Float]?, Never>] = [:]
     /// How long each photo took, in milliseconds: said once per guess, not
     /// once per photo, so the trail's eighty lines keep the rest.
     private var took: [String: (read: Int, all: Int)] = [:]
+    /// The vectors already made, by their photo's id: what the live guess
+    /// reads without waiting (`seen`). For this run only, as `vectors`.
+    private var finished: [String: [Float]] = [:]
 
     init(source: ModelSource, backend: Backend, photos: Photos, trail: Trail) {
         self.source = source
@@ -101,6 +111,11 @@ final class Recognizer: ObservableObject {
     /// Mode, so the model's files may come over it, and at once, not a
     /// minute on.
     func prepare(admin: Bool, anyway: Bool = false) {
+        // Kept for whenever the model can act on it: an ask that comes
+        // while the model still loads or reads is never dropped.
+        if admin {
+            adminAsked = true
+        }
         if loading == nil {
             if !anyway, let failedAt, Date().timeIntervalSince(failedAt) < Recognizer.retry {
                 return
@@ -113,7 +128,7 @@ final class Recognizer: ObservableObject {
                 case .ready(let made):
                     self.engine = made
                     self.phase = .ready
-                    self.learn(admin: admin)
+                    self.learn(admin: self.adminAsked)
                     return made
                 case .lowData(let bytes):
                     self.loading = nil
@@ -128,7 +143,7 @@ final class Recognizer: ObservableObject {
                 }
             }
         } else if engine != nil {
-            learn(admin: admin)
+            learn(admin: adminAsked)
         }
     }
 
@@ -155,6 +170,7 @@ final class Recognizer: ObservableObject {
                     return nil
                 }
                 self.took[shot.id] = (read, SiteModel.ms(since: began))
+                self.finished[shot.id] = vector
                 return vector
             }
         }
@@ -216,6 +232,13 @@ final class Recognizer: ObservableObject {
         return try? await engine.embed(pixels)
     }
 
+    /// Live recognition: the vectors already made of these photos, in
+    /// their order (`look` makes them). It waits for none and makes none:
+    /// a photo still being looked at is not there yet.
+    func seen(_ photoIds: [String]) -> [[Float]] {
+        photoIds.compactMap { finished[$0] }
+    }
+
     /// Live recognition: the ranking for the vectors of a cat in view, over
     /// the cats listed, as `guess` ranks an encounter's photos; nil with no
     /// model, nothing learned or no cat listed. It ranks and decides
@@ -252,16 +275,29 @@ final class Recognizer: ObservableObject {
 
     private func learn(admin: Bool) {
         guard let engine, learning == nil else { return }
-        if let learnedAt, Date().timeIntervalSince(learnedAt) < Recognizer.refresh {
-            return
-        }
+        let now = Date()
+        let readDue = learnedAt.map { now.timeIntervalSince($0) >= Recognizer.refresh } ?? true
+        // Teaching keeps its own time: the model starts behind the camera
+        // before the account is read, so a phone first learns as a member
+        // and must still teach once it is known to be an admin's, not five
+        // minutes later (the reviewer, #262).
+        let teachDue = admin && (taughtAt.map { now.timeIntervalSince($0) >= Recognizer.refresh } ?? true)
+        guard readDue || teachDue else { return }
         learning = Task {
-            await read(engine)
-            if admin {
-                await teach(engine)
+            if readDue {
+                await read(engine)
+                learnedAt = Date()
             }
-            learnedAt = Date()
+            if teachDue {
+                await teach(engine)
+                taughtAt = Date()
+            }
             learning = nil
+            // Known to be an admin's phone while this read as a member's:
+            // it teaches now, not at the next start (the reviewer, #263).
+            if adminAsked && !teachDue {
+                learn(admin: true)
+            }
         }
     }
 

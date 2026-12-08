@@ -511,6 +511,18 @@ was built.
   difference; it only reads (`docs/deploy.md`, "Post-deploy checks").
   `tests/app/test_recount.py`: nothing differs after meeting, posting,
   feeding, relabeling and removing; a counter changed by hand is named.
+- **The collection's badges, built 2026-12-08** (the owner: "they
+  gather as many cats as they can, and they get achievements for
+  that"): Meet-Cute, High Five, Purrfect Ten and Clowder Keeper at 1,
+  5, 10 and 25 cats met (`cats` in the rules file), kept by the events
+  Lambda with the other encounter badges from the same cats as the
+  `MET#` items, so the badges and the collection never disagree and a
+  label or a rejection takes one back; Every Whisker, every cat the
+  campus lists, worked out by `GET /achievements` when asked, as Dean's
+  List is. A person who met cats before holds the milestones from
+  their next encounter's recount on, and `scripts/recount.py` names
+  them until then. The Swift app shows a milestone the moment a cat is
+  unlocked (`native/swift/README.md`, "The unlock").
 
 ### B8. Reports, blocks, bans, the desk's tools
 

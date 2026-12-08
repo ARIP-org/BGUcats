@@ -20,8 +20,9 @@ struct CatsView: View {
     @StateObject private var model: CatsModel
     @StateObject private var collection: CollectionModel
     @State private var search = ""
-    /// All cats, or the member's collection.
-    @State private var showing: CatsShowing = .all
+    /// All cats, or the member's collection: all cats from Feed's circle,
+    /// the collection from the camera's (Home.swift).
+    @State private var showing: CatsShowing
     /// Nil until chosen: the first of `offered`, "Most met".
     @State private var sort: CatSort?
     @FocusState private var searching: Bool
@@ -30,12 +31,13 @@ struct CatsView: View {
     /// of that stack, with no stack of its own.
     let embedded: Bool
 
-    init(world: World, session: Session, embedded: Bool = false) {
+    init(world: World, session: Session, embedded: Bool = false, showing: CatsShowing = .all) {
         self.world = world
         self.session = session
         self.embedded = embedded
+        _showing = State(initialValue: showing)
         _model = StateObject(wrappedValue: CatsModel(world: world))
-        _collection = StateObject(wrappedValue: CollectionModel(world: world))
+        _collection = StateObject(wrappedValue: CollectionModel(world: world, session: session))
     }
 
     var body: some View {
@@ -156,6 +158,8 @@ struct CatsView: View {
                 }
             }
             .refreshable {
+                // A pull reads anew, never what the start read ahead.
+                world.backend.forgetReadAhead()
                 await model.refresh()
                 if showing == .collected {
                     await collection.refresh()

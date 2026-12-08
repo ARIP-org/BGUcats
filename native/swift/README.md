@@ -4,9 +4,12 @@ The member app rewritten for iPhone (`docs/ROADMAP.md`, 2g). **It is what
 TestFlight gets** (the owner, 2026-11-23): unfinished, in the same app as
 the packed one it replaces (`native/ios/`), so every screen is seen on
 the phone as it lands. **It is being redrawn to the owner's v4 design**
-(`docs/ui-v4-spec.md`, 2026-12-01): three tabs, Feed, Scan and Social,
-the system's own bar tinted orange; Scan opens over everything as a task
-with an end; the cats' gallery is pushed from Feed, and Social holds the
+(`docs/ui-v4-spec.md`, 2026-12-01). **It opens on the camera** (the
+owner, 2026-12-08: no loading screen, the camera at once, and the loop
+of Pokémon Go for cats): the camera is the home, with the tabs and the
+collection a tap away (`Home.swift`). Three tabs, Feed, Scan and Social,
+the system's own bar tinted orange, where Scan brings the camera back;
+the cats' gallery is pushed from Feed, and Social holds the
 member's bar, achievements, the global top of every member by points and
 the member's posts, with Profile and a person's page pushed from it
 (friends went, the owner's word of 2026-12-02). Built so far: the frame, signing in, Home (Feed, v4:
@@ -19,7 +22,8 @@ Help needed (every open case, as emergency cards, with "I can help"), Scan a
 cat (v4: a live camera that takes as many photos of one cat as the
 member likes, "Ready", "Which cat is it?" with the model's three
 closest, the best chosen first, "New cat" and "Browse all", the cat met
-with "Done" or "Post", and the post), Cats (v4: the
+with "Done" or "Post", opening with the unlock when the cat is new to
+the member, and the post), Cats (v4: the
 gallery in two columns of masonry with its sort menu, "Collected", the
 member's collection, every cat a slot filled once met, and a cat's page:
 the cover, likes and GPA pills, About, "I fed this cat", the name poll
@@ -43,9 +47,10 @@ updates and the messages; an admin's "Close…").
 | `Auth.swift` | signing in: PKCE, the tokens in the keychain, renewing them |
 | `Backend.swift` | the member API, and the made-up one UI tests get |
 | `Models.swift` | what the API answers with, read field by field |
-| `Session.swift` | who is signed in, whether the app has started, and the terms first |
+| `Session.swift` | who is signed in, the account kept on the phone for the next launch (`KeptAccount`), and the terms first |
 | `Terms.swift` | the terms' words and their dialog |
-| `RootView.swift` | the first screen by state, and the tabs |
+| `Home.swift` | the home: the camera the app opens on, the tabs and the collection a tap away, the sign-in sheet over it, and what loads behind the camera once it is live |
+| `RootView.swift` | the root (the home), the tabs, and what stands in for them while the account cannot be shown |
 | `TabBarMotion.swift` | the tab bar's motion: shrunk as a page scrolls down, grown again as soon as it scrolls up |
 | `SocialView.swift` | Social, the third tab: the member's bar (the tab bar's glass capsule, across the screen), the achievements card and its pop-up, the global top (`TopModel`), My posts as a grid |
 | `ProfileView.swift`, `MyPostsView.swift` | Profile: the photo, the name, the username, the counters (Cats, Posts), Cats met, My proposals and the cases, the settings (Language, Appearance, Privacy with Blocked people, App info), Sign out, Delete account; and the member's own posts |
@@ -53,13 +58,14 @@ updates and the messages; an admin's "Close…").
 | `PersonView.swift`, `People.swift` | a person's page, with Block and Report; and what a block or an unblock tells the rest of the app (`People`), the confirmation and the report sheet (`PersonDialogs`), and their words |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
-| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets, and the frames live recognition looks at |
+| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets (white, orange, green; red for a case), and the frames live recognition looks at and automatic photos are chosen from. `CameraModel` is asked the same things whichever camera is up: AVFoundation's here, or ARKit's |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
-| `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens |
+| `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens (the sign-in a sheet over the camera, titled by what it is asked for) |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
 | `CaseView.swift` | the Emergency case page, one for every member (H7): its menu, map, updates, messages and pinned actions; an admin's "Close…" |
 | `CatsView.swift`, `CatView.swift` | Cats: the gallery, and a cat's page pushed on the tab's stack |
-| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats", the slots, and their words |
+| `CollectionView.swift` | the collection under the gallery's "Collected": the cats met (`GET /me/cats`) joined with every cat, "N of M cats" and its bar, the slots, the shine of a cat just unlocked, and their words |
+| `Unlock.swift` | the unlock: what the phone knows of the collection and how it tells a first meeting (`CollectionMemory`), the badges a meeting earns that it can tell at once (`MeetingBadges`), and the moment itself (`UnlockView`: the card spinning in, the stars, the words), shown from anywhere |
 | `CampusMap.swift`, `MapView.swift` | the map: what it shows (the places, their cats, which is chosen, its words) with no MapKit, and the MapKit view drawn over it |
 | `NamePoll.swift` | the name poll on a cat's page: voting, taking a vote back, suggesting a name |
 | `FeedingView.swift` | a cat's page's feeding card ("Last fed …", "I fed this cat") and its sheet, and their words |
@@ -75,8 +81,12 @@ updates and the messages; an admin's "Close…").
 | `Trail.swift` | the app's own account of what it did |
 | `Recognition.swift` | recognition with no model: the guess and its ranking (the web app's), the vectors as the server keeps them, the manifest's part for this app, the self-test's inputs, and a photo made into the model's pixels |
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
-| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready", the shared vectors, an admin's phone making the missing ones, and the guess |
-| `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a name (a steady top guess), and the chip over the cat |
+| `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready" (and as they are taken while the camera is on the cat), the shared vectors, an admin's phone making the missing ones, and the guess |
+| `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a guess (a steady top guess), how much the looks agree, and the card over the cat, its photo first |
+| `Auto.swift` | automatic photos on Scan's camera: the rules for a frame worth keeping (size, sharpness, a new angle or a new view, the best of a second, six at most), the angle as the camera's place around the cat or, without one, how far the phone has turned (Core Motion), Vision's look at the picture, and the "Auto" switch |
+| `ARCamera.swift` | the plain scan's back camera in ARKit: the world-tracking session and its frames (`SpaceRig`), the cat's place in the room, the full-resolution still and the torch, the view RealityKit draws (`SpaceCamera`, `SpacePreview`), and what the trail is told |
+| `ARCard.swift` | the guess card in the room: what it shows (`CardFace`), its pictures (`CardArt`), its entities and how they move (`SpaceCard`: facing the camera, floating, growing in, the answer's turn and sparks) |
+| `Angle.swift` | each photo's angle around the cat: where the camera stood (`Stance`), the angle a photo keeps (`ShotAngle`: azimuth from the encounter's first photo, elevation, distance), and an encounter's count of them (`Angles`) |
 
 | | |
 |---|---|
@@ -159,7 +169,8 @@ defined, one iOS version, nothing that signs.
   On a slow Mac the every-screen walk ran 9 min 50 s and the account's
   9 min 30 s (#180, 2026-11-30), so Achievements and their failure are
   launches of their own (`testAchievementsIn…`: `achievementsLaunch`,
-  `achievementsFailed`), and My proposals launches after Scan a cat's
+  `achievementsFailed`, and since 2026-12-08 the unlock's, `unlockLaunch`),
+  and My proposals launches after Scan a cat's
   (`myProposalsLaunch`): the two shortest pairs. Cases are a pair of
   their own (`testCasesIn…`, #201), five launches each since #230, and
   so is the Emergency case page (`testEmergencyCaseIn…`, H7, in place of
@@ -190,6 +201,11 @@ defined, one iOS version, nothing that signs.
   /me/cats` say so alike, so the collection is "1 of 3 cats"), and the
   third has no name, place, coat, description, grade or meeting), and pictures that are drawn
   (`DrawnPhotos`), so two pictures of one screen are the same picture.
+  The account kept between launches is kept in memory (`MemoryAccount`),
+  so every launch reads it as a first one would. Every launch opens on
+  the camera, as the app does (2026-12-08): a part of the walk that wants
+  the tabs reaches them by its "Feed and more" circle (`toTabs`, which
+  `tabButton` goes through), and the warm-up waits for the shutter.
   `-signedOut` starts it with nobody signed in, `-termsRequired` with
   the terms not accepted, `-termsChanged` with terms that changed after
   the account was read (the first like is refused). On Scan a cat the camera
@@ -233,7 +249,10 @@ defined, one iOS version, nothing that signs.
 - **A screen not built says so** (`NotBuiltYet`), and never looks
   broken: the owner is using this app while it is being written.
 - **The privacy manifest** (`BGUCats/PrivacyInfo.xcprivacy`) says what
-  the app reads and sends. Today: the trail in UserDefaults; and, since
+  the app reads and sends. Today: the trail, the "Auto" switch and the
+  account as it was last read (`KeptAccount`, since 2026-12-08: what the
+  screens draw, never a token) in UserDefaults, the one API with a
+  reason given; and, since
   it signs in, the account (email, name, user id), what a person does (a
   like), and the servers' counters and logs; since Scan a cat, photos
   and the precise place a photo was taken; whom a person blocked
@@ -250,10 +269,12 @@ defined, one iOS version, nothing that signs.
   `org.arip.bgucats://signin`. Never in a web view: Google refuses that.
   The tokens are in the keychain, on this phone only. Signing out forgets
   them and stays in the app.
-- **A sign-in that ends puts the sign-in screen up.** When the API
-  answers 401, or Cognito refuses to renew (400, 401), the tokens go and
-  the session is told (`Gate.onEnded`), so nobody is left on a feed whose
-  every tap fails. A 429 or a 5xx from Cognito, or no connection, ends
+- **A sign-in that ends brings the camera back with the sign-in sheet
+  up.** When the API answers 401, or Cognito refuses to renew (400,
+  401), the tokens go and the session is told (`Gate.onEnded`), so
+  nobody is left on a feed whose every tap fails: the tabs go with the
+  account, and the sheet says why. A sign-in refused, Sign out and an
+  account being deleted end the same way, each with its own line. A 429 or a 5xx from Cognito, or no connection, ends
   nothing: the call says the server could not be reached, and no stale
   token is sent, because the API's 401 to it would read as a sign-in
   that ended.
@@ -267,10 +288,45 @@ defined, one iOS version, nothing that signs.
 - **It belongs to staging** (`Site.swift`), as every build so far. The
   site's public `config.json` says which Cognito; it is read at launch
   and the last one read is kept for a launch with no signal.
-- **Every state of the start says what it is** (`RootView`): loading,
-  the sign-in screen with the reason the last sign-in ended, the tabs,
-  or "The app could not start" with Try again, App info and Sign out.
-  Every call gives up after twenty seconds.
+- **The app opens on the camera, at once** (`Home.swift`; the owner,
+  2026-12-08: "no loading screen, the camera opens instantly"). The
+  first frame is the camera, whoever is signed in, and nothing on the
+  way to it waits: `BGUCatsApp` makes the camera and starts its session
+  (on its own queue, `CameraRig`) before anything is drawn, and reads
+  nothing else. Behind the first frame the session reads the keychain
+  and **the account kept on the phone** (`KeptAccount`, the last `Me`
+  read, never a token), shows it at once and reads `GET /me` again
+  behind the camera, as the web app opens with the account it last
+  read; no signal or a 5xx leaves the kept one up, and a 401, a
+  deleted or a banned account end as before. **Once the camera is
+  live**, with the tokens kept and without waiting for the account,
+  everything else loads behind it, each in the background: the upload
+  queue (`Outbox.open`; a scan the last launch left half done comes
+  back on the camera once it is read), the model and its shared
+  vectors, the cats and the collection (`Backend.readAhead`: used by
+  the screens that ask within two minutes, forgotten at any write), and
+  the tabs, which read the feed's first page. **The camera is the
+  home**: two glass circles on it, "Feed and more" (the tabs) and
+  "Collection" (the gallery on Collected, the camera its way back),
+  and from the tabs, Scan brings the camera back. The three are layers
+  of one screen, never rebuilt, so the tabs are as they were left, and
+  so are the camera's photos; hidden, the camera, its place, live
+  recognition and automatic photos stop, and start again when it is
+  back. A scan that ends on the camera (Done, Post, a case sent, photos
+  sent or left) leaves it fresh for the next cat; Close is there only
+  with photos taken or a case begun. **Signed out, or a first launch**,
+  the camera opens all the same, and sign-in is asked for in a sheet
+  over it when something needs the account: "Sign in to collect this
+  cat" at Ready or a tap on the card, "Sign in to see the campus" for
+  the tabs, "Sign in to see your collection"; what was asked goes on
+  once signed in. The one place something stands in: the tabs asked for
+  while the account is read with none kept ("Loading…", then the tabs)
+  or could not be read ("The app could not start" with Try again, App
+  info and Sign out), each with the camera a tap away. Every call gives
+  up after twenty seconds. The trail says when each was ready, in kinds
+  and milliseconds since the launch: "start: camera live in 412 ms",
+  "start: account read in 980 ms", "start: model ready in 2300 ms"
+  (`World.sinceLaunch`, by `Date`, never `systemUptime`).
 - **The terms come before the first write** (`Session.termsFirst`, as
   `web/social/terms.js`): when `GET /me` says they are required, the
   system's dialog asks, with the web app's words; "Accept and go on"
@@ -413,8 +469,9 @@ defined, one iOS version, nothing that signs.
   again, never a photo lost for it.
 - **Scan, v4** (`ScanView.swift`, `ScanScreens.swift`, `Camera.swift`;
   `docs/ui-v4-spec.md`, §12 to §16; the web app's words where the design
-  has none). Scan opens over the tabs, dark, on a live camera
-  (AVFoundation): the shutter takes as many photos of one cat as the
+  has none). Scan is the home the app opens on (above), dark, on a live
+  camera (AVFoundation); over the tabs it opens only for a new post and
+  "Report emergency", a task whose end is the tabs. The shutter takes as many photos of one cat as the
   member likes, each kept on the phone and shown small with a way to
   take it out; the gallery adds more (the system's picker); flash and
   the other camera are two glass circles. Vision looks for a cat about
@@ -461,8 +518,9 @@ defined, one iOS version, nothing that signs.
     the video enrolment of CLAUDE.md as photos. A tap still takes one.
   - **For a case the shutter is red with the case's mark**, and the
     corner brackets are red.
-  - **The Scan tab shows the cats' gallery under the camera**, so closing
-    the camera lands there, not on an empty page.
+  - **The Scan tab brings the camera back**, the app's home since
+    2026-12-08 (until then it showed the cats' gallery under a camera
+    opened over it, so closing the camera landed there).
   - **Feed's "+" opens a new post** (`ComposeScreen`): the library opens
     first; more photos come from the library or the camera ("Add" there
     goes back to the post); then the words, the cat ("Which cat is it?",
@@ -513,16 +571,36 @@ defined, one iOS version, nothing that signs.
   which cat.
 - **Live recognition: the camera says which cat it may be** (`Live.swift`,
   `Camera.swift`, `ScanView.swift`; the owner, 2026-12-02: "like Pokémon
-  Go"; `docs/ui-v4-spec.md`, §12a). On Scan's plain camera, with a cat in
-  view and no photo taken yet, a glass chip sits just above the cat's box
-  and moves with it. It says **"?"** while the app is unsure and
-  **"{name}?"** once it has a steady guess, with the cat's cover and
-  "met N×" (an admin also sees the similarity, as on the desk). The
+  Go", and 2026-12-03 after trying it on a cat; `docs/ui-v4-spec.md`,
+  §12a). On Scan's plain camera, with a cat in view, a glass card sits
+  just above the cat's box and moves with it; with ARKit's camera and a
+  place for the cat in the room it is the same card in 3D, over the cat
+  (the next entry). Its accent is the guessed
+  cat's cover photo, a rounded square of 96 pt: people who do not know a
+  cat's name know its face. Under it, small, **"{name}?"** and, smaller,
+  "met N×". While the app is unsure it is the same card with a cat's
+  outline where the photo will be and **"?"** under it, so it never
+  changes size when a guess comes; the change is a cross-fade. The
   question mark never goes: on this campus the model's first guess is
   right about one time in three and the right cat is in its first three
   about three times in four (`research/FINDINGS.md`, round 3), so the
-  name is a guess the member confirms, never a verdict. The model ranks;
+  photo is a guess the member confirms, never a verdict. The model ranks;
   it never decides.
+  - **No number on the card, for anyone.** The first version showed an
+    admin the similarity ("0.49"). An admin still reads it in "Which cat
+    is it?", which a tap on the card opens. The whole card is the tap. It
+    is read aloud as "Maybe Guju, met once" or "A cat, not known yet",
+    and its words follow the phone's text size.
+  - **The brackets' colour says how settled the guess is** (`CatBrackets`):
+    white while looking, with no cat; orange with a cat in view and no
+    settled guess; green once the guess has held, by the one rule below.
+    Their stroke also grows a little with how much the window's looks
+    agree: the share of them whose own first cat is the window's
+    (`LiveWindow.agreement`). Green is agreement over the window,
+    not the chance that it is right: no probability is made up and nothing
+    is compared with a score, so a cat the model does not know can go
+    green on a wrong photo. A case's camera stays red whatever is seen,
+    and a new post's is as it was. The colour changes with a short fade.
   - **How it looks.** Vision already finds the cat about six times a
     second (`CatWatcher`). While live recognition is on, a frame the cat
     is found in is cut to the cat's box with a margin (a square of the
@@ -531,48 +609,276 @@ defined, one iOS version, nothing that signs.
     photo (`Recognizer.glance`, `Pixels`, `Engine`), off the main thread,
     at most twice a second (`CatWatcher.liveEvery`) and one at a time:
     the next frame is not made until the last was looked at.
-  - **A burst, not a frame.** The last four seconds of vectors, eight at
-    most (`LiveWindow`), are ranked together by the code that ranks an
-    encounter's photos (`Ranking.rank`). A cat gone from view for a moment
+  - **A burst, not a frame, and the photos with it.** The last four
+    seconds of vectors, eight at most (`LiveWindow`), are ranked together
+    by the code that ranks an encounter's photos (`Ranking.rank`), and
+    with them the vectors of the photos already taken of this cat, by the
+    camera itself or by hand (`Recognizer.seen`; they are looked at as
+    they come while the camera is on the cat). So the guess gets better
+    as the member walks around the cat. A cat gone from view for a moment
     (0.8 s, when the brackets let go), a box that shares nothing with the
-    last one (another cat) or the other camera empties the window.
-  - **One rule, and it is not a score.** A name shows once the window
+    last one (another cat) or the other camera empties the window; the
+    photos stay.
+  - **One rule, and it is not a score.** A cat shows once the window
     holds three vectors and the top guess has been the same cat for three
     updates in a row. There is no confidence threshold, because none has
     been earned: the manifest ships `thresholds: null`, since the scores
     of right guesses, wrong guesses and cats never seen overlap. So a cat
-    the model does not know often gets a wrong name with its "?". A real
+    the model does not know often gets a wrong photo with its "?". A real
     "not one we know" waits for thresholds earned from the live record.
-  - **Pointing sends nothing; a tap keeps the frames.** Nothing is
-    written either: the vectors and the last four whole frames (half a
-    second apart at least) are held in memory and dropped when the
-    window empties. A tap on the chip opens "Which cat is it?" on the
-    guess as it stood, made before the member says anything: its three
-    closest, "Browse all", "New cat", and "Not sure" where "Retake" is,
-    which goes back to the camera with nothing kept. Only the answer
-    makes the held frames photos (upright JPEGs, 2048 px at most, as a
-    hold's frames are), and they go the one way photos go: one encounter
-    through the upload queue, the cat met with "Encounter #N", the post
-    if wanted. The pick carries the live guess, its shown cats, its
-    ranking and the model's version, so the answer scores the model
+    The second version added no number to the window's rules.
+  - **Pointing sends nothing; a tap asks.** A tap on the card opens
+    "Which cat is it?" on the guess as it stood, made before the member
+    says anything: its three closest, "Browse all", "New cat". With
+    photos taken (the usual case with automatic photos on) they are the
+    encounter's photos: the tap is "Ready" on that guess, they are kept
+    as the scan's draft, and "Retake" goes back to the camera with every
+    one kept. With none taken, the window's last four whole frames (half
+    a second apart at least) are held in memory, "Not sure" is where
+    "Retake" is and goes back with nothing kept, and only the answer
+    makes those frames photos (upright JPEGs, 2048 px at most, as a
+    hold's frames are). Either way they go the one way photos go: one
+    encounter through the upload queue, the cat met with "Encounter #N",
+    the post if wanted. The pick carries the live guess, its shown cats,
+    its ranking and the model's version, so the answer scores the model
     honestly; the guess's `photoCount` is the number of vectors it was
-    ranked from.
-  - **Where it is not.** No chip for a case (red) or a new post, none
-    once a photo is in the strip or while a hold records. With no model
-    (off, starting, or waiting for Low Data Mode) nothing is looked at:
-    the chip over a cat says "?", and a tap takes one photo and goes on as
+    ranked from, the window's and the photos'.
+  - **Where it is.** The card stays once photos are in the strip, and
+    keeps clear of the round controls at the top, of the shutter's row
+    and of the strip, inside the screen (`LiveCard.place`, with the
+    card's measured size). There is none for a case (red), for a new post
+    or while a hold records. With no model (off, starting, or waiting for
+    Low Data Mode) nothing is looked at: the card over a cat says "?",
+    and a tap takes one photo, when none is taken yet, and goes on as
     "Ready" does, to the sheet as it was, "Download now" included.
   - **Battery and heat.** The model runs only with a cat in view, at most
-    twice a second, and stops when Scan closes, the camera stops, a photo
-    is taken or the app leaves the screen. The trail says "live:
-    started", "live: stopped, 14 vectors", "live: chip tapped, 4 frames, a
-    guess from 6 vectors", "live: kept 4 frames", "live: not sure, nothing
+    twice a second, and stops when Scan closes, the camera stops, a hold
+    records or the app leaves the screen. The trail says "live: started",
+    "live: stopped, 14 vectors", "live: card tapped, 4 frames, a guess
+    from 9 vectors", "live: kept 4 frames", "live: not sure, nothing
     kept": kinds and numbers, never a cat.
-  - **Not seen on a phone yet.** It was written where Swift cannot be
-    run. The first build is where the owner sees whether the chip keeps
-    up with the cat, how often the name is right, and how warm the phone
-    gets. Under UI tests the drawn camera shows the chip with the
-    stand-in model (a drawn cat looked at until the guess is steady).
+  - **Not seen on a phone yet.** The second version, too, was written
+    where Swift cannot be run. On the phone the owner sees whether the
+    photo on the card is large enough to know a cat by, whether green
+    comes too easily, and whether the card ever sits on a control. Under
+    UI tests the drawn camera shows the card with the stand-in model (a
+    drawn cat looked at until the guess is steady).
+- **The live camera in ARKit: the card in the room, and each photo's
+  angle** (`ARCamera.swift`, `ARCard.swift`, `Angle.swift`,
+  `Camera.swift`, `ScanView.swift`; the owner, 2026-12-08: "I want it to
+  look like Pokémon Go: AR, real 3D", and "we can also collect a lot of
+  information, such as the angle each photo was taken from";
+  `docs/ui-v4-spec.md`, §12a). The plain scan's back camera is an ARKit
+  session drawn by RealityKit. The phone knows where it is in the room,
+  the cat gets a place there, the guess card floats over that place, and
+  every photo keeps the angle around the cat it was taken from. Scan
+  itself asks `CameraModel` what it always asked; which camera answers is
+  decided in one place (`CameraModel.settle`), and only one is ever up.
+  - **Plain world tracking, and nothing of depth.**
+    `ARWorldTrackingConfiguration` with gravity alignment and plane
+    detection (horizontal and vertical), in a new world at each start
+    (`resetTracking`, `removeExistingAnchors`). No scene reconstruction,
+    no frame semantics, no depth map asked for or read: CLAUDE.md's "No
+    depth sensor" holds. The model reads the same pixels as before and
+    nothing else; the cat's place is for drawing the card and for
+    measuring an angle, and never reaches recognition. No new permission
+    and no new `Info.plist` key: ARKit asks for the camera, which Scan
+    already has.
+  - **Where AVFoundation's camera stays**, as it was: the front camera
+    (world tracking has none), a case ("A cat needs help"), a new post,
+    the drawn camera of UI tests, and a phone where
+    `ARWorldTrackingConfiguration.isSupported` is false; also after an
+    ARKit session fails. "Switch camera" on ARKit's camera goes to
+    AVFoundation's front one, and from there back to ARKit's.
+  - **The frames** are ARKit's `capturedImage`, handed to the same
+    `CatWatcher` at the same rates: Vision about six times a second, a
+    live frame at most twice a second and one at a time, a hold's frame
+    about every second. They come on their side exactly as AVFoundation's
+    do, so they are turned upright by the same code and the model sees
+    the same cat. The session's own queue only decides whether a frame is
+    due; the looking is on another, one frame at a time, so ARKit is
+    never kept waiting.
+  - **The shutter** takes ARKit's full-resolution still
+    (`captureHighResolutionFrame`, with the video format ARKit recommends
+    for it), which does not stop tracking; where the phone gives none,
+    or none within two and a half seconds, the latest video frame, so
+    the shutter is never left waiting. Either is made upright, and
+    2048 px at most, before the usual JPEG. The flash is the torch of
+    the device ARKit says may be configured
+    (`configurableCaptureDeviceForPrimaryCamera`), on for a third of a
+    second before the still and off after; a phone that names no such
+    device takes the photo without it.
+  - **The cat's place.** From the middle of Vision's box, a raycast
+    against the planes ARKit estimates; failing that, the feature point
+    of middle distance among those inside the box. Only while tracking is
+    normal, and only between 0.2 and 8 metres. It is kept while the same
+    cat is in view and found again for another (a box that shares nothing
+    with the last one).
+  - **The card in the room** (`SpaceCard`). The guessed cat's cover on a
+    rounded plane, "{name}?" and "met N×" under it on a light, slightly
+    see-through face, unlit so noon and dusk leave it readable, drawn by
+    UIKit so any script reads. It always faces the camera, eases to the
+    cat as the box moves, floats a little, grows in when it appears, and
+    has a soft shadow on the ground under the cat. It is drawn larger the
+    farther the cat is, so it reads the same from one metre or four. With
+    Reduce Motion it neither floats nor turns.
+  - **The same rules as the 2D card.** The name always ends in its
+    question mark, through the same function; no number is on it or
+    handed to it; "unsure" is the same card with a cat's outline and "?";
+    a tap on it is the 2D card's tap; VoiceOver reads the same words from
+    a stand-in where the 2D card would be (`scan.live`). The brackets
+    stay 2D, with their colours.
+  - **With no place for the cat, the 2D card.** Tracking limited, no
+    surface found, the first second, or any camera but ARKit's: the card
+    of `Live.swift` over the box, so something always shows.
+  - **Every photo knows its angle around the cat** (`Angle.swift`). From
+    the camera's place and the cat's: the azimuth, in whole degrees
+    around the vertical from the encounter's first photo (positive when
+    the member stepped to their right); the elevation, the camera's
+    height angle over the cat; the distance in metres, to a tenth; and
+    which tracking world it is of, since a session that starts again has
+    a new zero. For the shutter, a hold's frames and automatic photos. It
+    is the camera's place, not the cat's pose: a cat that turns round
+    shows another side to a camera that has not moved.
+  - **Kept on the phone, not sent yet.** `Chosen.angle` in memory and
+    `DraftShot.angle` in the scan's draft, optional, so a draft kept by
+    an older build is read as it was. The upload sends none of it: the
+    photo record has no field for it until a server change adds one.
+    That change is small on this side: `Outbox.Item` takes the angle from
+    `Chosen`, and `PhotoStart`'s body (`POST /api/encounters/{id}/media`)
+    gains the four numbers under these names.
+  - **The camera's own photos use it.** "A new angle" is 25° or more
+    around the cat from every photo kept, where the cat has a place; a
+    twist of the wrist no longer counts there. Core Motion's turn is
+    still the measure with no place for the cat.
+  - **The answer's moment.** When "Which cat is it?" opens over a cat
+    ARKit's camera was on, the session stays up behind the still, looking
+    at nothing, for 30 seconds at most (`CameraModel.wait`). On "Meet",
+    with the photos already in the queue, ARKit's picture comes back for
+    about a second: the card, now with the cat the member chose and no
+    question mark (it is their answer, not a guess), turns twice with a
+    burst of sparks (`ParticleEmitterComponent`) where the cat was, or a
+    step in front of the camera when that place is out of view. Then the
+    cat met, as ever. There is none for a new cat, with another camera,
+    or after the 30 seconds.
+  - **Paused when it should be.** The session is paused when Scan closes
+    or its camera leaves the screen for anything but that question, and
+    when the app leaves the screen (`willResignActive`); it runs again,
+    in a new world, when the app is back and Scan still wants it. An
+    interruption ends the same way. On the home (the app opens on the
+    camera), the session starts with the app, as the camera does; under
+    the tabs or the collection the camera is stopped, which pauses it,
+    and it runs again when the camera is back.
+  - **The trail** says how it went, in kinds and numbers: "ar: started,
+    world 1", "ar: tracking limited (initializing)", "ar: tracking
+    normal" (six such lines a start at most), "ar: kept for the answer",
+    "ar: caught, where the cat was", "ar: paused, 142 looks, 131 placed,
+    tracking changed 3 times"; and a photo's line ends ", azimuth 52°,
+    0.9 m" when it has an angle.
+  - **Not seen on a phone yet**, none of it: it was written where Swift
+    is not compiled and no simulator has an ARKit camera. On the phone
+    the owner sees whether the card sits over the cat or beside it,
+    whether it reads in daylight and is the right size, whether its
+    words are the right way up, whether the sparks show, how warm the
+    phone gets with ARKit, Vision and the model together, whether the
+    still is sharp and the torch lights it, and whether the angles in the
+    trail are the walk he made. Under UI tests nothing of it runs: the
+    simulator has no world tracking, so they keep the drawn camera and
+    the 2D card.
+- **Automatic photos: the camera chooses the moment** (`Auto.swift`,
+  `Camera.swift`, `ScanView.swift`; the owner, 2026-12-03: "make it
+  choose when to take a photo and take it automatically, but leave the
+  option to take a photo by hand"). With the camera on a cat it takes a
+  photo by itself when a frame is worth keeping. What decides how well a
+  cat is recognised later is how different its photos are
+  (`research/FINDINGS.md`, round 2: enrolment diversity nearly doubled
+  top-1), so a photo is taken for a new view: it is CLAUDE.md's "pan the
+  camera around the cat" with nobody holding a button. The shutter is as
+  it was beside it: a tap takes a photo, a hold records.
+  - **With what the phone has.** The frames are the ones live
+    recognition already gets, from whichever camera is up: the whole
+    video frame, upright, at the video's own size, at most twice a second
+    and one at a time. Vision gives the cat's box and its look at the
+    picture; ARKit's camera gives where it stands around the cat, and
+    Core Motion how far the phone has turned when there is no such place;
+    the model gives the frame's vector when there is a model. A video
+    frame makes no shutter sound.
+  - **A frame is a candidate when** (`AutoRules`, `AutoShots.candidate`):
+    - *the cat is large and whole:* its box is at least 8% of the frame
+      and does not touch two of the frame's sides or more;
+    - *it is sharp:* no softer than the middle one of the eight frames
+      before it. Sharpness is the variance of the edges (a Laplacian)
+      over a 192-pixel patch from the middle of the cat's square, at the
+      frame's own pixels (`Sharpness`), counted on the camera's queue. A
+      black coat has few edges and dusk has fewer, so the number is
+      compared with this cat's last frames and with no fixed value;
+    - *it is new* (`AutoShots.news`): the first of the encounter; or, two
+      seconds at least after the last photo, either a new angle, 25° or
+      more from every photo kept, the member's own included, or the
+      model's vector of the frame is less than 0.9 (cosine) from every
+      kept photo's. Either is enough. The angle is the azimuth around
+      the cat where ARKit's camera has the cat placed (`Stance.around`);
+      only without that is it the phone's turn about the vertical. With
+      no model, the angle decides, or six seconds with the cat still in
+      view. The
+      0.9 compares two frames of one encounter, never a frame with a
+      known cat: it is about duplicates, not about who the cat is.
+  - **The best of a second.** The first candidate opens a window of one
+    second; the sharpest candidate in it is the one
+    (`AutoRules.window`). Vision then looks at that one frame
+    (`VNCalculateImageAestheticsScoresRequest`), off the main thread, one
+    at a time, so once a second at most: a picture it calls a "utility"
+    one is not kept. Its overall score is written in the trail and
+    weighed against nothing yet: a floor for it is a number to earn from
+    the trail's lines, as the model's thresholds are.
+  - **The turn** (`Turning`), for when the cat has no place in the room.
+    Core Motion's device motion, which asks no
+    permission and needs no Info.plist key, in a frame with no compass.
+    The attitude's own yaw is not used: a phone held upright is where
+    its angles lose each other. The turn is the rotation rate along
+    gravity, added up, which holds however the phone is held. Walking
+    around a cat with the camera on it turns the phone as far as the
+    walk goes around.
+  - **Limits.** At most six automatic photos an encounter
+    (`AutoRules.most`), inside the scan's fifty. None while the member's
+    finger is on the shutter or their own photo is being made, none
+    during a hold, none for a case or a new post, none with the app off
+    the screen. A photo the member takes out of the strip is not taken
+    again.
+  - **What says so.** A soft tap of the phone
+    (`UIImpactFeedbackGenerator`, `.soft`), the photo in the strip, and a
+    flash of the brackets. No sound. Once an encounter, when a second or
+    third photo comes from nearly where another was taken,
+    "Walk around the cat" shows over the shutter for four seconds.
+  - **The switch.** "Auto" among the top controls, beside the flash
+    (`scan.auto`). On unless the member turned it off, and remembered in
+    UserDefaults under `bgucats.scan.auto`, which the privacy manifest
+    already declares.
+  - **They are photos like any other:** kept in the scan's hands and, at
+    "Ready" or a tap on the card, in its draft on the phone;
+    nothing is sent until the member says which cat (or closes Scan and
+    chooses "Send them"). The write order and the upload queue are
+    untouched. Because they are photos, closing Scan after pointing at a
+    cat asks "Send these photos without saying which cat?", as it does
+    after a photo by hand. "A cat needs help" stays in reach until the
+    member has taken a photo of their own; starting a case drops what the
+    camera took by itself, never sent.
+  - **The trail** says each one and why, in kinds and numbers: "auto:
+    took a photo (new angle, 34°, azimuth 52°, 0.9 m), the cat 21% of
+    the frame, sharpness 412, looks 31", "(first)", "(new view)", "(a
+    while on)", the azimuth and the distance only with ARKit's camera on
+    a placed cat; and when the
+    camera stops, "auto: stopped, 4 photos of 37 frames; passed over 12
+    small, 3 cut off, 9 soft, 11 nothing new, 0 plain". Those lines are
+    how the rules' numbers get tuned: "copy App info" after a walk
+    around a cat.
+  - **Not seen on a phone yet.** Every number above (8%, 25°, 0.9, two
+    and six seconds, six photos) is a first guess written where the app
+    cannot run. The owner's walk around a cat says whether it takes too
+    many or too few, whether dusk leaves it taking none, and how warm the
+    phone gets. Under UI tests the stand-in world takes none unless a
+    test starts the app with `-autoPhotos`; then the drawn camera takes a
+    stand-in one.
 - **In Low Data Mode the model asks first**, as the web app does in
   data-saver mode (CLAUDE.md, "In Capture"). The small reads a start
   needs go on any network: the site's `model/manifest.json`, a few
@@ -693,7 +999,8 @@ defined, one iOS version, nothing that signs.
 - **The collection** (`CollectionView.swift`; the owner, 2026-12-02:
   "like Pokémon Go, you collect the cats you met"). The system's
   segmented `Picker` at the top of the gallery, in both its places (the
-  Scan tab under the camera, and pushed from Feed), switches between
+  camera's Collection circle, which opens it on Collected, and pushed
+  from Feed), switches between
   **All cats** (the masonry, as above) and **Collected**: "N of M cats"
   (the cats met of every cat `GET /cats` lists, whatever is searched),
   then every cat as a square card in a grid of three columns (two at
@@ -729,6 +1036,72 @@ defined, one iOS version, nothing that signs.
   is not on the card: in three columns it does not fit beside "met N×"
   at larger text sizes, and §1 asks for less text. The trail says "api:
   my cats 200 in … ms" and "collection: 2 met", never which cat.
+  **A little more Pokédex** (the owner, 2026-12-08): under "N of M
+  cats", a thin orange bar of the same numbers (the system's
+  `ProgressView`, hidden from VoiceOver, which hears the words), and a
+  cat unlocked on this phone (below) shines once, the first time its
+  slot is seen filled: a light crosses its photo, an orange ring comes
+  and goes and the card lifts a little (`Shine`; with Reduce Motion, the
+  ring alone). The slot itself still fills only when the server says
+  so: the shine waits for it, and plays when it comes.
+- **The unlock** (`Unlock.swift`; the owner, 2026-12-08: "like Pokémon
+  Go, but for cats. When people interact with a cat for the first time,
+  the cat is unlocked for them"; `docs/ui-v4-spec.md`, §14). When the
+  member says which cat it is ("Meet", from "Which cat is it?" or
+  "Browse all", the live card's too) and has not met it before, the cat
+  met opens with a full-screen moment over it: the screen dimmed to
+  black with an orange glow, the cat's card (its cover and name)
+  spinning in on a spring, a turn and a half about its upright axis in
+  perspective, its back the collection's "?" until it lands face up; a
+  burst of stars and dots as it lands (`StarBurst`: `Canvas` on a
+  `TimelineView`, which stops when it is over) and the success haptic;
+  "New cat!", the name, "2 of 3 collected" with a bar, then each badge
+  the meeting earns, "Achievement: High Five", and "Tap to continue". A
+  tap or a swipe anywhere (VoiceOver's escape too) goes on to the cat
+  met, which is as it was, Done and Post included. With Reduce Motion:
+  no turn, no stars, no spring, the same words fading in. It is dark in
+  both looks, as the camera is. **A cat met before** gets the smaller
+  touch: the cat met's toast says "Met again · 3×" (the count with this
+  meeting; VoiceOver "Met again, 3 times"), its paw bounces once with a
+  light tap; and a badge that meeting earns (Cat Whisperer, a tenth
+  different day with one cat) comes as a second toast. **How the phone
+  knows it is the first time** (`CollectionMemory`): the pick goes only
+  with Done or Post and the server counts it a second or two later, so
+  nothing waits for the server. Scan reads `GET /me/cats` when it opens
+  (the home's camera once it is live and someone is signed in, from
+  what was read ahead behind it), and the collection each time it
+  shows, into the same memory; at
+  "Meet" a cat that is neither in that read nor said on this phone
+  since, in another encounter, is new. The same encounter's earlier
+  answer ("not this cat", then the same one) does not count as before.
+  "N of M" is the cats of that read the campus lists (`GET /cats`), as
+  the collection counts them, and this one. The memory is the member's
+  (another member signed in starts it afresh; a read made before the
+  account is known is kept for them), for this launch, in
+  memory only: nothing of it is written on the phone or sent.
+  **Offline**: with no read since Scan opened, the phone cannot tell,
+  and the cat met is as it always was, with no unlock and no "Met
+  again": no party it cannot stand behind; a read from earlier in the
+  launch still tells. **What a meeting earns** (`MeetingBadges`, a copy
+  of `web/achievements.json`'s numbers held to it by a Linux test): a
+  collection milestone this cat crosses (Meet-Cute at 1, High Five at
+  5, Purrfect Ten at 10, Clowder Keeper at 25), Every Whisker at the
+  last cat the campus lists, and Cat Whisperer; the names are the
+  pop-up's (`AchievementsWords`). The server counts them again from the
+  pick, and `GET /achievements` stays its word. **Display only**: Meet,
+  Done and Post send exactly what they sent; the unlock reads only the
+  collection. A new cat (a proposal), a flow resumed at a launch and a
+  new post from "+" play nothing, and the home's camera starts each
+  scan with no meeting. **For any screen**: `UnlockView` takes
+  an `Unlock` (the cat, its cover, the counts and the badges) and a
+  "done", so another camera can play its own moment. The stand-in's
+  member met Mitzi alone: Shachor, the model's first, unlocks "2 of 3
+  collected"; Mitzi says "Met again · 3×". Pictured in a launch of its
+  own (`unlockLaunch`, `unlock-light`, `met-again-dark`, ...); Scan a
+  cat's walk taps the unlock away at once, so the retry it reads next
+  is still on screen. The trail says "unlock: shown, 1 earned",
+  "unlock: closed", "unlock: met again" and "unlock: an achievement",
+  never which cat.
 - **The name poll on a cat's page** (`NamePoll.swift`, the web app's
   `web/social/poll.js` and its `poll.*` words; drawn to the v4 design,
   §7, #231), under the feeding card: `GET /cats/{catId}/names`, "Name
@@ -858,8 +1231,9 @@ defined, one iOS version, nothing that signs.
   person). It asks no terms (the API needs none); Cancel sends nothing.
   Confirmed, it sends `DELETE /me` with `{"confirm": "delete"}`; on
   `{"deleting": true}` the app forgets its tokens, drops the upload
-  queue and the kept flow (`Outbox.dropEverything`), and shows the
-  sign-in screen with "Your account is being deleted.". **Any call
+  queue and the kept flow (`Outbox.dropEverything`), and brings the
+  camera back with the sign-in sheet saying "Your account is being
+  deleted.". **Any call
   answered 403 `gone`** (the account is being deleted, from this phone
   or another) ends the session the same way (`Gate.onGone`), as a 401
   ends a sign-in; a 404 `gone` is a thing not there and ends nothing.
@@ -1004,7 +1378,10 @@ defined, one iOS version, nothing that signs.
   server's side fails it until it is added here. A level past the six
   is said by its number. A field the server left out reads as a zero,
   an empty list or no level (`Read.achievements`), never a crash.
-  Loading, and "Your achievements could not be loaded." with Try again. The stand-in's member is part-way through level 2
+  Since 2026-12-08 the server sends the collection's badges after the
+  others (Meet-Cute, High Five, Purrfect Ten, Clowder Keeper, Every
+  Whisker; heart, raised hand, 10, paw and crown), and this app knows
+  them. Loading, and "Your achievements could not be loaded." with Try again. The stand-in's member is part-way through level 2
   (120 points), two badges earned and four locked, no feeding, and
   sends a badge (`critic`) and a rule (`grade`) the app does not know;
   it records "achievements" (or "achievements 503"). The pop-up's steps

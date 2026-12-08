@@ -32,7 +32,18 @@ from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
 
 REPO = Path(__file__).resolve().parents[2]
 SECOND_POST = "01JD0000000000000000000PS2"
-BADGES = ["first-meow", "night-owl", "explorer", "name-giver", "deans-list", "cat-whisperer"]
+# The collection's milestones (the owner, 2026-12-08), by cats met.
+MILESTONES = ["meet-cute", "high-five", "purrfect-ten", "clowder-keeper"]
+BADGES = [
+    "first-meow",
+    "night-owl",
+    "explorer",
+    "name-giver",
+    "deans-list",
+    "cat-whisperer",
+    *MILESTONES,
+    "every-whisker",
+]
 
 
 @pytest.fixture(autouse=True)
@@ -83,8 +94,8 @@ def test_meeting_earns_first_meow_and_posting_earns_points(campus):  # noqa: F81
     pick(SIMBA)
     settle(campus)
     body = mine()
-    # Met and saved: the badge, and no points yet.
-    assert (body["points"], earned()) == (0, ["first-meow"])
+    # Met and saved: the badge, the first cat collected, and no points yet.
+    assert (body["points"], earned()) == (0, ["first-meow", "meet-cute"])
     assert body["counters"] == {"catsMet": 1, "encounters": 1, "posts": 0}
     first = next(b for b in body["badges"] if b["id"] == "first-meow")["at"]
     assert first
@@ -201,6 +212,115 @@ def test_cat_whisperer_is_one_cat_on_ten_different_days():
     assert "cat-whisperer" not in events.achievements(many, events.summarise(many)[0])[2]
 
 
+@pytest.mark.parametrize(
+    ("cats", "milestones"),
+    [
+        (0, []),
+        (1, MILESTONES[:1]),
+        (4, MILESTONES[:1]),
+        (5, MILESTONES[:2]),
+        (9, MILESTONES[:2]),
+        (10, MILESTONES[:3]),
+        (24, MILESTONES[:3]),
+        (25, MILESTONES),
+        (60, MILESTONES),
+    ],
+)
+def test_the_collections_milestones_are_the_cats_met(cats, milestones):
+    encs = [enc(cat=f"c{n}") for n in range(cats)]
+    badges = events.achievements(encs, events.summarise(encs)[0])[2]
+    assert [b for b in MILESTONES if b in badges] == milestones
+
+
+def test_a_milestone_counts_cats_as_the_collection_does_not_encounters():
+    def badges(encs):
+        return events.achievements(encs, events.summarise(encs)[0])[2]
+
+    # Five encounters with one cat are one cat.
+    assert "high-five" not in badges([enc() for _ in range(5)])
+    four = [enc(cat=f"c{n}") for n in range(4)]
+    # A rejected encounter met nobody; a label moves one to the cat it was.
+    assert "high-five" not in badges([*four, enc(cat="c4", rejected=True)])
+    assert "high-five" not in badges([*four, enc(cat="c4", labelCatId="c0")])
+    assert "high-five" in badges([*four, enc(cat="c4")])
+    assert "high-five" in badges([*four, enc(cat="c0", labelCatId="c4")])
+
+
+def test_the_milestones_are_the_files_and_follow_the_encounters():
+    rules = json.loads((REPO / "web" / "achievements.json").read_text())
+    assert list(events.COLLECTION_BADGES) == MILESTONES
+    assert [rules["badges"][b]["cats"] for b in MILESTONES] == [1, 5, 10, 25]
+    # Given and taken back as the cats met change, by the recount too.
+    assert set(MILESTONES) <= set(events.ENCOUNTER_BADGES)
+    # "Every Whisker" needs the campus: asked when shown, never stored.
+    assert rules["badges"]["every-whisker"] == {}
+    assert "every-whisker" not in events.ENCOUNTER_BADGES
+
+
+def test_the_first_cat_collected_earns_meet_cute_as_the_collection_fills(campus):  # noqa: F811
+    def collected():
+        status, body = call("GET", "/api/v1/me/cats", email=HELPER)
+        assert status == 200
+        return [c["catId"] for c in body["cats"]]
+
+    encounter(campus)
+    pick(SIMBA)
+    settle(campus)
+    body = mine()
+    # The badge and the collection count the same cats.
+    assert "meet-cute" in earned() and collected() == [SIMBA]
+    assert body["counters"]["catsMet"] == len(collected()) == 1
+    first = next(b for b in body["badges"] if b["id"] == "meet-cute")["at"]
+    assert first
+
+    # A label that disagrees moves the cat: still one cat, still the badge,
+    # from the moment it was first earned.
+    label(BAMBA)
+    settle(campus)
+    assert collected() == [BAMBA]
+    assert next(b for b in mine()["badges"] if b["id"] == "meet-cute")["at"] == first
+
+    # Rejected: no cat met, and the badge goes with the slot.
+    assert desk_call("POST", f"/api/sessions/{SESSION}/reject")[0] == 200
+    settle(campus)
+    assert collected() == [] and "meet-cute" not in earned()
+
+
+def test_every_whisker_is_every_cat_the_campus_lists(campus):  # noqa: F811
+    encounter(campus)
+    pick(SIMBA)
+    settle(campus)
+    assert "every-whisker" not in earned()
+
+    encounter(campus, SECOND, SECOND_PHOTO)
+    pick(BAMBA, SECOND)
+    settle(campus)
+    whisker = next(b for b in mine()["badges"] if b["id"] == "every-whisker")
+    # Asked of the cats as they stand: earned, with no moment kept.
+    assert whisker == {"id": "every-whisker", "earned": True, "at": None}
+    listed = {c["catId"] for c in call("GET", "/api/v1/cats", email=HELPER)[1]["cats"]}
+    status, body = call("GET", "/api/v1/me/cats", email=HELPER)
+    assert status == 200 and {c["catId"] for c in body["cats"]} == listed
+    assert "every-whisker" not in earned(ADMIN)
+    assert not campus["social"].get_item(
+        Key={"PK": f"USER#{campus['user']}", "SK": "BADGE#every-whisker"}
+    ).get("Item")
+
+    # A cat the campus gets later is one more to meet.
+    campus["data"].put_item(
+        Item={
+            "PK": "CAT#01JD0000000000000000000CA3",
+            "SK": "META",
+            "catId": "01JD0000000000000000000CA3",
+            "name": "Pita",
+            "photoCount": 0,
+            "GSI2PK": "ENTITY#CAT",
+            "GSI2SK": "2026-12-08T00:00:00Z",
+        }
+    )
+    assert "every-whisker" not in earned()
+
+
 def test_points_are_once_per_cat_per_day_and_only_for_a_post_of_a_cat():
     encs = [
         enc(postId="p1"),
@@ -298,5 +418,5 @@ def test_counters_and_badges_work_when_the_senders_packages_cannot_load(
     encounter(campus)
     pick(SIMBA)
     settle(campus)  # the stream asserts no record failed
-    assert earned() == ["first-meow"]
+    assert earned() == ["first-meow", "meet-cute"]
     assert mine()["counters"] == {"catsMet": 1, "encounters": 1, "posts": 0}

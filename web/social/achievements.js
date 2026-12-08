@@ -16,8 +16,9 @@ import { glass } from "./motion.js";
 import { get, set, useStore } from "./store.js";
 import { toast } from "./ui.js";
 
-// The prototype's badge drawings; the last two are drawn for this build
-// (the prototype shows them locked only).
+// The prototype's badge drawings; Dean's List and Cat Whisperer are drawn
+// for this build (the prototype shows them locked only), and so are the
+// collection's, from Meet-Cute on (the owner, 2026-12-08).
 const DRAWINGS = {
   "first-meow": html`<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.3 6L12 16.4 6.6 19.4l1.3-6L3.4 9.3l6-.7z" />`,
   "snack-giver": html`<path d="M4 13h16a8 6 0 0 1-16 0z" /><path d="M9 9.5c0-1.4 1-1.9 1-3.3M14 9.5c0-1.4 1-1.9 1-3.3" />`,
@@ -26,6 +27,11 @@ const DRAWINGS = {
   "name-giver": html`<path d="M4 7h16M4 12h10M4 17h7" /><path d="M17 14l1.5 3 3 .4-2.2 2 .6 3-2.9-1.6-2.9 1.6.6-3-2.2-2 3-.4z" />`,
   "deans-list": html`<path d="M2.5 9.5L12 5l9.5 4.5L12 14z" /><path d="M6.5 11.5v4.3c1.6 1.4 3.4 2.2 5.5 2.2s3.9-.8 5.5-2.2v-4.3M21.5 9.5v5" />`,
   "cat-whisperer": html`<path d="M6.2 9.2L5.4 4l4.5 2.6a8.6 8.6 0 0 1 4.2 0L18.6 4l-.8 5.2c1.2 1.2 1.8 2.6 1.8 4.1 0 3.6-3.4 6.2-7.6 6.2s-7.6-2.6-7.6-6.2c0-1.5.6-2.9 1.8-4.1z" /><path d="M9.5 12.8v.6M14.5 12.8v.6" />`,
+  "meet-cute": html`<path d="M12 20s-7.5-4.6-7.5-10.2A4.2 4.2 0 0 1 12 7.3a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z" />`,
+  "high-five": html`<circle cx="12" cy="12" r="8.5" /><path d="M14.5 8h-4l-.5 3.8c.6-.4 1.3-.6 2-.6a2.6 2.6 0 1 1-2.5 3.4" />`,
+  "purrfect-ten": html`<circle cx="12" cy="12" r="8.5" /><path d="M8 9.5l1.6-1.3V16" /><rect x="12.2" y="8.2" width="4.3" height="7.8" rx="2.15" />`,
+  "clowder-keeper": html`<circle cx="6.5" cy="10" r="1.5" /><circle cx="9.8" cy="6.8" r="1.5" /><circle cx="14.2" cy="6.8" r="1.5" /><circle cx="17.5" cy="10" r="1.5" /><path d="M12 11.5c-2.8 0-5 3-5 5.2 0 1.5 1.2 2.3 2.7 2.3.9 0 1.5-.5 2.3-.5s1.4.5 2.3.5c1.5 0 2.7-.8 2.7-2.3 0-2.2-2.2-5.2-5-5.2z" />`,
+  "every-whisker": html`<path d="M4 17.5L3 8l5 4 4-6.5 4 6.5 5-4-1 9.5z" /><path d="M4.5 20.5h15" />`,
 };
 const LOCK = html`<rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" />`;
 const TROPHY = html`<path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M9 20h6M10 17h4" />`;

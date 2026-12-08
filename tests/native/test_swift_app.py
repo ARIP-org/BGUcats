@@ -280,8 +280,9 @@ def test_the_simulator_is_woken_before_the_walk_and_that_is_not_counted():
     assert "final class WarmUpUITests: XCTestCase" in warm
     assert len(re.findall(r"^    func test\w+\(\)", warm, flags=re.MULTILINE)) == 1
     assert "XCTAssert" not in warm.split("final class")[1] and "XCTFail" not in warm
-    # It takes the road the walk takes: the same made-up world, no network.
-    assert '["-uiTesting", "-signedOut"]' in warm and '"sign-in.google"' in warm
+    # It takes the road the walk takes: the same made-up world, no network,
+    # and waits for the first screen, the camera (2026-12-08).
+    assert '["-uiTesting", "-signedOut"]' in warm and '"scan.take"' in warm
     # Every class of UI tests is run by one step or the other.
     classes = sorted(
         name
@@ -596,8 +597,10 @@ def test_a_ui_test_reads_no_network_and_keeps_nothing():
 def test_the_trail_says_what_happened_and_never_who():
     # A line of the trail is copied by its owner to whoever is fixing the
     # app: no name, no address, no token, nothing anyone wrote.
-    marks = re.findall(r"trail\.mark\((.*)\)\s*$", "\n".join(sources().values()), re.MULTILINE)
+    # "trail?.mark(" too: ARKit's camera marks a trail it may not have yet.
+    marks = re.findall(r"trail\??\.mark\((.*)\)\s*$", "\n".join(sources().values()), re.MULTILINE)
     assert len(marks) > 15
+    assert any(mark.startswith('"ar: ') for mark in marks)
     for mark in marks:
         # What a line takes from the running app is what it interpolates.
         for taken in re.findall(r"\\\((.*?)\)", mark):
@@ -608,15 +611,297 @@ def test_the_trail_says_what_happened_and_never_who():
     assert 'trail.mark("api: \\(name) \\(status) in' in backend
 
 
-def test_every_screen_says_what_it_is_from_the_first_moment():
-    root = sources()["RootView.swift"]
-    for state in ("case .starting:", "case .signedOut(let note):", "case .failed(let why):", "case .signedIn(let me):"):
-        assert state in root, state
+def test_the_first_frame_is_the_camera_with_no_loading_screen():
+    """The owner, 2026-12-08: "I want the camera open when the application
+    opens ... no loading screen, the camera opens instantly." The root
+    draws the home, and the home draws the camera whatever the account
+    says: nothing on the way to it waits for the network or spins."""
+    code = sources()
+    root = code["RootView.swift"]
+    body = root.split("struct RootView: View {")[1].split("\n}\n")[0]
+    assert "HomeView(world: world, session: session, camera: camera)" in body
+    for waiting in ("StartingView", "ProgressView", "session.phase", "session.load()", ".task"):
+        assert waiting not in body, waiting
+    home = code["Home.swift"]
+    view = home.split("struct HomeView: View {")[1]
+    drawn = view.split("var body: some View {")[1].split("\n    }\n")[0]
+    # The camera is in the body unconditionally, last in the stack, so on
+    # top: a child of the ZStack itself (its indentation), never inside an
+    # `if` or a switch on the account.
+    assert "ZStack {\n" in drawn
+    assert "\n            ScanView(world: world, session: session, camera: camera, home: home)\n" in drawn
+    assert drawn.index("ScanView(") > drawn.index("tabs\n") and drawn.index("ScanView(") > drawn.index("collection\n")
+    assert "switch" not in drawn and "ProgressView" not in drawn and "StartingView" not in drawn
+    # The one fallback: the tabs asked for while the account is read with
+    # none kept. Never on the way to the camera.
+    tabs = view.split("@ViewBuilder private var tabs: some View {")[1].split("\n    }\n")[0]
+    assert "case .starting where screen == .tabs:\n            StartingView {" in tabs
+    assert view.count("StartingView") == 1
+    # The camera is made and started with the app, before anything is drawn,
+    # and nothing else is read there: no account, no keychain, no network.
+    app = code["BGUCatsApp.swift"]
+    made = app.split("init() {")[1].split("\n    }\n")[0]
+    assert made.index("let camera = CameraModel()") < made.index("camera.start()") < made.index("_session = StateObject(")
+    for heavy in ("load(", "open()", "prepare(", "readAhead(", "signedIn", "account", "Data(contentsOf"):
+        assert heavy not in made, heavy
+    assert "RootView(world: world, session: session, camera: camera)" in app
+    # Its session starts off the main thread, as it always did.
+    rig = code["Camera.swift"].split("final class CameraRig")[1]
+    start = rig.split("func start(front: Bool, _ done:")[1].split("\n    }\n")[0]
+    assert "queue.async {" in start and "self.session.startRunning()" in start
     # A call gives up, so "Loading" ends; and a start that failed offers
-    # the way on, App info and the way out.
-    assert "request.timeoutInterval = 20" in sources()["Backend.swift"]
+    # the way on, App info and the way out, and the camera, which needs
+    # none of it.
+    assert "request.timeoutInterval = 20" in code["Backend.swift"]
     failed = root.split("struct FailedView")[1].split("struct ")[0]
     assert '"Try again"' in failed and "AppInfoView(world: world)" in failed and '"Sign out"' in failed
+    assert "HomeCameraButton(action: camera)" in failed
+    for state in ("case .signedIn(let me) where live || screen == .tabs:", "case .failed(let why):"):
+        assert state in tabs, state
+    # The walk opens on the camera too, pictures it, and reaches the tabs
+    # by its circle; a launch that wants the tabs goes the same way.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func walk(look: String) {")[1].split("\n    }\n")[0]
+    assert walk.index('find(app, "scan.take").waitForExistence(timeout: patience)') < walk.index('keep(app, "camera-home-\\(look)")')
+    assert walk.index('keep(app, "camera-home-\\(look)")') < walk.index("toTabs(app)") < walk.index("XCTAssertTrue(atFeed(app)")
+    to_tabs = tests.split("private func toTabs(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
+    assert 'app.buttons["home.tabs"].firstMatch.tap()' in to_tabs
+    assert "toTabs(app)" in tests.split("private func tabButton(")[1].split("\n    }\n")[0]
+
+
+def test_the_account_kept_on_the_phone_is_shown_at_once_and_read_again():
+    # The web app "opens with the account it last read on this phone"
+    # (CLAUDE.md, "A launch is never a blank screen"); so does this one,
+    # and reads GET /me again behind the camera.
+    code = sources()
+    session = code["Session.swift"]
+    begin = session.split("func begin() -> Bool {")[1].split("\n    }\n")[0]
+    assert begin.index("guard world.gate.signedIn else {") < begin.index("world.account.read()")
+    assert "if case .starting = phase, let kept = world.account.read() {\n            phase = .signedIn(kept)" in begin
+    home = code["Home.swift"]
+    start = home.split("private func start() async {")[1].split("\n    }\n")[0]
+    # Shown first, then read again while the camera starts: not awaited
+    # before the camera is live, nor before what loads behind it.
+    assert start.index("session.begin()") < start.index("async let account: Void = readAccount(signedIn)")
+    assert start.index("async let account") < start.index("await cameraLive()") < start.index("behind()") < start.index("await account")
+    assert "await session.load()" in home.split("private func readAccount(")[1].split("\n    }\n")[0]
+    # Kept whenever it is shown, forgotten once nobody is signed in, so a
+    # launch with no tokens never shows anyone's.
+    assert "@Published private(set) var phase: Phase = .starting {\n        didSet {\n            remember()" in session
+    remember = session.split("private func remember() {")[1].split("\n    }\n")[0]
+    assert "case .signedIn(let me):\n            world.account.keep(me)" in remember
+    assert "case .signedOut:\n            world.account.drop()" in remember
+    # No signal, or a server's bad moment, leaves the kept account up;
+    # a refused sign-in, a deleted or a banned account end as they did.
+    load = session.split("func load() async -> Bool {")[1].split("\n    private func remember")[0]
+    assert "} else if case .signedIn = phase, error.status == 0 || error.status >= 500 {" in load
+    assert load.index("if error.status == 401 {") < load.index("error.status == 0 || error.status >= 500")
+    for end in ('phase = .signedOut(note: "Your sign-in ended. Sign in again.")', "phase = .signedOut(note: Session.deletedNote)", "world.gate.signOut()"):
+        assert end in load, end
+    # What the screens draw, in UserDefaults (declared in the privacy
+    # manifest), never a token: those stay in the keychain.
+    kept = session.split("final class KeptAccount: AccountStore {")[1].split("\n}\n")[0]
+    assert 'static let key = "bgucats.account"' in kept
+    assert "JSONEncoder().encode(me)" in kept and "defaults.set(data, forKey: KeptAccount.key)" in kept
+    assert "try? JSONDecoder().decode(Me.self, from: data)" in kept
+    assert "oken" not in swift_code(kept) and "Tokens" not in swift_code(kept)
+    assert "struct Me: Equatable, Codable {" in code["Models.swift"]
+    me = code["Models.swift"].split("struct Me: Equatable, Codable {")[1].split("\n}\n")[0]
+    assert "oken" not in me
+    # The real phone's is UserDefaults; a UI test's keeps nothing.
+    app = code["BGUCatsApp.swift"]
+    assert "account: KeptAccount()," in app.split("static func current")[1].split("static func standIn")[0]
+    assert "account: MemoryAccount()," in app.split("static func standIn")[1]
+
+
+def test_a_pull_to_refresh_reads_anew_and_an_admins_phone_teaches_once_known():
+    # The reviewer, #262: the start's read-ahead answered every read for two
+    # minutes, a pull to refresh included; and the model, started before
+    # the account was read, learned as a member's phone and then waited
+    # five minutes before an admin's could teach.
+    code = sources()
+    backend = code["Backend.swift"]
+    assert "func forgetReadAhead()" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
+    live = backend.split("final class LiveBackend")[1].split("final class StandInBackend")[0]
+    forget = live.split("func forgetReadAhead() {")[1].split("\n    }\n")[0]
+    assert "aheadCats.forget()" in forget and "aheadMet.forget()" in forget
+    gallery = code["CatsView.swift"].split(".refreshable {")[1].split("\n            }\n")[0]
+    assert gallery.index("world.backend.forgetReadAhead()") < gallery.index("await model.refresh()")
+    recognizer = code["Recognizer.swift"]
+    learn = recognizer.split("private func learn(admin: Bool) {")[1].split("\n    }\n")[0]
+    assert "let teachDue = admin && (taughtAt.map" in learn and "guard readDue || teachDue else { return }" in learn
+    assert learn.index("await teach(engine)") < learn.index("taughtAt = Date()")
+    home = code["Home.swift"]
+    known = home.split(".onChange(of: session.me?.isAdmin == true) { _, admin in")[1].split("\n        }\n")[0]
+    assert "if admin && live {" in known and "world.recognizer.prepare(admin: true)" in known
+    # An admin's ask that comes while the model still loads or reads is kept
+    # and acted on when that ends, never dropped (the reviewer, #263).
+    prepare = recognizer.split("func prepare(admin: Bool, anyway: Bool = false) {")[1].split("\n    }\n")[0]
+    assert prepare.index("if admin {\n            adminAsked = true") < prepare.index("if loading == nil {")
+    assert "self.learn(admin: self.adminAsked)" in prepare and "learn(admin: adminAsked)" in prepare
+    assert "learn(admin: admin)" not in prepare
+    assert learn.index("learning = nil") < learn.index("if adminAsked && !teachDue {\n                learn(admin: true)")
+
+
+def test_what_loads_behind_the_camera_waits_for_it_and_never_for_the_account():
+    # The owner: "while people interact with the cat on the camera,
+    # everything else loads in the background". Once the camera is live,
+    # with the tokens kept on the phone: the upload queue, the model and its
+    # shared vectors, the cats and the collection; the tabs, and the feed's
+    # first page with them. Again after a sign-in.
+    code = sources()
+    home = code["Home.swift"]
+    start = home.split("private func start() async {")[1].split("\n    }\n")[0]
+    assert start.index("await cameraLive()") < start.index("live = true") < start.index("behind()")
+    assert "if session.signedIn {\n            behind()" in start
+    behind = home.split("private func behind() {")[1].split("\n    }\n")[0]
+    for step in ("world.outbox.open()", "world.recognizer.prepare(admin: session.me?.isAdmin == true)", "world.backend.readAhead()"):
+        assert step in behind, step
+    assert "await" not in behind and "session.load" not in behind
+    signed = home.split("private func signedInChanged(_ now: Bool) {")[1].split("\n    }\n")[0]
+    assert "if live {\n                behind()" in signed
+    # The model starts detached, at utility priority, never in a tap.
+    prepare = code["Recognizer.swift"].split("func prepare(admin: Bool, anyway: Bool = false)")[1].split("\n    func ")[0]
+    assert "Task.detached(priority: .utility)" in prepare
+    # The cats and the collection read ahead, at utility priority, for the
+    # screens that ask a moment later; any write forgets them.
+    backend = code["Backend.swift"]
+    ahead = backend.split("final class ReadAhead<Value: Sendable>")[1].split("\n}\n")[0]
+    assert "Task(priority: .utility)" in ahead and "try? await kept.value" in ahead
+    live = backend.split("final class LiveBackend: Backend {")[1].split("final class StandInBackend")[0]
+    reads = live.split("func readAhead() {")[1].split("\n    }\n")[0]
+    assert 'call("GET", "/cats", as: "cats")' in reads and 'call("GET", "/me/cats", as: "my cats")' in reads
+    for name, ahead_of in (("catList", "aheadCats"), ("meCats", "aheadMet")):
+        body = live.split(f"func {name}() async throws")[1].split("\n    }\n")[0]
+        assert f"if let read = await {ahead_of}.take() {{" in body, name
+    exchange = live.split("private func exchange(")[1].split("let token: String")[0]
+    assert 'if method != "GET" {' in exchange and "aheadCats.forget()" in exchange and "aheadMet.forget()" in exchange
+    assert "func readAhead()" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
+    # The camera's cats wait for it to be live and for someone signed in.
+    scan = code["ScanView.swift"]
+    assert ".task(id: home?.ready ?? true) {" in scan
+    assert "ready: live && session.signedIn," in home
+    # The queue is opened there and only there; the home's camera brings a
+    # scan left half done back once the queue is read and it is on screen.
+    assert "world.outbox.open()" not in code["RootView.swift"]
+    assert "@Published private(set) var isOpen = false" in code["Outbox.swift"]
+    opened = code["Outbox.swift"].split("    func open() {")[1].split("\n    }\n")[0]
+    assert opened.index("openFlow()") < opened.index("isOpen = true")
+    assert ".onChange(of: outbox.isOpen && scenePhase == .active) { _, now in" in scan
+    # The tabs, made once the camera is live: the feed reads itself then.
+    tabs = home.split("@ViewBuilder private var tabs: some View {")[1].split("\n    }\n")[0]
+    assert "TabsView(world: world, session: session, me: me) {" in tabs
+
+
+def test_signed_out_the_camera_opens_and_sign_in_is_asked_for_a_cat():
+    # Signed out, or a first launch: the camera all the same. A friendly
+    # sheet asks for the sign-in when something needs the account, "Sign in
+    # to collect this cat" when a cat is about to be collected, and what was
+    # asked goes on after it.
+    code = sources()
+    scan, home, sign = code["ScanView.swift"], code["Home.swift"], code["SignInView.swift"]
+    assert 'case .collect: "Sign in to collect this cat"' in sign
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    gate = "if let home, !session.signedIn {\n            home.signIn(.collect) {\n                ready()\n            }\n            return\n        }"
+    assert gate in ready
+    # Before anything is kept or sent: the draft, the model's look.
+    assert ready.index(gate) < ready.index("outbox.keepDraft(shots)") < ready.index("stage = .which")
+    opened = scan.split("private func openLive() {")[1].split("\n    }\n")[0]
+    assert opened.index("home.signIn(.collect) {\n                openLive()") < opened.index("live.take()")
+    unsure = scan.split("private func sendUnsure() async {")[1].split("\n    }\n")[0]
+    assert unsure.index("home.signIn(.send)") < unsure.index("await commit {")
+    # The tabs and the collection need the account: asked first.
+    go = home.split("private func go(_ next: HomeScreen) {")[1].split("\n    }\n")[0]
+    assert "if next != .camera && !session.signedIn {\n            signIn(next == .collection ? .collection : .app) {\n                go(next)" in go
+    # The sheet: Google through iOS's own sign-in sheet, as before; it goes
+    # once someone is signed in, and what was asked goes on once it is gone.
+    assert "webAuthenticationSession.authenticate(using: url, callbackURLScheme: Site.scheme)" in sign
+    assert '.accessibilityIdentifier("sign-in.google")' in sign and 'NavigationLink("App info")' in sign
+    assert '.sheet(item: $asking, onDismiss: { signInClosed() }) { ask in\n            SignInView(world: world, session: session, ask: ask)' in home
+    closed = home.split("private func signInClosed() {")[1].split("\n    }\n")[0]
+    assert "if session.signedIn {\n            then?()" in closed
+    # An ended, refused or deleted sign-in brings the camera back with the
+    # sheet saying why: the session's note, as the screen said it before.
+    ended = home.split("private func ended(_ note: String?) {")[1].split("\n    }\n")[0]
+    assert "go(.camera)" in ended and "asking = .again" in ended
+    assert "if let note = session.note {" in sign and '.accessibilityIdentifier("sign-in.note")' in sign
+    # The tokens go as before: the session's refusals are unchanged.
+    session = code["Session.swift"]
+    assert 'phase = .signedOut(note: "\\(refused.reason) Sign in with a different Google account.")' in session
+    # Signed in or not is the phase, read once at the start, not the
+    # keychain at every look.
+    assert "var signedIn: Bool {\n        if case .signedOut = phase {" in session
+    # The walk: signed out, the camera, and no sheet until the tabs are
+    # asked for; then the sheet, with App info.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    account = tests.split("private func account(look: String) {")[1].split("signedOut.terminate()")[0]
+    assert account.index('find(signedOut, "scan.take").waitForExistence(timeout: patience)') < account.index("XCTAssertFalse(google.exists")
+    assert account.index('keep(signedOut, "camera-signed-out-\\(look)")') < account.index('signedOut.buttons["home.tabs"].firstMatch.tap()')
+    assert account.index('signedOut.buttons["home.tabs"].firstMatch.tap()') < account.index('keep(signedOut, "sign-in-\\(look)")')
+
+
+def test_the_trail_says_how_long_the_start_took():
+    # Kinds and milliseconds only, counted from the app's start by the
+    # world's clock (a UI test's stands still): never `systemUptime`, which
+    # the privacy manifest gives Apple no reason for.
+    code = sources()
+    home = code["Home.swift"]
+    for line in (
+        'world.trail.mark("start: camera live in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: account read in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: model ready in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: ready")',
+    ):
+        assert line in home, line
+    live = home.split("private func cameraLive() async {")[1].split("\n    }\n")[0]
+    assert "for await state in camera.$state.values where state != .starting {" in live
+    model = home.split("private func modelReady() async {")[1].split("\n    }\n")[0]
+    assert "world.recognizer.$phase.values where phase == .ready" in model
+    app = code["BGUCatsApp.swift"]
+    assert "max(0, Int((now().timeIntervalSince(launched) * 1000).rounded()))" in app
+    assert "let launched = Date()" in app.split("static func current")[1].split("static func standIn")[0]
+    assert "launched: start" in app.split("static func standIn")[1]
+    for name, text in code.items():
+        assert "systemUptime" not in text, name
+
+
+def test_the_camera_is_home_and_the_rest_is_a_tap_away():
+    # Two circles on the camera: the tabs (Feed, Help needed, Social,
+    # Profile) and the collection; from the tabs, Scan brings the camera
+    # back. One screen of three layers, never rebuilt: hidden, the camera
+    # stops, its live recognition and automatic photos with it.
+    code = sources()
+    scan, home = code["ScanView.swift"], code["Home.swift"]
+    circles = scan.split("if let home, !alone {")[1].split("Spacer()")[0]
+    assert 'id: "home.tabs") {\n                        stopRecording()\n                        home.go(.tabs)' in circles
+    assert 'id: "home.collection") {\n                        stopRecording()\n                        home.go(.collection)' in circles
+    # Close only when there is something to close; never an empty screen.
+    assert "} else if home == nil || alone || !shots.isEmpty {" in scan
+    close = scan.split("private func close() {")[1].split("\n    }\n")[0]
+    assert "if home != nil {\n            fresh()\n        } else {\n            dismiss()" in close
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "stage = .camera" in fresh and "auto.fresh()" in fresh
+    # The collection: the gallery on "Collected", the camera its way back.
+    collection = home.split("private var collection: some View {")[1].split("\n    }\n")[0]
+    assert "CatsView(world: world, session: session, embedded: true, showing: .collected)" in collection
+    assert "HomeCameraButton {\n                            go(.camera)" in collection
+    assert "_showing = State(initialValue: showing)" in code["CatsView.swift"]
+    # Hidden, the camera is off the screen: its session and the place stop,
+    # and what runs only on the screen stops as when the app leaves it.
+    assert ".environment(\\.scenePhase, screen == .camera ? scenePhase : .background)" in home
+    off = home.split("private func cameraOff() {")[1].split("\n    }\n")[0]
+    assert "camera.stop()" in off and "world.places.stop()" in off
+    on = home.split("private func cameraOn() {")[1].split("\n    }\n")[0]
+    assert "camera.start()" in on and "world.places.start()" in on and "world.recognizer.prepare(" in on
+    # Hidden layers take no touch and are not read out.
+    for layer in ("screen == .tabs", "screen == .camera"):
+        assert f".allowsHitTesting({layer})" in home, layer
+    # The tabs' Scan brings the camera back.
+    assert "TabsView(world: world, session: session, me: me) {\n                go(.camera)" in home
+    # One dialog for the terms over the three; a cover over the tabs keeps its own.
+    assert ".termsDialog(session)" in home.split("var body: some View {")[2].split("\n    }\n")[0]
+    tabs = code["RootView.swift"].split("struct TabsView")[1]
+    assert tabs.count(".termsDialog(session)") == 1
 
 
 def test_a_posts_menu_deletes_ones_own_and_reports_anyone_elses():
@@ -935,8 +1220,10 @@ def test_the_queue_is_kept_where_the_app_keeps_its_own_and_a_test_keeps_nothing_
     stand_in = app.split("static func standIn")[1]
     assert "temporaryDirectory" in stand_in and "StandInPlaces(" in stand_in and "Outbox.home" not in stand_in
     assert ".applicationSupportDirectory" in code["Outbox.swift"]
-    # The queue goes on at the start, signed in, with no tap.
-    assert "world.outbox.open()" in code["RootView.swift"]
+    # The queue goes on at the start, behind the camera, with the tokens
+    # kept on the phone and no tap.
+    behind = code["Home.swift"].split("private func behind() {")[1].split("\n    }\n")[0]
+    assert "world.outbox.open()" in behind
     # The queue reaches the server only through Backend: no network of its own.
     assert "URLSession" not in code["Outbox.swift"] + code["ScanView.swift"]
 
@@ -1687,7 +1974,7 @@ def test_the_collection_is_every_cat_a_slot_filled_once_met():
     grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
     met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
     assert "NavigationLink(value: CatRoute(id: slot.cat.id))" in met_branch
-    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos)" in met_branch
+    assert "MetSlot(cat: slot.cat, met: times, photos: world.photos, fresh: CollectionMemory.shared.isFresh(slot.cat.id))" in met_branch
     assert "UnmetSlot(cat: slot.cat, photos: world.photos)" in grid.split("if let times = slot.met {")[1].split("} else {")[1]
     assert ".navigationDestination(for: CatRoute.self)" in gallery and ".navigationDestination(for: CatRoute.self)" in code["FeedView.swift"]
     met_slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
@@ -1749,6 +2036,248 @@ def test_the_stand_in_member_met_one_cat_of_three_as_her_page_says():
     assert '["c1": Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))]' in collection
     page = stand_in.split("func cat(id: String)")[1].split("func catPosts")[0]
     assert "met: Met(encounters: 2, days: 2, firstDay: day(20), lastDay: day(1))" in page
+
+
+
+# ------------------------------------------- The unlock, and collecting cats
+
+
+def unlock_parts():
+    code = sources()
+    scan = code["ScanView.swift"]
+    unlock = code["Unlock.swift"]
+    return {
+        "unlock": unlock,
+        "memory": unlock.split("final class CollectionMemory {")[1].split("\n}\n")[0],
+        "meeting": unlock.split("    func meeting(")[1].split("\n    }\n")[0],
+        "view": unlock.split("struct UnlockView: View {")[1].split("\n}\n")[0],
+        "met": code["ScanScreens.swift"].split("struct MetScreen")[1].split("struct NewPostScreen")[0],
+        "meet": scan.split("private func meet(_ cat: Cat) async {")[1].split("\n    }\n")[0],
+        "scan": scan,
+    }
+
+
+def test_the_phone_tells_a_first_meeting_from_what_it_read_before_the_answer():
+    # The owner, 2026-12-08: the first time a member meets a cat, it is
+    # unlocked for them. The pick goes only with Done or Post and the
+    # server counts it a moment later, so the phone decides at "Meet",
+    # from the collection it read (`GET /me/cats`) and the cats said on
+    # this phone since, never by waiting for the server.
+    parts = unlock_parts()
+    memory, meeting, meet, scan = parts["memory"], parts["meeting"], parts["meet"], parts["scan"]
+    assert "static let shared = CollectionMemory()" in memory
+    # Read when Scan opens, and each time the collection is read.
+    assert "guard let met = try? await backend.meCats() else { return false }" in memory
+    task = scan.split("// The member's collection, read before they say which cat, so")[1].split("\n        }\n")[0]
+    assert "guard home?.ready ?? true else { return }" in task
+    assert "await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)" in task
+    assert scan.count(".task(id: home?.ready ?? true) {") == 2
+    model = sources()["CollectionView.swift"].split("final class CollectionModel: ObservableObject {")[1].split("\n}\n")[0]
+    assert model.index("let read = try await world.backend.meCats()") < model.index("CollectionMemory.shared.learn(read, member: session.me?.userId)")
+    assert "CollectionModel(world: world, session: session)" in sources()["CatsView.swift"]
+    # A cat in neither is new; one in either is met again. The encounter's
+    # own earlier answer ("not this cat", then the same cat) is not "before".
+    assert "guard let read, !cats.isEmpty else { return .unknown }" in meeting
+    assert "for (encounter, one) in said where encounter != encounterId {" in meeting
+    assert meeting.index("if let before = known[cat.id] {") < meeting.index("return .again(") < meeting.index("return .first(")
+    # "8 of 24 collected": the cats met that the campus lists, as the
+    # collection counts them, and this one.
+    assert "let before = known.keys.filter { listed.contains($0) }.count" in meeting
+    assert "let after = before + 1" in meeting
+    # Decided at "Meet", after the photos are queued and before the cat
+    # met shows; the cat's page is read after, as before, and not waited for.
+    assert meet.index("await commit {") < meet.index("meeting = CollectionMemory.shared.meeting(")
+    assert meet.index("unlock = meeting.unlock") < meet.index("stage = .met") < meet.index("try? await world.backend.cat(id: cat.id)")
+    assert "encounterId: outbox.flow?.encounterId" in meet and "now: world.now()" in meet
+    # Offline, or nothing read yet: it cannot tell, and the cat met is as it
+    # always was, with no unlock and no "Met again".
+    assert "case unknown" in parts["unlock"]
+    assert '@State private var meeting: Meeting = .unknown' in scan
+    # The member's own, for this launch: another member signed in starts
+    # afresh, and nothing is kept on the phone.
+    assert "guard let who, who != member else { return }" in memory and "said = [:]" in memory
+    # The home's camera stays up between scans: each starts with no meeting.
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "meeting = .unknown" in fresh and "unlock = nil" in fresh
+    for kept in ("UserDefaults", "FileManager", ".write(", "Keychain"):
+        assert kept not in swift_code(parts["unlock"]), kept
+    # The day is Israel's, as the server writes an encounter's.
+    assert 'TimeZone(identifier: "Asia/Jerusalem")' in memory and 'Read.day(CollectionMemory.israelDate(now))' in meeting
+
+
+def test_the_unlock_shows_only_for_a_first_meeting():
+    parts = unlock_parts()
+    unlock, met, scan = parts["unlock"], parts["met"], parts["scan"]
+    # Only a first meeting has one to play.
+    assert "if case .first(let unlock) = self {\n            return unlock\n        }\n        return nil" in unlock
+    # Over the cat met, until it is tapped away; ScanView keeps it, so the
+    # post and back do not play it again.
+    assert "@Binding var unlock: Unlock?" in met and "unlock: $unlock" in scan
+    assert "if let unlock {\n                UnlockView(unlock: unlock, photos: world.photos) {" in met
+    assert "self.unlock = nil" in met
+    # A new cat (a proposal), a flow resumed after a launch and a new post
+    # from "+" play nothing.
+    for name in ("private func newCat(", "private func resume()", "private func composePost()"):
+        body = scan.split(name)[1].split("\n    }\n")[0]
+        assert "meeting" not in body and "unlock" not in body, name
+    # A cat met again: the toast says so, for the cat said now.
+    assert "Label(againTimes.map(UnlockWords.again) ?? UnlockWords.met, systemImage: \"pawprint.fill\")" in met
+    assert 'guard case .again(let catId, let times, _) = meeting, catId == outbox.flow?.catId else { return nil }' in met
+    # The owner's words.
+    assert 'static let title = "New cat!"' in unlock
+    assert '"\\(count) of \\(total) collected"' in unlock
+    assert '"Met again · \\(times)×"' in unlock
+    assert '"Achievement: \\(name)"' in unlock
+    assert '"Met again, \\(times) \\(times == 1 ? "time" : "times")"' in unlock
+    # A reusable view, for any screen: the cat, its cover and the counts in,
+    # the way on out.
+    view = parts["view"]
+    assert "    let unlock: Unlock\n    let photos: Photos\n" in view and "let done: () -> Void" in view
+    assert "init(cat: Cat, collected: Int, total: Int, earned: [String] = []) {" in unlock
+    # The walk: the unlock in a launch of its own, in both looks, and the
+    # cat met again with none; the scan walk taps it away at once.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    for look in ("light", "dark"):
+        pair = tests.split(f"func testAchievementsIn{look.title()}() {{")[1].split("\n    }\n")[0]
+        assert f'unlockLaunch(look: "{look}")' in pair, look
+    launch = tests.split("private func unlockLaunch(look: String) {")[1].split("\n    }\n")[0]
+    for said in ('expect(app, "unlock.title", "New cat!")', 'expect(app, "unlock.name", "Shachor")', 'expect(app, "unlock.count", "2 of 3 collected")'):
+        assert said in launch, said
+    assert 'keep(app, "unlock-\\(look)")' in launch and 'keep(app, "met-again-\\(look)")' in launch
+    assert 'XCTAssertFalse(find(app, "unlock").exists, "A cat met before was unlocked.' in launch
+    assert launch.index('keep(app, "unlock-\\(look)")') < launch.index('"scan.candidate.2"')
+    walk = tests.split("private func scan(look: String) {")[1].split("\n    }\n")[0]
+    assert walk.index('let unlocked = find(app, "unlock")') < walk.index('expect(app, "met.name", "Shachor")')
+    # Dark in both looks, as the camera is.
+    assert 'let camera = name.hasPrefix("camera-") || name.hasPrefix("unlock-")' in tests
+
+
+def test_the_unlock_moves_in_3d_and_respects_reduce_motion():
+    parts = unlock_parts()
+    view, unlock = parts["view"], parts["unlock"]
+    # The card spins in, in perspective, on a spring, and lands face up
+    # (past a quarter turn its back, a "?", shows); stars burst from it,
+    # drawn on the display's clock; the phone taps once.
+    assert ".rotation3DEffect(.degrees(degrees), axis: (x: 0, y: 1, z: 0), perspective: 0.5)" in unlock
+    assert "private struct CardTurn<Back: View>: ViewModifier, Animatable {" in unlock
+    assert "@State private var turn: Double = 540" in view
+    assert "withAnimation(.spring(response: 0.95, dampingFraction: 0.72)) {\n            shown = true\n            turn = 0\n        }" in view
+    assert "TimelineView(.animation(paused: start == nil || over)) { timeline in\n            Canvas { context, size in" in unlock
+    assert ".sensoryFeedback(.success, trigger: landed)" in view
+    # A tap or a swipe goes on, and VoiceOver's way out too; it is modal.
+    assert ".onTapGesture(perform: finish)" in view and "DragGesture(minimumDistance: 30)" in view
+    assert ".accessibilityAction(.escape, finish)" in view and ".accessibilityAddTraits(.isModal)" in view
+    # Reduce Motion: no turn, no stars, no spring; the same words fade in.
+    assert "@Environment(\\.accessibilityReduceMotion) private var reduceMotion" in view
+    assert ".modifier(CardTurn(degrees: reduceMotion ? 0 : turn, back: cardBack))" in view
+    assert "if !reduceMotion {\n                StarBurst(start: burst)" in view
+    assert "if reduceMotion {\n            withAnimation(.easeInOut(duration: 0.2)) {\n                shown = true\n            }" in view
+    assert "reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.8).delay(delay)" in view
+    for still in (".scaleEffect(shown || reduceMotion ? 1 : 0.3)", ".offset(y: shown || reduceMotion ? 0 : 140)"):
+        assert still in view, still
+    # The touch for a cat met again and the slot's shine follow it too.
+    met = parts["met"]
+    assert "if !reduceMotion {\n                    bounce += 1\n                }" in met
+    assert ".symbolEffect(.bounce, value: bounce)" in met
+    shine = sources()["CollectionView.swift"].split("private struct Shine: ViewModifier {")[1].split("\n}\n")[0]
+    assert "if armed && !reduceMotion {" in shine and ".scaleEffect(lit && !reduceMotion ? 1.04 : 1)" in shine
+    # No fixed font size, no colour by hex, no blur (docs/ui-v4-spec.md, §18).
+    code = swift_code(unlock)
+    assert ".font(.system(size:" not in code and "Color(red:" not in code and "#" not in code.replace("#if", "")
+    assert ".blur(" not in code
+
+
+def test_the_unlock_sends_nothing_new():
+    # Pointing and saying the cat send exactly what they sent: the unlock
+    # only reads what the phone holds and the collection it read.
+    parts = unlock_parts()
+    code = swift_code(parts["unlock"])
+    assert code.count("backend.") == 1 and "backend.meCats()" in code
+    for word in ("outbox", "keepFlow", "finish(encounterId", "pick", "post(", "URLSession", "trail.mark("):
+        assert word not in code, word
+    # What "Meet" asks of the queue is what it asked: the same flow.
+    meet = parts["meet"]
+    said = meet.split("await commit { flow in")[1].split("}")[0]
+    assert [line.strip() for line in said.strip().splitlines()] == [
+        "flow.catId = cat.id",
+        "flow.catName = cat.name",
+        "flow.unsure = false",
+        "flow.proposal = nil",
+        "flow.proposalId = nil",
+        "flow.step = .post",
+    ]
+    # The cat met adds no call: its unlock and toasts are drawn from what
+    # it was handed.
+    met = swift_code(parts["met"])
+    assert "backend" not in met and "outbox.finish(" not in met
+    # The stand-in's collection keeps no line of what it was asked, so the
+    # walks' records of what was sent are as they were.
+    stand_in = sources()["Backend.swift"].split("final class StandInBackend")[1]
+    assert "keep(" not in stand_in.split("func meCats() async throws -> [String: Met] {")[1].split("\n    }\n")[0]
+
+
+def test_the_trail_marks_the_unlock_and_never_which_cat():
+    met = unlock_parts()["met"]
+    marks = re.findall(r"trail\.mark\((.*)\)", met)
+    for mark in ('"unlock: shown, \\(unlock.earned.count) earned"', '"unlock: closed"', '"unlock: met again"', '"unlock: an achievement"'):
+        assert mark in marks, mark
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken == "unlock.earned.count", mark
+
+
+def test_the_achievements_a_meeting_earns_are_the_servers_badges():
+    rules = json.loads((REPO / "web" / "achievements.json").read_text())
+    unlock = sources()["Unlock.swift"]
+    badges = unlock.split("enum MeetingBadges {")[1].split("\n}\n")[0]
+    # The collection's milestones, the file's, in its order.
+    milestones = re.findall(r'\("([a-z-]+)", (\d+)\)', badges.split("static let milestones")[1].split("= [")[1].split("]")[0])
+    assert [(b, int(n)) for b, n in milestones] == [(b, r["cats"]) for b, r in rules["badges"].items() if "cats" in r]
+    assert [b for b, _ in milestones] == ["meet-cute", "high-five", "purrfect-ten", "clowder-keeper"]
+    # Every campus cat: worked out when asked on the server, by its id.
+    assert 'static let everyCat = "every-whisker"' in badges and rules["badges"]["every-whisker"] == {}
+    handler = (REPO / "src" / "app" / "handler.py").read_text().split("def _get_achievements(")[1].split("\ndef ")[0]
+    assert '"every-whisker": bool(campus) and set(campus) <= met' in handler
+    # One cat on ten different days, the file's number.
+    assert 'static let whisperer = "cat-whisperer"' in badges
+    assert f"static let whispererDays = {rules['badges']['cat-whisperer']['days']}" in badges
+    # A milestone is crossed by this cat, never one already passed.
+    assert "milestones.filter { before < $0.cats && $0.cats <= after }" in badges
+    assert "if total > 0, before < total, after >= total {" in badges
+    # Shown by the names the pop-up has (held to web/i18n/en.json and the
+    # file by test_the_levels_badges_and_rules_are_the_servers_with_the_web_apps_words):
+    # after the cat on the unlock, or as a toast on a cat met again.
+    view = unlock_parts()["view"]
+    assert "let known = unlock.earned.compactMap { AchievementsWords.badge($0) }" in view
+    assert view.index("card\n") < view.index("earned\n")
+    assert 'Text(UnlockWords.achievement(badge.name))' in view and '.accessibilityIdentifier("unlock.achievement.\\(badge.id)")' in view
+    met = unlock_parts()["met"]
+    assert "let badge = earned.compactMap({ AchievementsWords.badge($0)?.name }).first" in met
+    assert 'Label(UnlockWords.achievement(award), systemImage: "trophy.fill")' in met
+    page = sources()["AchievementsView.swift"]
+    words = json.loads((REPO / "web" / "i18n" / "en.json").read_text())
+    for badge in ("meet-cute", "high-five", "purrfect-ten", "clowder-keeper", "every-whisker"):
+        assert f'Known(id: "{badge}", name: "{words[f"badge.{badge}"]}", how: "{words[f"badge.{badge}.how"]}"' in page, badge
+
+
+def test_the_collection_shows_how_far_along_and_shines_a_cat_just_unlocked():
+    view = sources()["CollectionView.swift"]
+    grid = view.split("struct CollectionGrid: View {")[1].split("\n}\n")[0]
+    # "N of M cats" and a bar of the same numbers, VoiceOver hearing the words.
+    assert grid.index('.accessibilityIdentifier("collection.count")') < grid.index(
+        "ProgressView(value: Double(CatCollection.collected(cats, met: met)), total: Double(cats.count))"
+    )
+    # A cat unlocked on this phone shines the first time its slot is seen
+    # filled: the server's answer fills it, as ever, and nothing is counted
+    # on the phone for the slot.
+    met_branch = grid.split("if let times = slot.met {")[1].split("} else {")[0]
+    assert ".onAppear {\n                                CollectionMemory.shared.seen(slot.cat.id)\n                            }" in met_branch
+    slot = view.split("private struct MetSlot: View {")[1].split("\n}\n")[0]
+    assert ".modifier(Shine(playing: fresh))" in slot and "var fresh = false" in slot
+    unmet = view.split("private struct UnmetSlot: View {")[1].split("\n}\n")[0]
+    assert "Shine" not in unmet
+    memory = unlock_parts()["memory"]
+    assert "fresh.insert(cat.id)" in unlock_parts()["meeting"] and "fresh.remove(catId)" in memory
 
 
 # ------------------------------------------------------- Cats, the name poll
@@ -2380,8 +2909,11 @@ def test_the_profile_photo_uses_the_camera_the_scan_uses_front_first():
         if name != "Camera.swift":
             assert "struct CameraView" not in text, name
     # Scan has a live camera of its own (docs/ui-v4-spec.md, §12): many
-    # photos in one session, which the system's picker cannot take.
-    assert "@StateObject private var camera = CameraModel()" in code["ScanView.swift"]
+    # photos in one session, which the system's picker cannot take. The
+    # home's is the one started with the app; one over the tabs makes its
+    # own.
+    assert "@StateObject private var camera: CameraModel" in code["ScanView.swift"]
+    assert "_camera = StateObject(wrappedValue: camera ?? CameraModel())" in code["ScanView.swift"]
     assert "CameraPreview(session: camera.session" in code["ScanView.swift"]
     assert "CameraView" not in code["ScanView.swift"]
     profile = code["ProfileView.swift"]
@@ -4336,7 +4868,11 @@ def test_nobody_having_looked_is_said_plainly_from_the_servers_waiting():
 def test_a_case_on_its_own_makes_an_encounter_and_nothing_else():
     code = sources()
     scan = code["ScanView.swift"]
-    start = scan.split("if caseMember && !alone && !composing && shots.isEmpty {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
+    # Offered until the member has taken a photo of their own: what the
+    # camera took by itself does not hide it.
+    start = scan.split("if caseMember && !alone && !composing && noneByHand {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
+    by_hand = scan.split("private var noneByHand: Bool {")[1].split("\n    }\n")[0]
+    assert "shots.allSatisfy { auto.ids.contains($0.id) }" in by_hand
     assert 'world.trail.mark("case: started on its own")' in start and "CasesWords.start" in scan
     assert "session.me?.mayOpenCase == true" in scan.split("private var caseMember: Bool {")[1].split("\n    }\n")[0]
     # Through the same queue, then straight to the form.
@@ -4603,7 +5139,7 @@ def test_a_model_waiting_for_low_data_mode_is_said_and_asked_for():
     # for the start goes on: a guess made while the model downloads finds
     # the labeled photos, not an empty list.
     ready = prepare.split("case .ready(let made):")[1].split("case .lowData")[0]
-    assert ready.index("self.learn(admin: admin)") < ready.index("return made")
+    assert ready.index("self.learn(admin: self.adminAsked)") < ready.index("return made")
     assert "loading = Task { () -> Engine? in" in prepare
     # With no model on its way nothing is looked at, so the photos are
     # looked at again once one is.
@@ -4689,8 +5225,9 @@ def test_the_model_starts_in_the_background_when_scan_opens():
     assert "world.recognizer.prepare(admin: admin)" in code["ScanView.swift"].split(".onAppear {")[1].split("}")[0]
     prepare = code["Recognizer.swift"].split("func prepare(admin: Bool, anyway: Bool = false)")[1].split("\n    func ")[0]
     assert "Task.detached(priority: .utility) { await source.engine(anyway: anyway) }" in prepare
-    # The photos are looked at once "Ready" is tapped, not one by one as
-    # they are taken.
+    # The photos are looked at once "Ready" is tapped. While live
+    # recognition is on the cat they are also looked at as they come, for
+    # the card's guess (`lookAtShots`); a hold's frames wait for "Ready".
     ready = code["ScanView.swift"].split("private func ready() {")[1].split("\n    }\n")[0]
     assert "world.recognizer.look(" in ready
 
@@ -4838,14 +5375,17 @@ def test_a_call_the_app_let_go_of_says_so():
 
 
 def test_three_tabs_and_scan_is_an_action_over_them():
-    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan opens a cover and
-    # never becomes the selected tab; the bar is the system's, tinted orange,
-    # and shrinks as a screen scrolls.
+    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan never becomes the
+    # selected tab; the bar is the system's, tinted orange, and shrinks as a
+    # screen scrolls. Since the camera is the home (the owner, 2026-12-08),
+    # Scan brings it back rather than opening a cover; the cover is for a
+    # new post and "Report emergency".
     root = sources()["RootView.swift"]
     tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
     for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
         assert tab in tabs, tab
-    assert "if chosen == .scan {\n                scanning = ScanOpening(asCase: false)" in tabs
+    assert "if chosen == .scan {\n                camera()\n            } else {\n                tab = chosen\n            }" in tabs
+    assert "ScanOpening(asCase: false)" not in tabs
     assert ".fullScreenCover(item: $scanning) { opening in" in tabs
     assert ".tabBarFollowsScroll()" in tabs and ".tint(.orange)" in tabs
     assert tabs.count("Tab(") == 3
@@ -4953,10 +5493,11 @@ def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post()
     assert '.disabled(working || shots.isEmpty || !hasCat)' in compose
     for id in ("compose.library", "compose.camera", "compose.cat", "compose.post", "compose.cancel"):
         assert f'"{id}"' in compose, id
-    # Closing the camera lands on the cats' gallery, under it.
+    # The Scan tab is never shown: it is the camera's way back, the app's
+    # home (2026-12-08), not a cover over the gallery any more.
     root = code["RootView.swift"]
     tab = root.split('Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {')[1].split("}")[0]
-    assert "CatsView(world: world, session: session)" in tab
+    assert "Color.clear" in tab and "CatsView" not in tab
 
 
 def test_a_hold_on_the_shutter_records_up_to_twenty_seconds_as_photos():
@@ -4980,8 +5521,8 @@ def test_a_hold_on_the_shutter_records_up_to_twenty_seconds_as_photos():
     # For a case the shutter and the brackets are red.
     shutter = scan.split("private var shutter: some View {")[1].split("\n    }\n")[0]
     assert ".fill(alone ? Color.red : Color.white)" in shutter and '"cross.case.fill"' in shutter
-    assert "CatBrackets(frame: catFrame, size: geometry.size, alarm: alone)" in scan
-    assert "alarm ? Color.red" in camera
+    assert "CatBrackets(\n                    frame: catFrame,\n                    size: geometry.size,\n                    alarm: alone," in scan
+    assert "if alarm {\n            return .red" in camera
 
 
 def test_photos_are_made_no_larger_than_sent_and_the_librarys_read_side_by_side():
@@ -5156,43 +5697,54 @@ def live_parts():
     scan = code["ScanView.swift"]
     return {
         "live": code["Live.swift"],
+        "auto": code["Auto.swift"],
         "camera": code["Camera.swift"],
         "scan": scan,
         "open": scan.split("private func openLive() {")[1].split("\n    }\n")[0],
         "keep": scan.split("private func keepLive() async {")[1].split("\n    }\n")[0],
         "leave": scan.split("private func leaveLive() {")[1].split("\n    }\n")[0],
         "start": scan.split("private func startLive() {")[1].split("\n    }\n")[0],
+        "weigh": scan.split("private func weigh(_ frame: LiveFrame) async {")[1].split("\n    }\n")[0],
+        "keepAuto": scan.split("private func keepAuto(_ shot: AutoShots.Shot) {")[1].split("\n    }\n")[0],
     }
 
 
 def test_pointing_the_camera_at_a_cat_sends_and_writes_nothing():
     # The owner, 2026-12-02: the name on the camera, just by pointing. What
-    # is looked at stays in memory until the member has tapped the chip and
-    # said which cat it is.
+    # is looked at stays in memory; a photo the camera takes by itself is
+    # a photo in the scan's hands, on the phone, and nothing goes anywhere
+    # until the member has said which cat it is.
     parts = live_parts()
-    for name in ("live", "open", "start"):
+    for name in ("live", "open", "start", "weigh", "keepAuto"):
         running = swift_code(parts[name])
         for word in ("outbox", "backend", "URLSession", "keepDraft", "keepFlow", "FileManager", "UserDefaults", ".write(", "jpegData"):
             assert word not in running, (name, word)
+    # Automatic photos: the one thing kept on the phone is the switch.
+    auto = swift_code(parts["auto"])
+    for word in ("outbox", "backend", "URLSession", "keepDraft", "keepFlow", "FileManager", ".write(", "jpegData", "Outbox", "Backend"):
+        assert word not in auto, word
+    assert auto.count("UserDefaults") == 2
+    switch = auto.split("enum AutoSwitch {")[1].split("\n}\n")[0]
+    assert switch.count("UserDefaults") == 2
     # The camera's part of it hands frames on and keeps none.
     watcher = parts["camera"].split("final class CatWatcher")[1].split("\nstruct CameraPreview")[0]
     made = watcher.split("private func liveFrame(")[1].split("\n    }\n")[0]
-    assert "return LiveFrame(crop: crop, whole: whole, box: box, at: now)" in made
+    assert "return LiveFrame(crop: crop, whole: whole, sharp: Sharpness.of(crop), box: box, at: now)" in made
     for word in ("jpegData", "FileManager", ".write(", "URLSession"):
         assert word not in watcher, word
     # The model's part: a vector made and handed back, kept nowhere.
     recognizer = sources()["Recognizer.swift"]
     glance = recognizer.split("func glance(_ frame: LiveFrame) async -> [Float]? {")[1].split("\n    }\n")[0]
     assert "guard let engine else { return nil }" in glance and "Pixels.of(frame.crop, size: size)" in glance
-    assert "vectors[" not in glance and "backend" not in glance
+    assert "vectors[" not in glance and "backend" not in glance and "finished[" not in glance
     # A cat that leaves the view takes its vectors and frames with it.
     cleared = parts["live"].split("mutating func clear() {")[1].split("\n    }\n")[0]
-    for held in ("vectors = []", "kept = []", "top = nil", "held = 0"):
+    for held in ("vectors = []", "own = []", "kept = []", "top = nil", "held = 0"):
         assert held in cleared, held
     lost = parts["live"].split("func lost() {")[1].split("\n    }\n")[0]
     assert "window.clear()" in lost and "guess = nil" in lost
     gone = parts["scan"].split(".onChange(of: camera.catBox == nil) { _, gone in")[1].split("\n            }\n")[0]
-    assert "live.lost()" in gone
+    assert "live.lost()" in gone and "auto.lost()" in gone
     # Another cat, by a box that shares nothing with the last one.
     assert "!lastBox.intersects(box) || at < last" in parts["live"]
 
@@ -5207,10 +5759,14 @@ def test_live_recognition_looks_at_most_twice_a_second_and_one_at_a_time():
     assert "if let live, !liveBusy, lastLive < 0 || now - lastLive >= CatWatcher.liveEvery || now < lastLive," in found
     assert found.index("liveBusy = true") < found.index("live(frame)")
     assert camera.count("liveFrame(buffer, box: box, at: now)") == 1
-    # The next is made only once the last has been looked at.
+    # The next is made only once the last has been looked at, and weighed
+    # as a photo: one frame is in hand at a time, for both.
     start = camera.split("func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {")[1].split("\n    }\n")[0]
     assert start.index("await saw(frame)") < start.index("rig.liveDone()")
     assert camera.count("watcher.liveBusy = false") == 1
+    assert "camera.startLive { frame in\n                await weigh(frame)\n            }" in parts["start"]
+    weigh = parts["weigh"]
+    assert weigh.index("await live.saw(") < weigh.index("await auto.saw(") < weigh.index("keepAuto(shot)")
     # It stops with the camera, with Scan, and with the app off the screen.
     stop = camera.split("final class CameraRig")[1].split("func stop() {")[1].split("\n    }\n")[0]
     assert "stopLive()" in stop
@@ -5219,7 +5775,12 @@ def test_live_recognition_looks_at_most_twice_a_second_and_one_at_a_time():
         assert must in wanted, must
     following = parts["scan"].split("private var liveCapture: some View {")[1].split("\n    }\n")[0]
     assert ".onChange(of: liveWanted, initial: true) { _, wanted in" in following
+    assert ".onChange(of: liveWanted || autoWanted, initial: true) { _, wanted in" in following
     assert following.count("stopLive()") == 2 and ".onDisappear {" in following
+    assert "live.stop(trail: world.trail)" in following
+    halt = parts["scan"].split("private func stopLive() {")[1].split("\n    }\n")[0]
+    for must in ("camera.stopLive()", "live.stop(trail: world.trail)", "auto.stop(trail: world.trail)"):
+        assert must in halt, must
     # The window: a few seconds, as many vectors as an encounter's photos.
     live = parts["live"]
     assert "static let seconds: Double = 4" in live and "static let most = 8" in live
@@ -5240,57 +5801,156 @@ def test_a_steady_top_guess_is_the_only_rule_for_a_name_and_no_score_decides():
     ranked = live.split("mutating func ranked(top now: String?) {")[1].split("\n    }\n")[0]
     assert "if let now, now == top {" in ranked and "held += 1" in ranked and "held = now == nil ? 0 : 1" in ranked
     rank = sources()["Recognizer.swift"].split("func rank(_ vectors: [[Float]], cats: Set<String>) -> Guess? {")[1].split("\n    }\n")[0]
-    for text in (live, swift_code(rank)):
+    brackets = parts["camera"].split("struct CatBrackets: View {")[1].split("\nstruct BracketShape")[0]
+    for text in (live, swift_code(rank), swift_code(brackets)):
         assert not re.search(r"(?i)threshold|confiden|minScore|floor", text)
         # A score is shown and handed on, never weighed.
         assert not re.search(r"score\s*(>|<|>=|<=)\s*[\d.]", text)
         assert not re.search(r"[\d.]\s*(>|<|>=|<=)\s*\S*score", text)
-    # The only numbers in the window's rules are counts and seconds.
+    # The only numbers in the window's rules are counts and seconds: the
+    # second version added none.
     rules = live.split("struct LiveWindow {")[1].split("private(set)")[0]
     assert set(re.findall(r"static let (\w+)", rules)) == {"seconds", "most", "least", "steady", "frames"}
+    # The model's guess is no part of whether a photo is taken: the
+    # automatic photos never read a ranking or a known cat's vector.
+    auto = swift_code(parts["auto"])
+    for word in ("Guess", "templates", "ranked", ".rank(", "catId", "score"):
+        assert word not in auto.replace("overallScore", ""), word
 
 
-def test_the_chip_says_a_question_mark_or_a_name_with_one():
+def test_the_card_is_the_cats_photo_first_and_carries_no_number():
+    # The owner, 2026-12-03: "people might not know a cat's name but will
+    # recognize its photo. So the accent is on the photo, not the name.
+    # Instead of the confidence number, change the colour of the frame."
     parts = live_parts()
     live = parts["live"]
-    chip = live.split("struct LiveChip: View {")[1]
-    assert 'static func words(_ name: String?) -> String {\n        name.map { "\\($0)?" } ?? "?"\n    }' in chip
-    # The name is drawn through it and nowhere else.
-    body = chip.split("var body: some View {")[1].split("\n    }\n")[0]
-    assert "Text(LiveChip.words(cat?.name))" in body
-    assert body.count("Text(") == 2 and "Text(line)" in body
-    assert "shownName" not in chip
-    assert 'accessibilityIdentifier("scan.live")' in body and "Button(action: tap)" in body
-    # Under it, how often the cat was met and an admin's similarity: never
-    # a name.
-    line = chip.split("private var line: String? {")[1].split("\n    }\n")[0]
-    assert "name" not in line
+    assert "struct LiveChip" not in live
+    card = live.split("struct LiveCard: View {")[1]
+    assert "static let side: CGFloat = 96" in card
+    assert 'static func words(_ name: String?) -> String {\n        name.map { "\\($0)?" } ?? "?"\n    }' in card
+    body = card.split("var body: some View {")[1].split("\n    }\n")[0]
+    # The photo, large and sharp: the larger picture, the small one until
+    # it comes. It is drawn before the words, and at the card's own side.
+    photo = "PhotoView(url: pictured.coverMedium ?? pictured.cover, photos: photos, preview: pictured.cover)"
+    assert photo in body
+    assert body.index(photo) < body.index(".frame(width: LiveCard.side, height: LiveCard.side)") < body.index("Text(LiveCard.words(cat?.name))")
+    assert ".clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))" in body
+    # The name is drawn through `words` and nowhere else, small; under it,
+    # smaller, how often the cat was met.
+    assert body.count("Text(") == 2 and "Text(LiveCard.times(max(met, 1)))" in body
+    assert ".font(.subheadline.weight(.semibold))" in body and ".font(.caption2)" in body
+    assert "shownName" not in card
+    # While unsure: the same card, a cat's outline where the photo will
+    # be, both lines of words in place, and a cross-fade to the guess.
+    assert 'Image(systemName: "cat.fill")' in body and ".opacity(pictured == nil ? 1 : 0)" in body
+    assert ".opacity(cat != nil && met > 0 ? 0.85 : 0)" in body
+    assert ".transition(.opacity)" in body and ".animation(.easeInOut(duration: 0.25), value: cat?.id)" in body
+    # No number on it for anyone: the card takes no score at all.
+    assert "score" not in swift_code(card) and "%.2f" not in card
+    assert "let score" not in live and "score:" not in swift_code(live)
+    made = parts["scan"].split("private var liveCard: some View {")[1].split("\n    }\n")[0]
+    assert "admin" not in made and "score" not in made and "tap: { openLive() }" in made
+    # An admin still reads the similarity in "Which cat is it?".
+    assert parts["scan"].count("admin: admin,\n                selected: $selected") == 2
+    # The whole card is the tap, on glass, and it is read aloud whole.
+    assert "Button(action: tap) {" in body and ".glassEffect(.clear.interactive(), in: .rect(cornerRadius: 26))" in body
+    assert 'accessibilityIdentifier("scan.live")' in body and '.accessibilityHint("Say which cat it is")' in body
+    assert ".accessibilityLabel(LiveCard.spoken(cat?.name, guessed: cat != nil, met: met))" in body
+    spoken = card.split("static func spoken(_ name: String?, guessed: Bool, met: Int) -> String {")[1].split("\n    }\n")[0]
+    for said in ('"A cat, not known yet"', '"Maybe \\($0)"', "met once", "met \\(met) times"):
+        assert said in spoken, said
     # Unsure until the window is steady, and with no model or no cats.
     show = live.split("private func show() {")[1].split("\n    }\n")[0]
-    assert "var now = Chip.unsure" in show
+    assert "var now = Card.unsure" in show
     assert "if let catId = window.settled, let entry = guess?.ranked.first, entry.catId == catId {" in show
-    # The similarity is an admin's alone, as on the desk.
-    made = parts["scan"].split("private var liveChip: some View {")[1].split("\n    }\n")[0]
-    assert "score = admin ? close : nil" in made and "tap: { openLive() }" in made
+    assert "now = .named(catId: catId)" in show
 
 
-def test_no_chip_for_a_case_a_new_post_or_once_photos_are_taken():
+def test_the_card_keeps_clear_of_the_controls_and_inside_the_screen():
     parts = live_parts()
-    shown = parts["scan"].split("private var chipShown: Bool {")[1].split("\n    }\n")[0]
-    assert "guard !alone, !composing, shots.isEmpty, !recording else { return false }" in shown
+    place = parts["live"].split("static func place(over frame: CGRect?, in size: CGSize, card: CGSize, top: CGFloat, bottom: CGFloat) -> CGPoint {")[1].split("\n    }\n")[0]
+    assert "let highest = top + card.height / 2" in place
+    assert "let lowest = max(highest, size.height - bottom - card.height / 2)" in place
+    assert "min(max(box.minY - CatBrackets.margin - 8 - card.height / 2, highest), lowest)" in place
+    assert "min(max(box.midX, side), size.width - side)" in place
+    scan = parts["scan"]
+    # Its measured size, so a larger text size keeps clear too.
+    assert ".onGeometryChange(for: CGSize.self) { proxy in" in scan and "cardSize = size" in scan
+    assert "top: roomAbove(geometry.safeAreaInsets.top)," in scan and "bottom: roomBelow(geometry.safeAreaInsets.bottom)" in scan
+    above = scan.split("private func roomAbove(_ inset: CGFloat) -> CGFloat {")[1].split("\n    }\n")[0]
+    assert "max(inset, 47) + 8 + 44 + 12" in above
+    below = scan.split("private func roomBelow(_ inset: CGFloat) -> CGFloat {")[1].split("\n    }\n")[0]
+    assert "max(inset, 34) + 12 + 84 + 16" in below and "if !shots.isEmpty {" in below and "if auto.hint {" in below
+
+
+def test_the_brackets_colour_says_how_settled_the_guess_is_and_red_is_a_cases():
+    parts = live_parts()
+    brackets = parts["camera"].split("struct CatBrackets: View {")[1].split("\nstruct BracketShape")[0]
+    colour = brackets.split("static func colour(alarm: Bool, cat: Bool, settled: Bool) -> Color {")[1].split("\n    }\n")[0]
+    # A case first, whatever else is true; then white, orange, green.
+    assert colour.index("if alarm {\n            return .red") < colour.index("if !cat {\n            return .white")
+    assert colour.index("return .white") < colour.index("return settled ? .green : .orange")
+    assert colour.count(".red") == 1 and colour.count(".green") == 1
+    assert "CatBrackets.colour(alarm: alarm, cat: frame != nil, settled: settled)" in brackets
+    # Green is the stability rule that names the cat, and nothing else.
+    scan = parts["scan"]
+    assert "alarm: alone," in scan and "settled: cardShown && guessed != nil," in scan
+    guessed = scan.split("private var guessed: Cat? {")[1].split("\n    }\n")[0]
+    assert "guard case .named(let catId) = live.card else { return nil }" in guessed
+    # The stroke grows with how much the window's looks agree: a share
+    # counted from the looks, not a chance of being right.
+    agreement = parts["live"].split("var agreement: Double {")[1].split("\n    }\n")[0]
+    assert "Double(own.filter { $0 == top }.count) / Double(own.count)" in agreement
+    stroke = brackets.split("static func stroke(alarm: Bool, cat: Bool, agreement: Double) -> CGFloat {")[1].split("\n    }\n")[0]
+    assert "return 3 + CGFloat(min(max(agreement, 0), 1))" in stroke and "return 4" in stroke
+    assert "agreement: cardShown ? live.agreement : 0," in scan
+    saw = parts["live"].split("func saw(_ frame: LiveFrame")[1].split("\n    }\n")[0]
+    assert "let first = recognizer.rank([vector], cats: cats)?.ranked.first?.catId" in saw
+    assert "window.add(vector, own: first, frame: frame.whole, box: frame.box, at: frame.at)" in saw
+    # The colour and the stroke move, and a photo taken flashes them.
+    assert ".animation(.easeInOut(duration: 0.25), value: colour)" in brackets
+    assert ".onChange(of: pulse) {" in brackets and "pulse: auto.pulse" in scan
+    # Said where it is read: agreement, not the chance of being right.
+    said = parts["camera"].split("struct CatBrackets: View {")[0].split("/// Four corner brackets")[1]
+    assert "never the chance that the guess is right" in said
+
+
+def test_the_card_is_there_with_photos_taken_but_not_for_a_case_or_a_new_post():
+    parts = live_parts()
+    shown = parts["scan"].split("private var cardShown: Bool {")[1].split("\n    }\n")[0]
+    assert "guard !alone, !composing, !recording else { return false }" in shown
+    assert "shots" not in shown
     wanted = parts["scan"].split("private var liveWanted: Bool {")[1].split("\n    }\n")[0]
-    assert "!alone && !composing && shots.isEmpty" in wanted
+    assert "!alone && !composing && !recording" in wanted and "shots" not in wanted
     capture = parts["scan"].split("private var capture: some View {")[1].split(".overlay(alignment: .top) {")[0]
-    assert "if chipShown {\n                    liveChip" in capture
-    assert parts["scan"].count("liveChip\n") == 1
+    # One card: in the room when the cat has a place there (with a
+    # stand-in for VoiceOver), else over its box, and neither otherwise.
+    assert "if cardShown && camera.anchored {" in capture and "} else if cardShown {\n" in capture
+    assert capture.index("liveStandIn\n") < capture.index("} else if cardShown {") < capture.index("liveCard\n")
+    assert parts["scan"].count("liveCard\n") == 1 and parts["scan"].count("liveStandIn\n") == 1
+    face = parts["scan"].split("private var spaceFace: CardFace? {")[1].split("\n    }\n")[0]
+    assert "guard cardShown else { return nil }" in face
+    # The guess is ranked from the live view and the photos taken
+    # together, with the vectors `look` made of them: none is waited for.
+    saw = parts["live"].split("func saw(_ frame: LiveFrame")[1].split("\n    }\n")[0]
+    assert "let photos = recognizer.seen(taken)" in saw
+    assert "guess = recognizer.rank(window.vectors + photos, cats: cats)" in saw
+    assert "taken: shots.map(\\.id))" in parts["weigh"]
+    recognizer = sources()["Recognizer.swift"]
+    seen = recognizer.split("func seen(_ photoIds: [String]) -> [[Float]] {")[1].split("\n    }\n")[0]
+    assert seen.strip() == "photoIds.compactMap { finished[$0] }"
+    assert "self.finished[shot.id] = vector" in recognizer
+    looking = parts["scan"].split("private func lookAtShots() {")[1].split("\n    }\n")[0]
+    assert "guard recognizer.phase == .ready, !recording, stage == .camera, !alone, !composing else { return }" in looking
+    assert parts["scan"].count("lookAtShots()") == 3
 
 
-def test_a_tap_on_the_chip_asks_with_the_guess_made_before_the_answer():
+def test_a_tap_on_the_card_asks_with_the_guess_made_before_the_answer():
     parts = live_parts()
     opened, live = parts["open"], parts["live"]
     # The guess is taken as it stood, then the sheet opens on it.
     take = live.split("func take() -> Held {")[1].split("\n    }\n")[0]
-    assert "Held(guess: guess, frames: window.kept.map { UIImage(cgImage: $0) }, vectors: window.vectors.count)" in take
+    assert "Held(guess: guess, frames: window.kept.map { UIImage(cgImage: $0) }, vectors: window.vectors.count + beside)" in take
     assert opened.index("let held = live.take()") < opened.index("guess = held.guess") < opened.index("stage = .which")
     assert "selected = held.guess?.shownIds.first" in opened
     # The same sheet as after "Ready", and the same way on.
@@ -5303,8 +5963,16 @@ def test_a_tap_on_the_chip_asks_with_the_guess_made_before_the_answer():
     assert "PickBody(catId: catId, photoCount: photos.count, guess: guess)" in writes
     body = sources()["Backend.swift"].split("struct PickBody: Codable, Equatable {")[1].split("\n}\n")[0]
     assert 'body["shown"] = guess.shownIds' in body and 'body["ranked"] = guess.ranked.map' in body
-    # Nothing after the tap makes the guess again from the kept frames.
-    for part in (opened, parts["keep"]):
+    # With photos taken, by the camera or by hand, the tap is "Ready" on
+    # the guess the card stood on: the same draft, the same sheet.
+    assert "guard shots.isEmpty else {\n            readyLive(held.guess)\n            return\n        }" in opened
+    assert opened.index("readyLive(held.guess)") < opened.index("shootAndReady()") < opened.index("liveFrames = held.frames")
+    ready = parts["scan"].split("private func readyLive(_ stood: Guess?) {")[1].split("\n    }\n")[0]
+    assert "guard let stood else {\n            ready()\n            return\n        }" in ready
+    assert ready.index("outbox.keepDraft(shots)") < ready.index("guess = stood") < ready.index("stage = .which")
+    assert "selected = stood.shownIds.first" in ready and "fromLive" not in ready
+    # Nothing after the tap makes the guess again.
+    for part in (opened, parts["keep"], ready):
         assert "recognizer.look(" not in part and "makeGuess(" not in part
     # With nothing held (no model, or before its first look) the tap is the
     # shutter and "Ready": the sheet as it was, "Download now" included.
@@ -5318,8 +5986,10 @@ def test_the_live_frames_become_photos_only_after_the_answer():
     scan, opened, keep = parts["scan"], parts["open"], parts["keep"]
     # The tap holds them in memory: no photo, no draft, nothing queued.
     assert "liveFrames = held.frames" in opened
-    for word in ("shots", "Pictures.", "send("):
+    for word in ("shots.append", "shots =", "Pictures.", "send("):
         assert word not in opened, word
+    # The window's frames are the photos only when none was taken.
+    assert opened.index("guard shots.isEmpty else {") < opened.index("liveFrames = held.frames")
     # The answer makes them photos, as a recorded hold's frames are, and
     # then they go by the one way photos go.
     assert "guard fromLive, !liveFrames.isEmpty else { return }" in keep
@@ -5342,36 +6012,882 @@ def test_the_live_frames_become_photos_only_after_the_answer():
     assert "if outbox.flow == nil && fromLive {" in frozen and "leaveLive()" in frozen
 
 
-def test_the_trail_marks_live_recognition_in_kinds_and_numbers():
+# ------------------------------------------------------------ automatic photos
+
+
+def auto_rules():
+    rules = swift_code(sources()["Auto.swift"]).split("enum AutoRules {")[1].split("\n}\n")[0]
+    return dict(re.findall(r"static let (\w+)(?:: \w+)? = ([\d.]+)", rules))
+
+
+def test_an_automatic_photo_is_a_large_whole_sharp_cat():
+    # The owner, 2026-12-03: "make it choose when to take a photo and take
+    # it automatically". With what the phone has: Vision, Core Motion, the
+    # model and the live window. ARKit came on 2026-12-08, as a camera
+    # (ARCamera.swift): the rules here ask it one thing, where the camera
+    # stood around the cat, and import nothing of it.
+    parts = live_parts()
+    auto = parts["auto"]
+    for kit in ("import CoreMotion", "import Vision"):
+        assert kit in auto, kit
+    for name, text in sources().items():
+        if name != "ARCamera.swift":
+            assert "import ARKit" not in text and "ARSession" not in swift_code(text), name
+    assert "RealityKit" not in swift_code(auto) and "ARFrame" not in swift_code(auto)
+    rules = auto_rules()
+    assert rules == {
+        "least": "0.08", "edge": "0.01", "window": "1", "apart": "2", "angle": "25",
+        "alike": "0.9", "still": "6", "most": "6", "recent": "8", "patch": "192",
+    }
+    candidate = auto.split("private func candidate(_ frame: LiveFrame, vector: [Float]?) -> Candidate? {")[1].split("\n    }\n")[0]
+    # Big enough: the box's share of the frame. Whole: a box on two of the
+    # frame's sides or more is a cat mostly out of the picture.
+    assert "let area = box.width * box.height\n        guard area >= AutoRules.least else {" in candidate
+    assert "for near in [box.minX, box.minY, 1 - box.maxX, 1 - box.maxY] where near <= AutoRules.edge {" in candidate
+    assert "guard touching < 2 else {" in candidate
+    # Sharp for this cat in this light: no softer than the middle one of
+    # the frames before it. Compared with them and with no fixed number.
+    assert "if before.count >= 3, frame.sharp < before[before.count / 2] {" in candidate
+    assert "recent.removeFirst(recent.count - AutoRules.recent)" in candidate
+    assert candidate.index("guard area >= AutoRules.least") < candidate.index("guard touching < 2") < candidate.index("frame.sharp < before[") < candidate.index("news(at:")
+    # The measure: the variance of a Laplacian over a patch at the frame's
+    # own pixels, made where the frame is made, never on the main thread.
+    sharp = auto.split("enum Sharpness {")[1].split("\n}\n")[0]
+    assert "let here = 4 * Int(grey[at])" in sharp and "return squares / count - mean * mean" in sharp
+    assert "min(AutoRules.patch, image.width, image.height)" in sharp and "context.interpolationQuality = .none" in sharp
+    watcher = parts["camera"].split("final class CatWatcher")[1].split("\nstruct CameraPreview")[0]
+    assert "sharp: Sharpness.of(crop)" in watcher
+    # The whole video frame, upright, is the photo: not the cat's square.
+    assert "let all = image.oriented(liveFront ? .leftMirrored : .right)" in watcher
+    saw = auto.split("func saw(_ frame: LiveFrame, vector: [Float]?, holding: Bool, room: Bool, vet: Bool) async -> Shot? {")[1].split("\n    }\n")[0]
+    assert "image: UIImage(cgImage: best.whole)," in saw
+    # Kept as any photo is: an upright JPEG no larger than any photo sent.
+    assert "Pictures.chosen(image: image, gallery: false, capturedAt: at, place: place)" in parts["keepAuto"]
+    assert "static let longest: CGFloat = 2048" in parts["scan"]
+
+
+def test_an_automatic_photo_is_a_new_view_and_the_best_of_a_window():
+    parts = live_parts()
+    auto = parts["auto"]
+    news = auto.split("private func news(at: Double, heading: Double?, vector: [Float]?, stance: Stance?) -> Why? {")[1].split("\n    }\n")[0]
+    # The first; then never two closer than two seconds; then either
+    # measure is enough: a new angle, or the model sees another view.
+    assert "guard let last = kept.last else { return .first }" in news
+    assert "guard gap >= AutoRules.apart else { return nil }" in news
+    # The angle is the camera's place around the cat where ARKit's camera
+    # has the cat placed: 25° of azimuth from every photo kept. There a
+    # turn of the wrist is not asked about at all. Core Motion's turn is
+    # the measure only with no such place.
+    assert (
+        "if let around = around(from: stance) {\n"
+        "            if around >= AutoRules.angle {\n"
+        "                return .angle(Int(around.rounded()))\n"
+        "            }\n"
+        "        } else if let turned = turned(from: heading), turned >= AutoRules.angle {\n"
+        "            return .angle(Int(turned.rounded()))"
+    ) in news
+    around = auto.split("private func around(from stance: Stance?) -> Double? {")[1].split("\n    }\n")[0]
+    assert "guard let stance else { return nil }" in around
+    assert "return kept.compactMap { $0.stance?.around(stance) }.min()" in around
+    angle = sources()["Angle.swift"]
+    apart = angle.split("func around(_ other: Stance) -> Double? {")[1].split("\n    }\n")[0]
+    # Two tracking worlds have two zeros: their bearings are not compared.
+    assert "guard world == other.world else { return nil }" in apart
+    assert "return abs((bearing - other.bearing).remainder(dividingBy: 360))" in apart
+    # The frame says where the camera stood; only ARKit's rig fills it in.
+    assert "var stance: Stance? = nil" in parts["camera"].split("struct LiveFrame: @unchecked Sendable {")[1].split("\n}\n")[0]
+    assert "placed.stance = self?.standing()" in sources()["ARCamera.swift"]
+    candidate = auto.split("private func candidate(_ frame: LiveFrame, vector: [Float]?) -> Candidate? {")[1].split("\n    }\n")[0]
+    assert "news(at: frame.at, heading: heading, vector: vector, stance: frame.stance)" in candidate
+    assert "stance: frame.stance," in candidate
+    assert "let closest = known.map { Ranking.dot(vector, $0) }.max() ?? 1" in news
+    assert "return closest < AutoRules.alike ? .view : nil" in news
+    # With no model, the turn and the time decide alone.
+    assert news.rstrip().endswith("return gap >= AutoRules.still ? .time : nil")
+    assert news.index("AutoRules.apart") < news.index("AutoRules.angle") < news.index("AutoRules.alike") < news.index("AutoRules.still")
+    # The turn is from every photo kept, the member's own included.
+    turned = auto.split("private func turned(from heading: Double?) -> Double? {")[1].split("\n    }\n")[0]
+    assert "guard !marks.isEmpty else { return nil }" in turned
+    assert "marks.map { Turning.between(heading, $0) }.min()" in turned
+    noted = auto.split("func noted(_ stance: Stance? = nil) {")[1].split("\n    }\n")[0]
+    assert "kept.append(Kept(at: lastAt, heading: turning.degrees, vector: lastVector, stance: stance))" in noted
+    by_hand = parts["scan"].split("private func keep(_ image: UIImage, place: Fix?, at: Date) {")[1].split("\n    }\n")[0]
+    assert by_hand.index("let stance = camera.stood") < by_hand.index("shots.append(made.at(angle))") < by_hand.index("auto.noted(stance)")
+    # Core Motion's device motion, which asks no permission: the rotation
+    # about the vertical, added up. No ARKit, no compass, no new key.
+    turning = auto.split("final class Turning")[1].split("\n}\n")[0]
+    assert "motion.startDeviceMotionUpdates(using: .xArbitraryZVertical, to: queue)" in turning
+    assert "let about = (rate.x * down.x + rate.y * down.y + rate.z * down.z) / length" in turning
+    assert "motion.stopDeviceMotionUpdates()" in turning
+    for other in ("CMPedometer", "CMMotionActivityManager", "CMAltimeter", "MagneticNorth", "CLLocation"):
+        assert other not in auto, other
+    assert "NSMotionUsageDescription" not in PROJECT
+    start = auto.split("    func start() {\n        guard !running else { return }")[1].split("\n    }\n")[0]
+    stop = auto.split("func stop(trail: Trail) {")[1].split("\n    }\n")[0]
+    assert "turning.start()" in start and "turning.stop()" in stop
+    # The best of about a second, not the first that passes.
+    saw = auto.split("func saw(_ frame: LiveFrame, vector: [Float]?, holding: Bool, room: Bool, vet: Bool) async -> Shot? {")[1].split("\n    }\n")[0]
+    assert "if passed.sharp > best.sharp {\n                    pending = passed" in saw
+    assert "pending = passed\n                opened = frame.at" in saw
+    assert "guard let best = pending, let opened, frame.at - opened >= AutoRules.window else { return nil }" in saw
+    # Vision's look at the picture is the costly one: of the window's one
+    # frame, so once a second at most, off the main thread, one at a time.
+    assert saw.count("Looks.of(") == 1 and auto.count("Looks.of(") == 1
+    assert "looks = await Task.detached(priority: .utility) { Looks.of(best.whole) }.value" in saw
+    assert saw.index("frame.at - opened >= AutoRules.window") < saw.index("Looks.of(best.whole)")
+    assert "guard running, !judging else { return nil }" in saw
+    assert saw.index("judging = true") < saw.index("Looks.of(best.whole)") < saw.index("judging = false")
+    looks = auto.split("struct Looks: Sendable {")[1].split("\n}\n")[0]
+    assert "VNCalculateImageAestheticsScoresRequest()" in looks
+    assert "Looks(overall: found.overallScore, utility: found.isUtility)" in looks
+    # A "utility" picture is not kept; its score is said in the trail and
+    # weighed against nothing, until a number has been earned.
+    assert "if looks?.utility == true {" in saw
+    assert not re.search(r"overall\s*(>|<|>=|<=)", swift_code(auto))
+
+
+def test_automatic_photos_have_a_cap_and_keep_out_of_the_members_way():
+    parts = live_parts()
+    auto, scan = parts["auto"], parts["scan"]
+    saw = auto.split("func saw(_ frame: LiveFrame, vector: [Float]?, holding: Bool, room: Bool, vet: Bool) async -> Shot? {")[1].split("\n    }\n")[0]
+    # Six of an encounter at most, within what a scan may hold; never
+    # while the member's finger is on the shutter or their own photo is
+    # being made.
+    assert "guard !holding, room, taken < AutoRules.most else {" in saw
+    assert saw.index("taken < AutoRules.most") < saw.index("candidate(frame, vector: vector)")
+    assert "static let photoLimit = 50" in sources()["ScanFlow.swift"]
+    weigh = parts["weigh"]
+    assert "let room = shots.count < ScanFlow.photoLimit" in weigh
+    assert "holding: pressing || working, room: room, vet: !world.drawn" in weigh
+    # Not for a case, not for a new post, not during a hold, not with the
+    # app off the screen; and only with the switch on.
+    wanted = scan.split("private var autoWanted: Bool {")[1].split("\n    }\n")[0]
+    for must in ("autoOn", "stage == .camera", "!alone", "!composing", "!recording", "scenePhase == .active"):
+        assert must in wanted, must
+    assert "recognizer" not in wanted
+    following = scan.split("private var liveCapture: some View {")[1].split("\n    }\n")[0]
+    assert ".onChange(of: autoWanted, initial: true) { _, wanted in" in following
+    assert "auto.start()" in following and "auto.stop(trail: world.trail)" in following
+    assert "guard running, !judging else { return nil }" in saw
+    # One that comes back after the camera was left joins nothing.
+    kept = parts["keepAuto"]
+    assert "guard let made, stage == .camera, !alone, !composing, shots.count < ScanFlow.photoLimit else { return }" in kept
+    # A case's photos are the ones taken for it: the camera's own, taken
+    # before, go, and "A cat needs help" stays in reach meanwhile.
+    assert "if caseMember && !alone && !composing && noneByHand {" in scan
+    drop = scan.split("private func dropAuto() {")[1].split("\n    }\n")[0]
+    assert "shots.removeAll { auto.ids.contains($0.id) }" in drop and "auto.fresh()" in drop
+    start = scan.split("if caseMember && !alone && !composing && noneByHand {")[1].split('.accessibilityIdentifier("scan.case-start")')[0]
+    assert start.index("dropAuto()") < start.index("alone = true")
+    # The shutter is as it was: a tap takes, a hold records.
+    ended = scan.split("private func pressEnded() {")[1].split("\n    }\n")[0]
+    assert ended.index("if recording {") < ended.index("take()")
+    # Felt softly, seen in the strip and on the brackets; a video frame
+    # makes no sound, and the member's own photos keep their own tap.
+    assert kept.index("shots.append(made.at(angle))") < kept.index("auto.joined(made.id)") < kept.index("UIImpactFeedbackGenerator(style: .soft).impactOccurred()")
+    joined = auto.split("func joined(_ id: String) {")[1].split("\n    }\n")[0]
+    assert "ids.insert(id)" in joined and "pulse += 1" in joined
+    assert ".sensoryFeedback(.impact(weight: .medium), trigger: shots.filter { !auto.ids.contains($0.id) }.count)" in scan
+    for word in ("capturePhoto", "AudioServices", "AVAudio"):
+        assert word not in auto and word not in kept, word
+    # "Walk around the cat": once an encounter, for a few seconds.
+    suggest = auto.split("private func suggest(_ best: Candidate) {")[1].split("\n    }\n")[0]
+    assert "let moved = around(from: best.stance) ?? turned(from: best.heading)" in suggest
+    assert "guard !hinted, let moved, moved < AutoRules.angle else { return }" in suggest
+    assert "Task.sleep(for: .seconds(4))" in suggest
+    assert 'Text("Walk around the cat")' in scan and "if auto.hint && !alone && !composing {" in scan
+
+
+def test_the_auto_switch_is_on_until_turned_off_and_remembered():
+    parts = live_parts()
+    auto, scan = parts["auto"], parts["scan"]
+    switch = auto.split("enum AutoSwitch {")[1].split("\n}\n")[0]
+    assert 'static let key = "bgucats.scan.auto"' in switch
+    # On by default; what the member chose is kept in UserDefaults, which
+    # the privacy manifest declares.
+    assert "return UserDefaults.standard.object(forKey: key) as? Bool ?? true" in switch
+    assert "UserDefaults.standard.set(on, forKey: key)" in switch
+    privacy = plistlib.loads((SWIFT / "BGUCats" / "PrivacyInfo.xcprivacy").read_bytes())
+    kinds = [api["NSPrivacyAccessedAPIType"] for api in privacy["NSPrivacyAccessedAPITypes"]]
+    assert kinds == ["NSPrivacyAccessedAPICategoryUserDefaults"]
+    # The stand-in world keeps nothing on the phone and takes none unless
+    # a UI test asks, so a test's photos are the ones it took.
+    assert 'if drawn {\n            return arguments.contains("-autoPhotos")\n        }' in switch
+    assert "guard !drawn else { return }" in switch
+    assert "_autoOn = State(initialValue: AutoSwitch.on(drawn: world.drawn))" in scan
+    # Among the top controls, beside the flash, in their style, and it
+    # says what it does.
+    top = scan.split("private var capture: some View {")[1].split(".overlay(alignment: .top) {")[1].split(".overlay(alignment: .bottom) {")[0]
+    button = 'circle(autoOn ? "livephoto" : "livephoto.slash", label: autoOn ? "Automatic photos on" : "Automatic photos off", id: "scan.auto") {'
+    assert button in top and top.index(button) < top.index('id: "scan.flash"')
+    toggled = top.split(button)[1].split('id: "scan.flash"')[0]
+    assert toggled.index("autoOn.toggle()") < toggled.index("AutoSwitch.keep(autoOn, drawn: world.drawn)")
+    assert "The camera takes a photo by itself" in toggled and "Nothing is sent until you say which cat it is." in toggled
+    assert "if !alone && !composing && (world.drawn || camera.state == .running) {" in top
+
+
+def test_automatic_photos_are_the_scans_photos_and_go_only_after_the_answer():
+    # A photo the camera took is a shot like any other: in the scan's
+    # hands, in the draft at "Ready", and sent by the one `send` there is,
+    # after the member has said which cat (or sends them unnamed).
+    parts = live_parts()
+    scan = parts["scan"]
+    assert "shots.append(made.at(angle))" in parts["keepAuto"]
+    for part in ("weigh", "keepAuto"):
+        for word in ("send(", "commit", "keepDraft", "outbox", "finish("):
+            assert word not in parts[part], (part, word)
+    assert "Outbox.swift" not in changed_with_auto() and "Backend.swift" not in changed_with_auto()
+    # One way out for photos, and it is behind the answer.
+    assert scan.count("world.outbox.send(") == 2
+    commit = scan.split("private func commit(_ change: (inout ScanFlow) -> Void) async -> Bool {")[1].split("\n    }\n")[0]
+    assert "try await world.outbox.send(photos, lateFix: world.places.fix)" in commit
+    callers = re.findall(r"await commit \{", scan)
+    assert len(callers) == 4
+    for answer in ("private func meet(_ cat: Cat) async {", "private func newCat(_ proposal: ScanFlow.Proposal) async {", "private func sendUnsure() async {", "private func composePost() async {"):
+        assert "await commit {" in scan.split(answer)[1].split("\n    }\n")[0], answer
+    # The draft is "Ready"'s, from the button or from the card.
+    assert scan.count("outbox.keepDraft(shots)") == 2
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    assert "outbox.keepDraft(shots)" in ready
+    # Closing with photos still asks before anything goes.
+    assert "leaving = true" in scan and '.alert("Send these photos without saying which cat?", isPresented: $leaving) {' in scan
+
+
+def changed_with_auto():
+    """The files automatic photos reach into, by the names they use."""
+    return [name for name, text in sources().items() if re.search(r"\bAutoShots\b|\bAutoSwitch\b|\bAutoRules\b", text)]
+
+
+def test_the_trail_marks_live_recognition_and_automatic_photos_in_kinds_and_numbers():
     code = sources()
-    marks = re.findall(r'trail\.mark\("(live: .*)"\)\s*$', code["Live.swift"] + code["ScanView.swift"], re.MULTILINE)
-    assert sorted(marks) == [
-        "live: chip tapped, \\(held.frames.count) frames, a guess from \\(held.vectors) vectors",
-        "live: kept \\(made.count) frames",
-        "live: not sure, nothing kept",
-        "live: started",
-        "live: stopped, \\(made) vectors",
-    ]
-    # What a line takes from the running app is a count, never a cat.
+    marked = code["Live.swift"] + code["Auto.swift"] + code["ScanView.swift"]
+    marks = re.findall(r'trail\.mark\((?:autoOn \? )?"((?:live|auto): .*)\)\s*$', marked, re.MULTILINE)
+    assert sorted(marks) == sorted([
+        'auto: \\(before - shots.count) photos dropped for a case"',
+        'auto: stopped, \\(taken - since) photos of \\(frames) frames; passed over \\(small) small, \\(cut) cut off, \\(soft) soft, \\(same) nothing new, \\(plain) plain"',
+        'auto: took a photo (\\(shot.why.words)\\(around)), the cat \\(shot.share)% of the frame, sharpness \\(shot.sharp)\\(seen)"',
+        'auto: turned on" : "auto: turned off"',
+        'live: card tapped, \\(held.frames.count) frames, a guess from \\(held.vectors) vectors"',
+        'live: kept \\(made.count) frames"',
+        'live: not sure, nothing kept"',
+        'live: started"',
+        'live: stopped, \\(made) vectors"',
+    ])
+    # What a line takes from the running app is a count or a measure,
+    # never a cat and never a photo.
+    allowed = {
+        "before - shots.count", "taken - since", "frames", "small", "cut", "soft", "same", "plain",
+        "shot.why.words", "shot.share", "shot.sharp", "seen", "held.frames.count", "held.vectors", "made.count", "made",
+        "around",
+    }
     for mark in marks:
         for taken in re.findall(r"\\\((.*?)\)", mark):
-            assert taken in ("held.frames.count", "held.vectors", "made.count", "made"), mark
+            assert taken in allowed, mark
+    # Why a photo was taken is a kind and, for an angle, its degrees.
+    why = code["Auto.swift"].split("var words: String {")[1].split("\n        }\n")[0]
+    for said in ('return "first"', 'return "new angle, \\(degrees)°"', 'return "new view"', 'return "a while on"'):
+        assert said in why, said
+    kept = code["ScanView.swift"].split("private func keepAuto(_ shot: AutoShots.Shot) {")[1].split("\n    }\n")[0]
+    assert 'let seen = shot.looks.map { ", looks \\($0)" } ?? ""' in kept
+    # And from where, when that is known: degrees and metres, made by
+    # one function from three numbers.
+    assert "let angle = angles.of(shot.stance)\n            let around = ShotAngle.words(angle)" in kept
+    words = code["Angle.swift"].split("static func words(_ angle: ShotAngle?) -> String {")[1].split("\n    }\n")[0]
+    assert 'guard let angle else { return "" }' in words
+    assert 'return ", azimuth \\(Int(angle.azimuth))°, \\(String(format: "%.1f", angle.distance)) m"' in words
+    shot = code["Auto.swift"].split("struct Shot {")[1].split("\n    }\n")[0]
+    assert set(re.findall(r"let (\w+):", shot)) == {"image", "why", "share", "sharp", "looks", "stance"}
 
 
-def test_the_drawn_camera_has_the_chip_with_the_stand_in_model():
+def test_the_drawn_camera_has_the_card_and_can_take_a_stand_in_photo():
     parts = live_parts()
     start = parts["start"]
     assert "if world.drawn {" in start and 'DrawnPhotos.draw("live").cgImage' in start
-    assert "live.chip == .unsure" in start and "for number in 0..<20 {" in start
-    shown = parts["scan"].split("private var chipShown: Bool {")[1].split("\n    }\n")[0]
+    assert "live.card == .unsure || auto.waiting" in start and "for number in 0..<20 {" in start
+    assert "sharp: 0," in start and "await weigh(frame)" in start
+    shown = parts["scan"].split("private var cardShown: Bool {")[1].split("\n    }\n")[0]
     assert "world.drawn ? liveWanted : catFrame != nil" in shown
+    # Vision is not asked about a drawn picture, and the simulator has no
+    # motion: the first photo and the time decide there.
+    assert "vet: !world.drawn" in parts["weigh"]
+    turning = parts["auto"].split("final class Turning")[1].split("\n}\n")[0]
+    assert "guard motion.isDeviceMotionAvailable, !motion.isDeviceMotionActive else { return }" in turning
+    waiting = parts["auto"].split("var waiting: Bool {")[1].split("\n    }\n")[0]
+    assert "running && taken == 0" in waiting
 
 
 def test_live_recognition_is_written_down_where_it_is_read():
     readme = (SWIFT / "README.md").read_text()
     said = readme.split("- **Live recognition")[1].split("\n- **")[0]
-    for must in ("Pointing sends nothing", "twice a second", "no confidence threshold", "`thresholds: null`", "Live.swift"):
+    for must in (
+        "Pointing sends nothing", "twice a second", "no confidence threshold", "`thresholds: null`", "Live.swift",
+        "96 pt", "No number", "white", "orange", "green", "not the chance that it is right", "red",
+    ):
         assert must in said, must
-    assert "| `Live.swift` |" in readme
+    auto = readme.split("- **Automatic photos")[1].split("\n- **")[0]
+    for must in (
+        "Auto.swift", "8%", "25°", "0.9", "six", "Core Motion", "ARKit's camera", "azimuth", "`VNCalculateImageAestheticsScoresRequest`",
+        "nothing is sent until the member says which cat", "`bgucats.scan.auto`", "Walk around the cat", "Not seen on a phone yet",
+    ):
+        assert must in auto, must
+    assert "| `Live.swift` |" in readme and "| `Auto.swift` |" in readme
+    ar = readme.split("- **The live camera in ARKit")[1].split("\n- **")[0]
+    for must in (
+        "ARCamera.swift", "ARCard.swift", "Angle.swift", "`ARWorldTrackingConfiguration`", "No scene reconstruction",
+        "\"No\n    depth sensor\"", "the front camera", "a case", "a new post", "UI tests", "`captureHighResolutionFrame`",
+        "`configurableCaptureDeviceForPrimaryCamera`", "question mark", "no number", "2D card", "azimuth", "elevation",
+        "distance", "not sent yet", "`PhotoStart`", "25°", "`ParticleEmitterComponent`", "30 seconds", "`willResignActive`",
+        "ar: tracking limited (initializing)", "Reduce Motion", "Not seen on a phone yet",
+    ):
+        assert must in ar, must
+    for file in ("ARCamera.swift", "ARCard.swift", "Angle.swift"):
+        assert f"| `{file}` |" in readme, file
     spec = (REPO / "docs" / "ui-v4-spec.md").read_text()
     assert "## 12a. Scan — live recognition" in spec
+    section = spec.split("## 12a. Scan — live recognition")[1].split("\n## 13.")[0]
+    for must in ("96 pt", "green", "Auto", "No number"):
+        assert must in section, must
+    for must in ("question mark", "Fallback", "No depth sensor", "azimuth", "Caught", "front camera", "pauses"):
+        assert must in section.split("- **In AR**")[1], must
+
+
+# ------------------------------------------------------------ the live camera in ARKit
+
+
+def ar_parts():
+    code = sources()
+    camera, space, scan = code["Camera.swift"], code["ARCamera.swift"], code["ScanView.swift"]
+    model = camera.split("final class CameraModel")[1].split("\nfinal class CameraRig")[0]
+    return {
+        "camera": camera,
+        "model": model,
+        "settle": model.split("private func settle() {")[1].split("\n    }\n")[0],
+        "space": space,
+        "rig": space.split("final class SpaceRig")[1].split("\nfinal class SpaceCamera")[0],
+        "main": space.split("final class SpaceCamera")[1].split("\nstruct SpacePreview")[0],
+        "preview": space.split("struct SpacePreview")[1],
+        "card": code["ARCard.swift"],
+        "angle": code["Angle.swift"],
+        "scan": scan,
+        "capture": scan.split("private var capture: some View {")[1].split(".overlay(alignment: .top) {")[0],
+    }
+
+
+def test_the_plain_scans_back_camera_is_plain_world_tracking_and_nothing_of_depth():
+    # The owner, 2026-12-08: "I want it to look like Pokémon Go: AR, real
+    # 3D." CLAUDE.md, "No depth sensor": the depth sensor never enters
+    # recognition. So: world tracking, planes for placing the card, and
+    # not one thing that asks for depth or a mesh.
+    parts = ar_parts()
+    plan = parts["rig"].split("static func plan() -> ARWorldTrackingConfiguration {")[1].split("\n    }\n")[0]
+    assert "let plan = ARWorldTrackingConfiguration()" in plan
+    assert "plan.worldAlignment = .gravity" in plan and "plan.planeDetection = [.horizontal, .vertical]" in plan
+    # Every line of the plan is one of these: nothing else is turned on.
+    lines = [line.strip() for line in swift_code(plan).splitlines() if line.strip()]
+    assert lines == [
+        "let plan = ARWorldTrackingConfiguration()",
+        "plan.worldAlignment = .gravity",
+        "plan.planeDetection = [.horizontal, .vertical]",
+        "plan.environmentTexturing = .none",
+        "plan.isLightEstimationEnabled = false",
+        "if let sharp = ARWorldTrackingConfiguration.recommendedVideoFormatForHighResolutionFrameCapturing {",
+        "plan.videoFormat = sharp",
+        "}",
+        "return plan",
+    ]
+    run = parts["rig"].split("func run() -> String {")[1].split("\n    }\n")[0]
+    assert "session.run(SpaceRig.plan(), options: [.resetTracking, .removeExistingAnchors])" in run
+    assert parts["space"].count("session.run(") == 1 and parts["space"].count("ARWorldTrackingConfiguration()") == 1
+    # The view configures nothing by itself.
+    assert "ARView(frame: .zero, cameraMode: .ar, automaticallyConfigureSession: false)" in parts["main"]
+    depth = (
+        "sceneReconstruction", "frameSemantics", "sceneDepth", "smoothedSceneDepth", "ARDepthData", "depthMap",
+        "AVDepthData", "capturedDepthData", "estimatedDepthData", "ARMeshAnchor", "sceneUnderstanding",
+        "personSegmentation", "ARFaceTrackingConfiguration", "TrueDepth", "LiDAR",
+    )
+    for name, text in sources().items():
+        running = swift_code(text)
+        for word in depth:
+            assert word not in running, (name, word)
+    # ARKit is one file's, and RealityKit two: the camera and the card.
+    kits = {name for name, text in sources().items() if "import ARKit" in text}
+    assert kits == {"ARCamera.swift"}
+    drawn = {name for name, text in sources().items() if "import RealityKit" in text}
+    assert drawn == {"ARCamera.swift", "ARCard.swift"}
+    # The cat's place is for the card and the angle. What the model reads
+    # is what it read: a square of pixels, and nothing of where anything is.
+    for name in ("Recognizer.swift", "Recognition.swift", "Model.swift", "Live.swift"):
+        running = swift_code(sources()[name])
+        for word in ("Stance", "ShotAngle", "Sight", "SIMD3", "simd", "ARFrame", ".stance", "spot"):
+            assert word not in running, (name, word)
+    glance = sources()["Recognizer.swift"].split("func glance(_ frame: LiveFrame) async -> [Float]? {")[1].split("\n    }\n")[0]
+    assert "Pixels.of(frame.crop, size: size)" in glance and glance.count("frame.") == 1
+    # No new permission and no new key: the camera's, already asked for.
+    assert sorted(set(re.findall(r"INFOPLIST_KEY_(NS\w+)", PROJECT))) == ["NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription"]
+    assert "arkit" not in PROJECT.lower() and "RealityKit" not in PROJECT
+    # Time is the frame's own, or the drawn frame's: no uptime is asked.
+    for name in ("ARCamera.swift", "ARCard.swift", "Angle.swift"):
+        running = swift_code(sources()[name])
+        for word in ("systemUptime", "mach_absolute_time", "CACurrentMediaTime", "FileManager", "UserDefaults", "URLSession", ".write(", "jpegData", "backend", "outbox"):
+            assert word not in running, (name, word)
+    assert "let now = frame.timestamp" in parts["rig"]
+
+
+def test_avfoundation_stays_for_the_front_camera_a_case_a_new_post_ui_tests_and_no_world_tracking():
+    parts = ar_parts()
+    model, settle, scan = parts["model"], parts["settle"], parts["scan"]
+    # One rule says when ARKit's camera is the one, and one function
+    # starts and stops both, so they never hold the camera together.
+    fits = model.split("private var fits: Bool {")[1].split("\n    }\n")[0]
+    assert fits.strip() == "plain && !front && SpaceCamera.supported && space?.failed != true"
+    assert "let want: Rig = !wanted ? .none : fits ? .space : .video" in settle
+    supported = parts["main"].split("static var supported: Bool {")[1].split("\n    }\n")[0]
+    assert supported.strip() == "ARWorldTrackingConfiguration.isSupported"
+    assert settle.index("rig.stop()") < settle.index("space.start(trail: trail)")
+    assert settle.index("space?.stop()") < settle.index("rig.start(front: front)")
+    assert model.count("rig.start(") == 1 and model.count("space.start(") == 1
+    # A case and a new post: Scan says so, as it appears and when it changes.
+    following = scan.split("private var liveCapture: some View {")[1].split("\n    }\n")[0]
+    assert ".onChange(of: alone || composing, initial: true) { _, chosen in" in following
+    assert "camera.use(plain: !chosen, trail: world.trail)" in following
+    use = model.split("func use(plain: Bool, trail: Trail) {")[1].split("\n    }\n")[0]
+    assert "self.plain = plain" in use and "later()" in use
+    # The front camera: from ARKit's it is AVFoundation's, and back.
+    flip = model.split("func flip() {")[1].split("\n    }\n")[0]
+    assert "if on == .space {\n            front = true\n            settle()\n            return\n        }" in flip
+    assert "if on == .video, front, plain, SpaceCamera.supported, space?.failed != true {\n            front = false\n            settle()" in flip
+    assert flip.index("on == .space") < flip.index("rig.flip {")
+    start = parts["camera"].split("final class CameraRig")[1].split("func start(front: Bool, _ done: @escaping @Sendable (Bool, Bool) -> Void) {")[1].split("\n    }\n")[0]
+    assert "if self.configured, (self.input?.device.position == .front) != front {\n                self.turn()" in start
+    # UI tests: the drawn world starts no camera at all, and the simulator
+    # has no world tracking, so what touches `ARView` is not built there.
+    assert "if !world.drawn && stage == .camera {\n                camera.start()" in scan
+    capture = parts["capture"]
+    assert capture.index("if world.drawn || camera.state != .running {\n                still") < capture.index("} else if camera.ar {")
+    assert capture.index("} else if camera.ar {") < capture.index("SpacePreview(camera: camera, catFrame: $catFrame, face: spaceFace, photos: world.photos, tap: { openLive() })")
+    assert capture.index("SpacePreview(") < capture.index("CameraPreview(session: camera.session, catBox: camera.catBox, catFrame: $catFrame)")
+    space = parts["space"]
+    assert space.count("#if targetEnvironment(simulator)") == 1 and space.count("#if !targetEnvironment(simulator)") == 4
+    outside = re.sub(r"#if !targetEnvironment\(simulator\).*?#endif", "", swift_code(space), flags=re.DOTALL)
+    outside = re.sub(r"#else.*?#endif", "", outside, flags=re.DOTALL)
+    for word in ("ARView", "view.", "SceneEvents", "#selector"):
+        assert word not in outside, word
+    assert "ARView" not in swift_code(parts["card"])
+    # A session that fails hands the scan back to AVFoundation's camera.
+    broke = parts["main"].split("private func broke() {")[1].split("\n    }\n")[0]
+    assert "failed = true" in broke and "gaveUp?()" in broke
+    assert "func session(_ session: ARSession, didFailWithError error: Error) {\n        failed?()" in parts["rig"]
+
+
+def test_arkits_frames_go_through_the_same_watcher_at_the_same_rates_off_the_main_thread():
+    parts = ar_parts()
+    camera, rig = parts["camera"], parts["rig"]
+    # One watcher's code for both cameras: AVFoundation's frames and
+    # ARKit's enter by the same door.
+    watcher = camera.split("final class CatWatcher")[1].split("\nstruct CameraPreview")[0]
+    out = watcher.split("func captureOutput(")[1].split("\n    }\n")[0]
+    assert "look(buffer, at: now)" in out and "CatWatcher.cat(" not in out
+    look = watcher.split("func look(_ buffer: CVPixelBuffer, at now: Double) {")[1].split("\n    }\n")[0]
+    for must in ("now - lastBurst >= burstEvery", "now - looked >= CatWatcher.every", "CatWatcher.cat(in: buffer)", "now - lastLive >= CatWatcher.liveEvery"):
+        assert must in look, must
+    assert rig.count("self.watcher.look(frame.capturedImage, at: frame.timestamp)") == 1
+    assert "let watcher = CatWatcher()" in rig
+    assert "VNRecognizeAnimalsRequest" not in parts["space"] and "VNImageRequestHandler" not in parts["space"]
+    # Upright as AVFoundation's back camera's frames are: the model must
+    # not get a cat on its side.
+    assert "self.watcher.liveFront = false" in rig and "self.watcher.burstFront = false" in rig
+    assert "image.cropped(to: square).oriented(liveFront ? .leftMirrored : .right)" in watcher
+    # About six a second go on; none while one is being looked at; and
+    # the looking is on a queue of its own, never the session's, never
+    # the main one.
+    update = rig.split("func session(_ session: ARSession, didUpdate frame: ARFrame) {")[1].split("\n    }\n")[0]
+    assert "let due = watching && !busy && (handed < 0 || now - handed >= CatWatcher.every || now < handed)" in update
+    assert update.index("busy = true") < update.index("work.async {") < update.index("self.watcher.look(") < update.index("self.busy = false")
+    assert "guard due else { return }" in update
+    assert "session.delegateQueue = frames" in rig
+    assert 'DispatchQueue(label: "bgucats.ar.frames")' in rig and 'DispatchQueue(label: "bgucats.ar.work")' in rig
+    for word in ("DispatchQueue.main.sync", "MainActor.run", "Thread.sleep", "sleep("):
+        assert word not in swift_code(rig), word
+    # The frame in hand is let go when the look is over: none is kept.
+    assert update.index("self.current = frame") < update.index("self.watcher.look(") < update.index("self.current = nil")
+    # Live frames, one at a time, as AVFoundation's: the next is not made
+    # until the last was looked at and weighed.
+    live = parts["main"].split("func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {")[1].split("\n    }\n")[0]
+    assert live.index("await saw(frame)") < live.index("rig.liveDone()")
+    hand = parts["model"].split("func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {")[1].split("\n    }\n")[0]
+    assert "if on == .space, let space {\n            space.startLive(saw)\n            return\n        }" in hand
+    done = rig.split("func liveDone() {")[1].split("\n    }\n")[0]
+    assert "self.watcher.liveBusy = false" in done
+    # A camera that changes under live recognition goes on with it.
+    assert "looking = saw" in hand and "if let looking {\n                startLive(looking)" in parts["settle"]
+    # Scan's own wiring is what it was.
+    scan = parts["scan"]
+    assert "camera.startLive { frame in\n                await weigh(frame)\n            }" in scan
+
+
+def test_the_shutter_in_arkit_is_the_full_still_and_the_flash_is_the_torch():
+    parts = ar_parts()
+    rig, model = parts["rig"], parts["model"]
+    shoot = rig.split("func shoot(flash: Bool, _ done: @escaping @Sendable (Still?, Bool) -> Void) {")[1].split("\n    }\n")[0]
+    # The full-resolution still, which does not stop tracking; where the
+    # phone gives none, the video's latest frame, so the tap is a photo.
+    assert "self.session.captureHighResolutionFrame { frame, _ in" in shoot
+    assert "answer(frame ?? self.session.currentFrame, frame != nil)" in shoot
+    # Answered once, and never left waiting: a still that does not come
+    # is not waited for, so the shutter cannot hang.
+    assert "self.work.asyncAfter(deadline: .now() + SpaceRig.patience) {\n                    answer(self.session.currentFrame, false)" in shoot
+    assert "guard !answered.yet else { return }\n                    answered.yet = true" in shoot
+    assert shoot.count("done(") == 2 and "static let patience: Double = 2.5" in rig
+    assert "plan.videoFormat = sharp" in rig
+    # Upright as a hold's frame is, and no larger than any photo sent
+    # before it is ever drawn: then the JPEG every photo gets.
+    still = rig.split("private func still(_ buffer: CVPixelBuffer) -> CGImage? {")[1].split("\n    }\n")[0]
+    assert "CIImage(cvPixelBuffer: buffer).oriented(.right)" in still
+    assert "if side > Pictures.longest {" in still and "kCIInputScaleKey: Pictures.longest / side," in still
+    taken = model.split("func shoot() async -> UIImage? {")[1].split("\n    }\n")[0]
+    assert "if on == .space, let space {\n            let still = await space.shoot(flash: flash)\n            stood = still?.stance" in taken
+    scan = parts["scan"]
+    take = scan.split("private func take() {")[1].split("\n    }\n")[0]
+    assert "let image = await camera.shoot()" in take and "keep(image, place: place, at: at)" in take
+    assert "static let longest: CGFloat = 2048" in scan
+    # The flash: ARKit owns the camera, so its light is the torch of the
+    # device ARKit says may be configured, around the still and no longer.
+    torch = rig.split("static func torch(_ on: Bool) -> Bool {")[1].split("\n    }\n")[0]
+    assert "let device = ARWorldTrackingConfiguration.configurableCaptureDeviceForPrimaryCamera," in torch
+    assert "device.hasTorch, device.isTorchAvailable, device.isTorchModeSupported(mode)" in torch
+    assert torch.index("try device.lockForConfiguration()") < torch.index("device.torchMode = mode") < torch.index("device.unlockForConfiguration()")
+    assert shoot.index("let lit = flash && SpaceRig.torch(true)") < shoot.index("captureHighResolutionFrame")
+    answer = shoot.split("let answer: @Sendable (ARFrame?, Bool) -> Void = { got, full in")[1].split("let take:")[0]
+    assert "if lit {\n                        SpaceRig.torch(false)" in answer and answer.index("SpaceRig.torch(false)") < answer.index("done(")
+    assert "let flash = flashOn" in taken
+    # ARKit's camera opens no capture session of its own.
+    for word in ("AVCaptureSession", "AVCapturePhotoOutput", "AVCaptureVideoDataOutput", "startRunning"):
+        assert word not in swift_code(parts["space"]), word
+    # A hold records ARKit's frames at the rate it recorded AVFoundation's.
+    hold = model.split("func startRecording(_ kept: @escaping @MainActor (UIImage) -> Void) {")[1].split("\n    }\n")[0]
+    assert "space.startBurst(every: CameraModel.every) { [weak self] frame, stance in" in hold
+    assert "static let every: Double = 1" in model
+
+
+def test_the_card_in_the_room_keeps_the_2d_cards_rules():
+    parts = ar_parts()
+    card, scan = parts["card"], parts["scan"]
+    # Always a question mark: a guess's words go through the 2D card's
+    # own function. The one name with none is the member's own answer.
+    face = card.split("struct CardFace: Equatable {")[1].split("\n}\n")[0]
+    assert "said ? (name ?? \"\") : LiveCard.words(name)" in face
+    assert "!said && catId != nil && met > 0 ? LiveCard.times(met) : nil" in face
+    assert set(re.findall(r"(?:let|var) (\w+)[:=]? ", face.split("@MainActor")[0])) == {"catId", "name", "met", "cover", "said"}
+    assert sum(text.count("said: true") for text in sources().values()) == 1 and scan.count("said: true") == 1
+    celebrate = scan.split("private func celebrate(_ cat: Cat) async {")[1].split("\n    }\n")[0]
+    assert "said: true" in celebrate
+    art = card.split("enum CardArt {")[1].split("\nenum Billboard")[0]
+    assert "let words = face?.words ?? LiveCard.words(nil)" in art
+    assert art.count(".draw(\n") == 2 and "(words as NSString).draw(" in art and "(times as NSString).draw(" in art
+    # No number on it for anyone, and none handed to it: no score, no
+    # threshold, nothing of the ranking.
+    running = swift_code(card)
+    assert not re.search(r"(?i)score|similar|threshold|confiden|ranked|Guess\b|admin", running)
+    made = scan.split("private var spaceFace: CardFace? {")[1].split("\n    }\n")[0]
+    assert "let cat = guessed" in made and "admin" not in made and "score" not in made and "said" not in made
+    assert "cover: cat.flatMap { $0.coverMedium ?? $0.cover }" in made
+    # The same states: "unsure" is the same card, a cat's outline where
+    # the photo will be.
+    assert 'UIImage(systemName: "cat.fill"' in art
+    assert "let size = LiveCard.about" in art and "width: LiveCard.side, height: LiveCard.side" in art
+    # The same tap: the card in the room calls what the 2D card calls.
+    assert "tap: { openLive() }" in parts["capture"] and scan.count("openLive()") == 5
+    tapped = parts["main"].split("@objc private func tapped(_ sender: UITapGestureRecognizer) {")[1].split("\n    }\n")[0]
+    assert "guard watching, anchored, let corners = card.corners() else { return }" in tapped
+    assert tapped.rstrip().endswith("if around.contains(sender.location(in: view)) {\n            tap?()\n        }")
+    # And VoiceOver's: the same words, the same action, the same name for
+    # UI tests, from a stand-in that draws nothing and takes no touch.
+    stand_in = scan.split("private var liveStandIn: some View {")[1].split("\n    }\n")[0]
+    for must in (
+        "Color.clear", ".allowsHitTesting(false)", ".accessibilityAddTraits(.isButton)",
+        ".accessibilityLabel(LiveCard.spoken(cat?.name, guessed: cat != nil, met: met))",
+        '.accessibilityHint("Say which cat it is")', ".accessibilityAction { openLive() }", '.accessibilityIdentifier("scan.live")',
+    ):
+        assert must in stand_in, must
+    # It faces the camera, wherever the member walks; it is unlit, so the
+    # sun and the dusk leave it readable.
+    tick = card.split("func tick(_ passed: Double, eye: simd_float4x4) {")[1].split("\n    }\n")[0]
+    assert "lift.orientation = Billboard.facing(from: at + over, to: from)" in tick
+    facing = card.split("static func facing(from at: SIMD3<Float>, to eye: SIMD3<Float>) -> simd_quatf {")[1].split("\n    }\n")[0]
+    assert "var side = simd_cross(SIMD3<Float>(0, 1, 0), front)" in facing and "let top = simd_cross(front, side)" in facing
+    assert "return simd_quatf(simd_float3x3(columns: (side, top, front)))" in facing
+    assert "UnlitMaterial(" in card
+    for other in ("PhysicallyBasedMaterial(", "SimpleMaterial(", "CustomMaterial("):
+        assert other not in card, other
+    # Tasteful: a shadow under the cat, a gentle float, a scale in; none
+    # of the motion with Reduce Motion.
+    for must in ("static let grow: Double = 0.3", "static let bob: Float = 0.012", "static let bobEvery: Double = 2.6"):
+        assert must in card, must
+    assert "shade = ModelEntity(mesh: .generatePlane(width: 1, depth: 1, cornerRadius: 0.5), materials: [shadow])" in card
+    assert "let still = UIAccessibility.isReduceMotionEnabled" in tick
+    assert "if !still {\n            drift = SpaceCard.bob" in tick and "if !still {\n                spin =" in tick
+    assert "grown = min(1, grown + step / SpaceCard.grow)" in tick
+    # The brackets stay 2D, coloured as they were.
+    assert parts["capture"].count("CatBrackets(") == 1
+    assert "settled: cardShown && guessed != nil," in parts["capture"]
+
+
+def test_with_no_place_for_the_cat_the_2d_card_stays_over_its_box():
+    parts = ar_parts()
+    rig, main = parts["rig"], parts["main"]
+    # A place: a raycast against estimated planes from the middle of the
+    # box, then feature points. No depth is read for either.
+    place = rig.split("private func place(_ box: CGRect, in frame: ARFrame) -> SIMD3<Float>? {")[1].split("\n    }\n")[0]
+    assert "let middle = CGPoint(x: box.midX, y: box.midY)" in place
+    assert "frame.raycastQuery(from: middle, allowing: .estimatedPlane, alignment: .any)" in place
+    assert place.index("session.raycast(query).first") < place.index("return points(in: box, of: frame)")
+    points = rig.split("private func points(in box: CGRect, of frame: ARFrame) -> SIMD3<Float>? {")[1].split("\n    }\n")[0]
+    assert "guard let cloud = frame.rawFeaturePoints else { return nil }" in points
+    assert "guard found.count >= SpaceRig.fewest else { return nil }" in points and "return found[found.count / 2].at" in points
+    saw = rig.split("private func saw(_ box: CGRect?) {")[1].split("\n    }\n")[0]
+    # Only while tracking is normal, only at a believable distance, and
+    # found afresh for another cat.
+    assert "if case .normal = camera.trackingState {" in saw
+    limited = swift_code(saw).split("if case .normal = camera.trackingState {")[1].split("var tall: Float = 0")[0]
+    assert "if far >= Stance.nearest, far <= Stance.farthest {\n                    spot = found" in limited
+    assert "} else {" in limited and limited.rstrip().endswith("spot = nil\n        }")
+    assert "if let lastBox, !lastBox.intersects(box) {\n            spot = nil\n        }" in saw
+    # The cat gone: nothing held of where it was, on the rig.
+    assert "guard let box, let frame = current else {\n            spot = nil\n            lastBox = nil\n            sighted?(nil)" in saw
+    # The card is in the room only with a place; and Scan draws the 2D
+    # card whenever it is not, so something always shows.
+    seen = main.split("private func saw(_ sight: Sight?) {")[1].split("\n    }\n")[0]
+    assert "if let sight, let spot = sight.spot {" in seen
+    assert seen.index("card.place(spot, tall: sight.tall)") < seen.index("anchored = true") < seen.index("card.leave()") < seen.index("anchored = false")
+    capture = parts["capture"]
+    assert "if cardShown && camera.anchored {" in capture and "} else if cardShown {\n" in capture
+    # Any camera but ARKit's has no place for anything.
+    unsee = parts["model"].split("private func unsee() {")[1].split("\n    }\n")[0]
+    assert "anchored = false" in unsee
+    sighted = parts["model"].split("private func sighted() {")[1].split("\n    }\n")[0]
+    assert "guard on == .space, let space else { return }" in sighted
+    # The cat's box on the screen comes from the frame's own transform,
+    # for the brackets and the 2D card, as the preview layer gave it.
+    assert "box.applying(frame.displayTransform(for: .portrait, viewportSize: size))" in saw
+    assert "let result = camera.catRect" in parts["preview"]
+    # Tracking is said in the trail, a few lines a start.
+    assert "tracked?(SpaceRig.words(camera.trackingState))" in rig
+
+
+def test_every_photo_knows_its_angle_around_the_cat_and_keeps_it_on_the_phone():
+    # The owner, 2026-12-08: "we can also collect a lot of information,
+    # such as the angle each photo was taken from".
+    parts = ar_parts()
+    angle, scan, model = parts["angle"], parts["scan"], parts["model"]
+    # The maths, from where the camera is and where the cat is.
+    stance = angle.split("static func of(eye: SIMD3<Float>, cat: SIMD3<Float>, world: String) -> Stance? {")[1].split("\n    }\n")[0]
+    assert "let away = eye - cat" in stance and "let far = Double(simd_length(away))" in stance
+    assert "let bearing = atan2(Double(away.x), Double(away.z)) * 180 / Double.pi" in stance
+    assert "let elevation = asin(max(-1, min(1, Double(away.y) / far))) * 180 / Double.pi" in stance
+    assert "guard far.isFinite, far >= nearest, far <= farthest else { return nil }" in stance
+    # Azimuth: from the encounter's first photo, which is 0.
+    of = angle.split("mutating func of(_ stance: Stance?) -> ShotAngle? {")[1].split("\n    }\n")[0]
+    assert "guard let stance else { return nil }" in of
+    assert "let zero = first[stance.world] ?? stance.bearing\n        first[stance.world] = zero" in of
+    assert "let azimuth = (stance.bearing - zero).remainder(dividingBy: 360)" in of
+    assert "distance: (stance.distance * 10).rounded() / 10," in of
+    kept = angle.split("struct ShotAngle: Codable, Equatable, Sendable {")[1].split("static func words")[0]
+    assert re.findall(r"let (\w+): (\w+)", kept) == [("azimuth", "Double"), ("elevation", "Double"), ("distance", "Double"), ("world", "String")]
+    # Each way a photo is taken: the shutter, a hold, the camera itself.
+    by_hand = scan.split("private func keep(_ image: UIImage, place: Fix?, at: Date) {")[1].split("\n    }\n")[0]
+    # The encounter's zero is its first photo kept: an angle is said only
+    # once the photo is past everything that can still drop it, and on
+    # its way into the scan's photos (the reviewer, #261).
+    assert "if let made {" in by_hand
+    assert by_hand.index("if let made {") < by_hand.index("let angle = angles.of(stance)") < by_hand.index("shots.append(made.at(angle))")
+    assert by_hand.count("angles.of(") == 1 and ".at(angle)" not in by_hand.split("if let made {")[0]
+    assert "auto.noted(stance)" in by_hand
+    hold = model.split("func startRecording(_ kept: @escaping @MainActor (UIImage) -> Void) {")[1].split("\n    }\n")[0]
+    assert hold.index("self?.stood = stance") < hold.index("kept(image)")
+    burst = parts["rig"].split("func startBurst(every: Double, _ kept: @escaping @Sendable (CGImage, Stance?) -> Void) {")[1].split("\n    }\n")[0]
+    assert "kept(picture, self?.standing())" in burst
+    auto = scan.split("private func keepAuto(_ shot: AutoShots.Shot) {")[1].split("\n    }\n")[0]
+    dropped = "guard let made, stage == .camera, !alone, !composing, shots.count < ScanFlow.photoLimit else { return }"
+    assert auto.index(dropped) < auto.index("let angle = angles.of(shot.stance)") < auto.index("shots.append(made.at(angle))")
+    assert auto.count("angles.of(") == 1 and "return" not in auto.split("let angle = angles.of(shot.stance)")[1].split("shots.append(")[0]
+    card = scan.split("private func shootAndReady() {")[1].split("\n    }\n")[0]
+    assert card.index("let stance = camera.stood") < card.index("guard stage == .camera else { return }")
+    assert card.index("guard stage == .camera else { return }") < card.index("let angle = angles.of(stance)") < card.index("shots.append(made.at(angle))")
+    assert scan.count("angles.of(") == 3 and scan.count("shots.append(made.at(angle))") == 3
+    # A tracking world's id is made at each start and never made twice:
+    # a count began again at 1 with every launch, and a photo back from a
+    # draft passed for one of a new world with another zero (the
+    # reviewer, #261). The trail still counts starts, in numbers.
+    run = parts["rig"].split("func run() -> String {")[1].split("\n    }\n")[0]
+    assert "world = UUID().uuidString" in run and "world += 1" not in parts["space"]
+    assert "private var first: [String: Double] = [:]" in angle
+    assert "let world: String" in angle.split("struct Stance")[1].split("static let nearest")[0]
+    # A draft of the build that counted them is still read: its number is
+    # a world of its own, which no id made since can be.
+    old = angle.split("extension ShotAngle {")[1].split("\n}\n")[0]
+    assert "if let id = try? kept.decode(String.self, forKey: .world) {\n            world = id" in old
+    assert 'let counted = try kept.decode(Int.self, forKey: .world)' in old and 'world = "before-\\(counted)"' in old
+    assert "case azimuth, elevation, distance, world" in angle
+    assert "@State private var angles = Angles()" in scan
+    # A photo from the gallery has none, nor a drawn one.
+    gallery = scan.split("static func fromGallery(_ data: Data) -> Chosen? {")[1].split("\n    }\n")[0]
+    assert ".at(" not in gallery
+    # With the photo in memory and in the draft; an older draft is read
+    # as it was.
+    outbox = sources()["Outbox.swift"]
+    chosen = outbox.split("struct Chosen: Identifiable {")[1].split("\n}\n")[0]
+    assert "var angle: ShotAngle? = nil" in chosen
+    draft = outbox.split("struct DraftShot: Codable {")[1].split("\n    }\n")[0]
+    assert "var angle: ShotAngle? = nil" in draft
+    assert "DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place, angle: $0.angle)" in outbox
+    assert "capturedAt: shot.capturedAt, place: shot.place, angle: shot.angle))" in outbox
+    # Not sent yet: the queue's item and the API's bodies have no word of
+    # it, until the server has somewhere to put it.
+    item = outbox.split("struct Item: Codable {")[1].split("\n    }\n")[0]
+    assert "angle" not in item and "ShotAngle" not in outbox.split("struct Chosen: Identifiable {")[0]
+    for name in ("Backend.swift", "Uploads.swift", "ScanFlow.swift", "Models.swift"):
+        running = swift_code(sources()[name])
+        for word in ("ShotAngle", "Stance", "azimuth", "elevation", ".angle"):
+            assert word not in running, (name, word)
+    start = sources()["Backend.swift"].split("struct PhotoStart {")[1].split("\n}\n")[0]
+    assert sorted(set(re.findall(r'body\["(\w+)"\]', start))) == ["accuracyM", "capturedAt", "lat", "lon"]
+    # It is said in the trail, in degrees and metres.
+    assert 'world.trail.mark("scan: took a photo\\(place == nil ? ", no place yet" : "")\\(ShotAngle.words(angle))")' in scan
+
+
+def test_arkits_session_is_paused_when_scan_closes_or_the_app_leaves_the_screen():
+    parts = ar_parts()
+    model, settle, main, scan = parts["model"], parts["settle"], parts["main"], parts["scan"]
+    # Scan closes, or its camera leaves the screen: `stop`, as ever.
+    assert ".onDisappear {\n            world.places.stop()\n            stopLive()\n            camera.stop()\n        }" in scan
+    stage = scan.split(".onChange(of: stage) { _, now in")[1].split("\n        }\n")[0]
+    assert "if now == .camera {\n                camera.start()\n            } else {\n                camera.stop()" in stage
+    stop = model.split("    func stop() {")[1].split("\n    }\n")[0]
+    assert stop.index("wanted = false") < stop.index("settle()")
+    assert "space?.stop()" in settle
+    paused = main.split("    func stop() {")[1].split("\n    }\n")[0]
+    assert paused.index("quiet()") < paused.index("running = false") < paused.index("rig.pause()")
+    pause = parts["rig"].split("    func pause() {")[1].split("\n    }\n")[0]
+    assert "watch(false)" in pause and "session.pause()" in pause
+    assert parts["space"].count("session.pause()") == 1
+    # The app leaves the screen: paused; back: run again, in a new world.
+    assert "name: UIApplication.willResignActiveNotification" in model and "name: UIApplication.didBecomeActiveNotification" in model
+    resigned = model.split("@objc private func resigned() {")[1].split("\n    }\n")[0]
+    assert "away = true" in resigned and "settle()" in resigned
+    returned = model.split("@objc private func returned() {")[1].split("\n    }\n")[0]
+    assert "away = false" in returned and "settle()" in returned
+    assert "if away {\n                // Off the screen: the session waits for the app.\n                space.stop()" in settle
+    start = main.split("func start(trail: Trail?) {")[1].split("\n    }\n")[0]
+    assert "if !running {\n            world = rig.run()" in start
+    # The home's camera starts with the app, before there is a trail:
+    # the start is said once, as soon as there is one.
+    assert "if !announced, let trail = self.trail {\n            announced = true" in start
+    use = model.split("func use(plain: Bool, trail: Trail) {")[1].split("\n    }\n")[0]
+    assert "let first = self.trail == nil" in use and "guard self.plain != plain || first else { return }" in use
+    # The home hides its camera under the tabs and the collection: it is
+    # stopped, which pauses the session, and started when it is back.
+    home = sources()["Home.swift"]
+    off = home.split("private func cameraOff() {")[1].split("\n    }\n")[0]
+    on = home.split("private func cameraOn() {")[1].split("\n    }\n")[0]
+    assert "camera.stop()" in off and "camera.start()" in on
+    # Another encounter on the home's camera has its own first photo.
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "angles = Angles()" in fresh and "catching = false" in fresh
+    # The one time it is kept: behind "Which cat is it?", for the
+    # answer's moment, looking at nothing, and not for long.
+    assert "static let wait: Double = 30" in model
+    assert "if want == .none, lingering, !away, let space, space.running {" in settle
+    kept = settle.split("if want == .none, lingering, !away, let space, space.running {")[1].split("}")[0]
+    assert "space.rest()" in kept
+    quiet = main.split("private func quiet() {")[1].split("\n    }\n")[0]
+    for must in ("rig.watch(false)", "rig.stopLive()", "rig.stopBurst()", "card.leave()"):
+        assert must in quiet, must
+    rest = main.split("    func rest() {")[1].split("\n    }\n")[0]
+    assert "quiet()" in rest and "rig.pause()" not in rest
+    update = parts["rig"].split("func session(_ session: ARSession, didUpdate frame: ARFrame) {")[1].split("\n    }\n")[0]
+    assert "let due = watching &&" in update
+    linger = model.split("    func linger() {")[1].split("\n    }\n")[0]
+    assert "try? await Task.sleep(for: .seconds(CameraModel.wait))" in linger and "self?.letGo()" in linger
+    let_go = model.split("    func letGo() {")[1].split("\n    }\n")[0]
+    assert "lingering = false\n        later()" in let_go
+    later = model.split("private func later() {")[1].split("\n    }\n")[0]
+    assert "self?.settle()" in later
+    # Asked for before each way into the question, and let go when the
+    # question leaves the screen, answered or not.
+    assert scan.count("camera.linger()\n        stage = .which") == 3
+    frozen = scan.split("private var frozen: some View {")[1].split("\n    }\n")[0]
+    assert ".onDisappear {" in frozen and "camera.letGo()" in frozen
+
+
+def test_the_answers_moment_is_played_in_arkit_before_the_cat_met():
+    parts = ar_parts()
+    scan, card, main = parts["scan"], parts["card"], parts["main"]
+    # After the answer and the photos' way out, before the cat met: the
+    # moment changes nothing of what is sent or when.
+    meet = scan.split("private func meet(_ cat: Cat) async {")[1].split("\n    }\n")[0]
+    assert meet.index("await keepLive()") < meet.index("await commit {") < meet.index("guard ok else { return }")
+    assert meet.index("guard ok else { return }") < meet.index("await celebrate(cat)") < meet.index("stage = .met")
+    assert scan.count("celebrate(") == 2
+    celebrate = scan.split("private func celebrate(_ cat: Cat) async {")[1].split("\n    }\n")[0]
+    assert celebrate.index("guard camera.lingers else { return }") < celebrate.index("catching = true")
+    assert celebrate.index("await camera.caught(face, photos: world.photos)") < celebrate.index("catching = false")
+    for word in ("outbox", "commit", "send(", "keepFlow", "backend"):
+        assert word not in celebrate, word
+    # The sheet steps aside and ARKit's picture is behind it.
+    assert "Binding(get: { stage == .which && caseDraft == nil && !catching }, set: { _ in })" in scan
+    frozen = scan.split("private var frozen: some View {")[1].split("\n    }\n")[0]
+    assert "if catching {" in frozen and "SpacePreview(camera: camera, catFrame: $catFrame, photos: world.photos, still: true)" in frozen
+    # The card turns, with sparks, where the cat was if the camera still
+    # sees that place, else in front of the camera; then it is gone.
+    caught = main.split("func caught(_ face: CardFace, photos: Photos) async {")[1].split("\n    }\n")[0]
+    assert "if !there {\n            card.stand(at: from + ahead * SpaceCard.ahead)" in caught
+    assert "await card.caught(face, photos: photos)" in caught
+    moment = card.split("func caught(_ face: CardFace, photos: Photos) async {")[1].split("\n    }\n")[0]
+    assert "try? await Task.sleep(for: .seconds(SpaceCard.moment))" in moment
+    assert "if !UIAccessibility.isReduceMotionEnabled {\n            burst()" in moment
+    assert moment.index("caughtAt = clock") < moment.index("Task.sleep") < moment.index("caughtAt = nil")
+    assert "static let moment: Double = 1.1" in card and "static let turns: Float = 2" in card
+    burst = card.split("private func burst() {")[1].split("\n    }\n")[0]
+    assert "var emitter = ParticleEmitterComponent()" in burst and "emitter.burst()" in burst
+    assert "sparks.components.set(emitter)" in burst
+    tick = card.split("func tick(_ passed: Double, eye: simd_float4x4) {")[1].split("\n    }\n")[0]
+    assert "spin = SpaceCard.turns * 2 * Float.pi * Float(SpaceCard.eased(part))" in tick
+    # A guess never writes over the answer's card.
+    show = card.split("func show(_ face: CardFace?, photos: Photos) {")[1].split("\n    }\n")[0]
+    assert "guard caughtAt == nil, face != self.face else { return }" in show
+    # Not for a new cat, whose first-time screen is its own.
+    new_cat = scan.split("private func newCat(_ proposal: ScanFlow.Proposal) async {")[1].split("\n    }\n")[0]
+    assert "celebrate" not in new_cat
+
+
+def test_the_trail_marks_arkit_in_kinds_and_numbers():
+    parts = ar_parts()
+    marks = re.findall(r"trail\??\.mark\((.*)\)\s*$", parts["space"], re.MULTILINE)
+    assert sorted(marks) == sorted([
+        '"ar: started, world \\(starts)"',
+        '"ar: kept for the answer"',
+        '"ar: paused, \\(looks) looks, \\(placed) placed, tracking changed \\(turns) times"',
+        '"ar: no full still, the frame instead"',
+        'there ? "ar: caught, where the cat was" : "ar: caught, in front of the camera"',
+        '"ar: tracking \\(words)"',
+        '"ar: failed"',
+        '"ar: interrupted"',
+        '"ar: back, world \\(starts)"',
+    ])
+    # What a line takes from the running app is a count, or one of a few
+    # fixed words: never a place, a pose, a cat or a photo.
+    for mark in marks:
+        for taken in re.findall(r"\\\((.*?)\)", mark):
+            assert taken in {"starts", "looks", "placed", "turns", "words"}, mark
+    words = parts["rig"].split("static func words(_ state: ARCamera.TrackingState) -> String {")[1].split("\n    }\n")[0]
+    assert sorted(re.findall(r'return "(.*)"', words)) == [
+        "limited (excessive motion)", "limited (initializing)", "limited (insufficient features)",
+        "limited (other)", "limited (relocalizing)", "normal", "not available",
+    ]
+    # The trail is eighty lines for the whole app: a few of them a start.
+    tracking = parts["main"].split("private func tracking(_ words: String) {")[1].split("\n    }\n")[0]
+    assert "if turns <= SpaceCamera.said {" in tracking and "static let said = 6" in parts["main"]
+    # No other file of the camera's marks anything, and none prints.
+    for name in ("ARCard.swift", "Angle.swift"):
+        assert "trail" not in swift_code(sources()[name]) and "print(" not in sources()[name], name
+    assert "print(" not in parts["space"] and "NSLog" not in parts["space"]

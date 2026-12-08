@@ -147,6 +147,10 @@ final class Outbox: ObservableObject {
     @Published private(set) var flow: ScanFlow?
     /// The flow's small pictures, by photo id.
     @Published private(set) var flowThumbs: [String: UIImage] = [:]
+    /// The queue kept on the phone has been read (`open`), and with it the
+    /// flow the last launch left. The camera the app opens on is up before
+    /// it is (Home.swift), so it brings that flow back once this is true.
+    @Published private(set) var isOpen = false
 
     /// Photos in flight at once, as in the web app: each is three round
     /// trips, and on a phone's link waiting is most of the time.
@@ -199,7 +203,8 @@ final class Outbox: ObservableObject {
     }
 
     /// Opens the queue kept on the phone and sends what waits in it. The
-    /// app's start, once signed in: no tap needed.
+    /// app's start, behind the camera once it is live, with the tokens
+    /// kept on the phone (the account need not be read): no tap needed.
     func open() {
         guard !opened else {
             kick()
@@ -237,6 +242,7 @@ final class Outbox: ObservableObject {
         openFlow()
         // A refusal is kept for its flow only: with that flow gone, so is it.
         dropRefused(keeping: flow?.encounterId)
+        isOpen = true
         guard !index.items.isEmpty else {
             kick()
             return
@@ -382,6 +388,7 @@ final class Outbox: ObservableObject {
         flow = nil
         flowThumbs = [:]
         opened = false
+        isOpen = false
         try? FileManager.default.removeItem(at: folder)
         trail.mark("upload: everything waiting dropped")
     }
@@ -869,6 +876,19 @@ struct Chosen: Identifiable {
     let capturedAt: Date?
     /// Where the phone was when it was taken. Always nil from the gallery.
     let place: Fix?
+    /// From where around the cat it was taken (Angle.swift): only a photo
+    /// ARKit's camera took of a cat that had a place in the room. Kept
+    /// with the photo on the phone and in the draft; not sent yet: the
+    /// photo record has no field for it until the server change that
+    /// adds one.
+    var angle: ShotAngle? = nil
+
+    /// The same photo, taken from this angle.
+    func at(_ angle: ShotAngle?) -> Chosen {
+        var photo = self
+        photo.angle = angle
+        return photo
+    }
 }
 
 /// Small copies of pictures, for the grid.
@@ -899,6 +919,9 @@ extension Outbox {
         let gallery: Bool
         let capturedAt: Date?
         let place: Fix?
+        /// The photo's angle around the cat. Optional, so a draft kept
+        /// by a build before it had one is read as it was.
+        var angle: ShotAngle? = nil
     }
 
     /// Writes and deletes in the order they were asked: a draft dropped
@@ -912,7 +935,7 @@ extension Outbox {
     /// The photos as the draft, in their order, in place of any before.
     func keepDraft(_ shots: [Chosen]) {
         let draft = draftFolder
-        let listing = shots.map { DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place) }
+        let listing = shots.map { DraftShot(id: $0.id, gallery: $0.gallery, capturedAt: $0.capturedAt, place: $0.place, angle: $0.angle) }
         let files = shots.map { (name: Outbox.fileName($0.id), jpeg: $0.jpeg) }
         Outbox.draftQueue.async {
             try? FileManager.default.removeItem(at: draft)
@@ -953,7 +976,7 @@ extension Outbox {
                         done.resume(returning: [])
                         return
                     }
-                    shots.append(Chosen(id: shot.id, jpeg: jpeg, thumb: Shrink.thumb(image), gallery: shot.gallery, capturedAt: shot.capturedAt, place: shot.place))
+                    shots.append(Chosen(id: shot.id, jpeg: jpeg, thumb: Shrink.thumb(image), gallery: shot.gallery, capturedAt: shot.capturedAt, place: shot.place, angle: shot.angle))
                 }
                 done.resume(returning: shots)
             }

@@ -1232,9 +1232,12 @@ def _unvote(user, cat_id, **_):
 def _get_achievements(user, **_):
     """`GET /achievements`: points and the level they make, the counters,
     and every badge with whether it is earned. All of it is the events
-    Lambda's bookkeeping, a second or two behind, except "Dean's List",
-    which is asked of the cats as they stand: you have met every cat whose
-    grade is at or over the mark, while there is such a cat."""
+    Lambda's bookkeeping, a second or two behind, except two badges asked of
+    the cats as they stand: "Dean's List", you have met every cat whose
+    grade is at or over the mark, while there is such a cat; and "Every
+    Whisker", you have met every cat the campus lists (`GET /cats`), by the
+    `MET#` items the collection reads, so a cat added since is one more to
+    meet."""
     rules = achievements.rules()
     stats = tables.get_one(social_table, user["PK"], "STATS#ALL") or {}
     mine = tables.query_all(
@@ -1248,9 +1251,14 @@ def _get_achievements(user, **_):
         if i["SK"].startswith("BADGE#")
     }
     met = {i["catId"] for i in mine if i["SK"].startswith("MET#")}
+    campus = [c["catId"] for c in _cats()]
     mark = rules["badges"]["deans-list"]["gpa"]
-    gpa = grades(_counters([c["catId"] for c in _cats()]), _israel_today())
+    gpa = grades(_counters(campus), _israel_today())
     top = {cat for cat, grade in gpa.items() if grade >= mark}
+    asked = {
+        "deans-list": bool(top) and top <= met,
+        "every-whisker": bool(campus) and set(campus) <= met,
+    }
     feeding = bool(FLAGS.get("feeding"))
     # What encounters earned and what feedings earned are kept apart, each
     # by its own recount (the events Lambda), and added here.
@@ -1269,9 +1277,7 @@ def _get_achievements(user, **_):
         "badges": [
             {
                 "id": badge,
-                "earned": bool(top) and top <= met
-                if badge == "deans-list"
-                else badge in held,
+                "earned": asked.get(badge, badge in held),
                 "at": held.get(badge),
             }
             for badge in rules["badges"]

@@ -23,10 +23,11 @@ final class WarmUpUITests: XCTestCase {
             let app = XCUIApplication()
             app.launchArguments = ["-uiTesting", "-signedOut"]
             app.launch()
-            let up = app.descendants(matching: .any)["sign-in.google"].firstMatch.waitForExistence(timeout: 120)
+            // The first screen is the camera, whoever is signed in.
+            let up = app.descendants(matching: .any)["scan.take"].firstMatch.waitForExistence(timeout: 120)
             app.terminate()
             let took = Int(Date().timeIntervalSince(from))
-            print("warm-up: round \(round) took \(took) s; the sign-in screen \(up ? "came up" : "did not come up")")
+            print("warm-up: round \(round) took \(took) s; the camera \(up ? "came up" : "did not come up")")
             if up && took < 20 { return }
             if Date().timeIntervalSince(started) > 240 { return }
         }

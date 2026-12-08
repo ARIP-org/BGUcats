@@ -40,6 +40,14 @@ protocol Backend {
     /// it is the same post.
     func post(_ post: PostBody) async throws -> Int
 
+    /// Starts reading, in the background, what the screens ask for a
+    /// moment after the camera is live: the cats (`catList`, `cats`) and
+    /// the collection (`meCats`). Those calls then answer with it while it
+    /// is fresh (`ReadAhead`). Called once the camera is live (Home.swift).
+    func readAhead()
+    /// A pull to refresh: what was read ahead is never answered again, and
+    /// the screen reads anew (the reviewer, #262).
+    func forgetReadAhead()
     /// `GET /api/v1/cats`: every public cat, for "Which cat?".
     func cats() async throws -> [Cat]
     /// `GET /api/v1/cats` whole: the cats and today's cat of the day, for
@@ -446,10 +454,27 @@ struct ApiError: Error, Equatable {
 final class LiveBackend: Backend {
     private let auth: Auth
     private let trail: Trail
+    /// What the start read behind the camera (`readAhead`).
+    private let aheadCats = ReadAhead<CatList>()
+    private let aheadMet = ReadAhead<[String: Met]>()
 
     init(auth: Auth, trail: Trail) {
         self.auth = auth
         self.trail = trail
+    }
+
+    func forgetReadAhead() {
+        aheadCats.forget()
+        aheadMet.forget()
+    }
+
+    func readAhead() {
+        aheadCats.start { [self] in
+            Read.catList(try await call("GET", "/cats", as: "cats"))
+        }
+        aheadMet.start { [self] in
+            Read.meCats(try await call("GET", "/me/cats", as: "my cats"))
+        }
     }
 
     func me() async throws -> Me {
@@ -821,7 +846,10 @@ final class LiveBackend: Backend {
     }
 
     func catList() async throws -> CatList {
-        Read.catList(try await call("GET", "/cats", as: "cats"))
+        if let read = await aheadCats.take() {
+            return read
+        }
+        return Read.catList(try await call("GET", "/cats", as: "cats"))
     }
 
     func cat(id: String) async throws -> CatDetail {
@@ -837,7 +865,10 @@ final class LiveBackend: Backend {
     }
 
     func meCats() async throws -> [String: Met] {
-        Read.meCats(try await call("GET", "/me/cats", as: "my cats"))
+        if let read = await aheadMet.take() {
+            return read
+        }
+        return Read.meCats(try await call("GET", "/me/cats", as: "my cats"))
     }
 
     func names(catId: String) async throws -> Poll {
@@ -921,6 +952,12 @@ final class LiveBackend: Backend {
         as name: String,
         quiet: Bool = false
     ) async throws -> (status: Int, json: [String: Any]) {
+        if method != "GET" {
+            // Any write may change what was read ahead (a pick fills a
+            // slot of the collection): it is read anew.
+            aheadCats.forget()
+            aheadMet.forget()
+        }
         let token: String
         switch await auth.pass() {
         case .token(let fresh):
@@ -988,6 +1025,49 @@ final class LiveBackend: Backend {
             )
         }
         return (status, json)
+    }
+}
+
+/// One answer read ahead, behind the camera once it is live
+/// (`Backend.readAhead`), for the screens that ask a moment later: the
+/// camera's cats, the gallery, the collection. Any read within `fresh` of
+/// it being asked for gets it, waiting for it if it is still on its way;
+/// any write forgets it, as the web app forgets its GETs after any
+/// action (CLAUDE.md, "Caching lives in web/lib/"). A read that failed is
+/// never used: the screen reads anew, and says why itself.
+final class ReadAhead<Value: Sendable>: @unchecked Sendable {
+    /// Long enough for a first look at the gallery or the collection after
+    /// a launch, short enough that a pull to refresh soon reads anew.
+    static var fresh: TimeInterval { 120 }
+
+    private let lock = NSLock()
+    private var reading: Task<Value, Error>?
+    private var at = Date.distantPast
+
+    /// In the background, at utility priority: never in the camera's way.
+    func start(_ read: @escaping () async throws -> Value) {
+        let task = Task(priority: .utility) {
+            try await read()
+        }
+        lock.withLock {
+            reading = task
+            at = Date()
+        }
+    }
+
+    /// The answer read ahead, if there is a fresh one and it came.
+    func take() async -> Value? {
+        let kept: Task<Value, Error>? = lock.withLock {
+            Date().timeIntervalSince(at) < ReadAhead.fresh ? reading : nil
+        }
+        guard let kept else { return nil }
+        return try? await kept.value
+    }
+
+    func forget() {
+        lock.withLock {
+            reading = nil
+        }
     }
 }
 
@@ -2335,6 +2415,10 @@ final class StandInBackend: Backend {
         }
         return 201
     }
+
+    /// Nothing to read ahead: every answer here is at hand.
+    func readAhead() {}
+    func forgetReadAhead() {}
 
     func cats() async throws -> [Cat] {
         StandInBackend.campus
