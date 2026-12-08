@@ -374,7 +374,7 @@ This is the heart of the app: **photo → see the cat → (maybe) post**.
   - as it lands, a burst of small stars and dots (`TimelineView` + `Canvas`) and the success haptic;
   - **"New cat!"**, the name, **"8 of 24 collected"** with a bar, then each badge this meeting earns, "Achievement: High Five" (regular glass capsules), then "Tap to continue";
   - Reduce Motion: no turn, no stars, no spring: the same words fade in (0.2 s).
-  - The phone decides, at "Meet": a cat neither in the collection it last read (`GET /me/cats`, read when Scan opens and whenever the collection shows) nor said on this phone since is new. It never waits for the server. Offline since Scan opened, it cannot tell, and the cat met is as before.
+  - The phone decides, at "Meet": a cat neither in the collection it last read (`GET /me/cats`, read when Scan opens, on the home's camera once someone is signed in, and whenever the collection shows) nor said on this phone since is new. It never waits for the server. Offline since Scan opened, it cannot tell, and the cat met is as before.
   - Display only: Meet and Done send what they sent. Reusable (`UnlockView`: the cat, its cover and the counts in), for any camera's own moment.
 - **A cat met again** gets a smaller touch instead: the toast says **"Met again · 3×"** (the count with this meeting), its paw bounces once with a light haptic. A badge it earns (Cat Whisperer, the tenth different day with one cat) comes as a second toast, "Achievement: Cat Whisperer".
 - Bottom bar, pinned: **Done** (large glass, 120 pt) + **Post** (large prominent orange, fills the rest, `plus`).
