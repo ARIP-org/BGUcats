@@ -647,9 +647,10 @@ defined, one iOS version, nothing that signs.
   - **The shutter** takes ARKit's full-resolution still
     (`captureHighResolutionFrame`, with the video format ARKit recommends
     for it), which does not stop tracking; where the phone gives none,
-    the latest video frame. Either is made upright and 2048 px at most
-    before the usual JPEG. The flash is the torch of the device ARKit
-    says may be configured
+    or none within two and a half seconds, the latest video frame, so
+    the shutter is never left waiting. Either is made upright, and
+    2048 px at most, before the usual JPEG. The flash is the torch of
+    the device ARKit says may be configured
     (`configurableCaptureDeviceForPrimaryCamera`), on for a third of a
     second before the still and off after; a phone that names no such
     device takes the photo without it.
