@@ -712,6 +712,28 @@ def test_the_account_kept_on_the_phone_is_shown_at_once_and_read_again():
     assert "account: MemoryAccount()," in app.split("static func standIn")[1]
 
 
+def test_a_pull_to_refresh_reads_anew_and_an_admins_phone_teaches_once_known():
+    # The reviewer, #262: the start's read-ahead answered every read for two
+    # minutes, a pull to refresh included; and the model, started before
+    # the account was read, learned as a member's phone and then waited
+    # five minutes before an admin's could teach.
+    code = sources()
+    backend = code["Backend.swift"]
+    assert "func forgetReadAhead()" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
+    live = backend.split("final class LiveBackend")[1].split("final class StandInBackend")[0]
+    forget = live.split("func forgetReadAhead() {")[1].split("\n    }\n")[0]
+    assert "aheadCats.forget()" in forget and "aheadMet.forget()" in forget
+    gallery = code["CatsView.swift"].split(".refreshable {")[1].split("\n            }\n")[0]
+    assert gallery.index("world.backend.forgetReadAhead()") < gallery.index("await model.refresh()")
+    recognizer = code["Recognizer.swift"]
+    learn = recognizer.split("private func learn(admin: Bool) {")[1].split("\n    }\n")[0]
+    assert "let teachDue = admin && (taughtAt.map" in learn and "guard readDue || teachDue else { return }" in learn
+    assert learn.index("await teach(engine)") < learn.index("taughtAt = Date()")
+    home = code["Home.swift"]
+    known = home.split(".onChange(of: session.me?.isAdmin == true) { _, admin in")[1].split("\n        }\n")[0]
+    assert "if admin && live {" in known and "world.recognizer.prepare(admin: true)" in known
+
+
 def test_what_loads_behind_the_camera_waits_for_it_and_never_for_the_account():
     # The owner: "while people interact with the cat on the camera,
     # everything else loads in the background". Once the camera is live,
