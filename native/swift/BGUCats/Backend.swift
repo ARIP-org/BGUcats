@@ -45,6 +45,9 @@ protocol Backend {
     /// the collection (`meCats`). Those calls then answer with it while it
     /// is fresh (`ReadAhead`). Called once the camera is live (Home.swift).
     func readAhead()
+    /// A pull to refresh: what was read ahead is never answered again, and
+    /// the screen reads anew (the reviewer, #262).
+    func forgetReadAhead()
     /// `GET /api/v1/cats`: every public cat, for "Which cat?".
     func cats() async throws -> [Cat]
     /// `GET /api/v1/cats` whole: the cats and today's cat of the day, for
@@ -458,6 +461,11 @@ final class LiveBackend: Backend {
     init(auth: Auth, trail: Trail) {
         self.auth = auth
         self.trail = trail
+    }
+
+    func forgetReadAhead() {
+        aheadCats.forget()
+        aheadMet.forget()
     }
 
     func readAhead() {
@@ -2410,6 +2418,7 @@ final class StandInBackend: Backend {
 
     /// Nothing to read ahead: every answer here is at hand.
     func readAhead() {}
+    func forgetReadAhead() {}
 
     func cats() async throws -> [Cat] {
         StandInBackend.campus
