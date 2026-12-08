@@ -14,6 +14,14 @@
 
 ## 0. Sources of truth
 
+> **The camera is home** (the owner, 2026-12-08, after the design was
+> drawn): "I want the camera open when the application opens. The first
+> thing people see is the camera, and it has to be very fast: no loading
+> screen." The basic loop is Pokémon Go's, for cats: collect the cats
+> not met yet. The feed, the likes and the gallery stay, a tap away. The
+> design's frames are unchanged; §3 and §12 say where the shell differs
+> from them.
+
 Figma file: https://www.figma.com/design/3Z8N1eKduSwGDCZxqSB9Lp — page **"v4 — minimal"**.
 Read frames with the Figma MCP (`get_screenshot` / `get_design_context`). Exact sizes and spacing come from Figma; this file says what things do.
 
@@ -66,12 +74,38 @@ Components (on page "v3 — all screens" and "v2 — Reddit-style"): Top Bar `34
 - Reduce Motion: replace springs with 0.2 s cross-fades.
 - Reference device: iPhone 17 Pro simulator (402 × 874 pt).
 
-## 3. App shell — native tab bar
+## 3. App shell — the camera is home, the tabs a tap away
+
+**The app opens on the camera** (§0, the owner, 2026-12-08), whoever is
+signed in, with no loading screen: the first frame is the camera, its
+session started with the app, and nothing on the way to it waits for the
+account or the network. Everything else loads behind it once it is
+live: the account kept from the last launch at once and read again, the
+upload queue, the model, the cats, the collection, and the tabs with the
+feed's first page.
+
+The home is three layers of one screen, never rebuilt (`Home.swift`):
+
+- **the camera** (§12), on top, with two clear-glass circles at the top
+  leading: `rectangle.grid.1x2.fill` "Feed and more" → the tabs
+  (`home.tabs`), and `square.grid.2x2.fill` "Collection" → the gallery
+  on Collected (`home.collection`; the same symbol as Feed's circle to
+  the gallery, §4);
+- **the tabs**, below, as they were left;
+- **the collection**, made each time it opens, its bar's leading circle
+  `camera.fill` the way back (`home.camera`).
+
+Hidden, the camera stops (and the place, live recognition and automatic
+photos with it); back, it starts again, its photos as they were.
+Signed out, the camera opens all the same, and a sheet over it asks for
+the sign-in when something needs the account ("Sign in to collect this
+cat" at Ready or a tap on the card; the tabs; the collection), then what
+was asked goes on.
 
 ```swift
 TabView(selection: Binding(
   get: { tab },
-  set: { if $0 == .scan { showScan = true } else { tab = $0 } }   // Scan never becomes selected
+  set: { if $0 == .scan { camera() } else { tab = $0 } }   // Scan never becomes selected: it brings the camera back
 )) {
   Tab("Feed",   systemImage: "pawprint.fill", value: .feed)   { NavigationStack { FeedView() } }
   Tab("Scan",   systemImage: "camera.fill",   value: .scan)   { Color.clear }
@@ -79,14 +113,14 @@ TabView(selection: Binding(
 }
 .tint(.orange)
 .tabBarMinimizeBehavior(.onScrollDown)
-.fullScreenCover(isPresented: $showScan) { ScanFlow() }
+.fullScreenCover(item: $scanning) { ScanView(asCase:compose:) }   // a new post ("+") and "Report emergency" only
 ```
 
 **The bar grows again as soon as a page scrolls up** (the owner, on TestFlight, 2026-12-02: `.onScrollDown` alone grew it back only at the very top). The pages tell the tabs which way they scroll, and the tabs hold the bar open (`.never`) after more than 24 pt up, giving it back to `.onScrollDown` after more than 24 pt down or at the top (§4's thresholds).
 
 **The tab bar is on every screen you navigate to** — Feed, Help needed, Gallery, Cat profile, Emergency case, Social. Pushed screens keep it (the iOS default, so don't hide it).
 
-It is covered only by **modal tasks**: the Scan flow and New post. Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave.
+It is covered only by **the camera** (the home, above) and by **modal tasks** over the tabs: New post and "Report emergency". Those are tasks with a clear end (Done / Post / Cancel). Showing tabs there would invite leaving halfway and losing the photo or draft. This is how Camera, Mail compose and Instagram's composer behave. A scan on the home ends on the camera, fresh for the next cat; the camera's Close is there only with photos taken or a case begun.
 
 Minimized = one circle with the current tab (native). Identifiers: `tab.feed`, `tab.scan`, `tab.social`.
 
@@ -279,8 +313,8 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
 
 ## 12. Scan — camera — `50:499`
 
-- Full-screen cover. Clear-glass controls:
-  - close;
+- The app's home and first screen (§3), full screen; over the tabs only for New post and "Report emergency". Clear-glass controls:
+  - on the home, "Feed and more" and "Collection" (§3); close only with photos taken or a case begun (over the tabs, always);
   - "Auto" (automatic photos, §12a) and flash;
   - library thumbnail (PhotosPicker; a picked photo goes through the same recognition);
   - shutter (white disc, orange paw);
@@ -436,6 +470,7 @@ Not designed yet — build plain placeholders titled with the screen name: repor
 
 - `xcodebuild test` is green. UI tests use these identifiers:
   - `tab.*`, `chrome.top`, `feed.switch`, `post.<id>`, `case.<id>`;
+  - `home.tabs`, `home.collection`, `home.camera` (§3);
   - `scan.candidate.<n>`, `scan.meet`, `met.post`, `met.done`;
   - `grade.track`, `newpost.post`.
 - Evidence comes from the iPhone 17 Pro simulator in Dark mode: `xcrun simctl io booted screenshot` / `recordVideo`.

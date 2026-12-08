@@ -1,11 +1,14 @@
 import SwiftUI
 
-/// Who is using the app, and whether it has started: what the first
-/// screen is decided by.
+/// Who is using the app, and whether their account is read. The first
+/// screen is the camera whatever it says (Home.swift, the owner's word of
+/// 2026-12-08): what the rest of the app shows, and when sign-in is asked
+/// for, is decided by it.
 @MainActor
 final class Session: ObservableObject {
     enum Phase {
-        /// The account is being read.
+        /// Not known yet (the first moment of a launch), or signed in and
+        /// the account is being read with none kept on the phone.
         case starting
         /// Nobody is signed in; `note` says why the last sign-in ended.
         case signedOut(note: String?)
@@ -14,12 +17,32 @@ final class Session: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var phase: Phase = .starting
+    @Published private(set) var phase: Phase = .starting {
+        didSet {
+            remember()
+        }
+    }
 
     /// The account, while someone is signed in.
     var me: Me? {
         guard case .signedIn(let me) = phase else { return nil }
         return me
+    }
+
+    /// Someone is signed in, whether or not their account is read yet:
+    /// what the camera's sign-in sheet is asked for by, and what may go
+    /// to the server (the tokens are there).
+    var signedIn: Bool {
+        if case .signedOut = phase {
+            return false
+        }
+        return true
+    }
+
+    /// Why the last sign-in ended, while nobody is signed in.
+    var note: String? {
+        guard case .signedOut(let note) = phase else { return nil }
+        return note
     }
     /// A sign-in is under way.
     @Published private(set) var busy = false
@@ -94,15 +117,36 @@ final class Session: ObservableObject {
         phase = .signedOut(note: Session.deletedNote)
     }
 
-    /// Reads the account. The app's start, "Try again", and what follows a
-    /// sign-in.
-    func load() async {
+    /// The start, behind the camera, which never waits for it: with nobody
+    /// signed in, nothing more; signed in, the account kept on this phone
+    /// from the last launch is shown at once, and `load` reads it again.
+    /// The keychain and the kept account are read here, after the first
+    /// frame, not while the app is made. True when someone is signed in.
+    @discardableResult
+    func begin() -> Bool {
         guard world.gate.signedIn else {
             phase = .signedOut(note: nil)
-            return
+            world.trail.mark("start: signed out")
+            return false
+        }
+        if case .starting = phase, let kept = world.account.read() {
+            phase = .signedIn(kept)
+            world.trail.mark("start: kept account shown")
+        }
+        return true
+    }
+
+    /// Reads the account. The app's start (behind the camera), "Try
+    /// again", and what follows a sign-in. True when it was read.
+    @discardableResult
+    func load() async -> Bool {
+        guard world.gate.signedIn else {
+            phase = .signedOut(note: nil)
+            return false
         }
         if case .signedIn = phase {
-            // Already open: read again behind the screen.
+            // Already open (or kept from the last launch): read again
+            // behind the screen.
         } else {
             phase = .starting
         }
@@ -110,9 +154,16 @@ final class Session: ObservableObject {
             let me = try await world.backend.me()
             world.trail.mark("start: account read")
             phase = .signedIn(me)
+            return true
         } catch let error as ApiError {
             if error.status == 401 {
                 phase = .signedOut(note: "Your sign-in ended. Sign in again.")
+            } else if case .signedIn = phase, error.status == 0 || error.status >= 500 {
+                // No signal, or the server having a bad moment: the account
+                // already on screen (kept from the last launch) stays, as
+                // the web app opens with the one it last read.
+                let kind = error.status == 0 ? "not reached" : "\(error.status)"
+                world.trail.mark("start: account not read (\(kind)), the kept one stays")
             } else if Session.isGone(error) {
                 // `onGone` drops the rest; the screen says it at once.
                 phase = .signedOut(note: Session.deletedNote)
@@ -127,7 +178,27 @@ final class Session: ObservableObject {
             }
         } catch {
             world.trail.mark("start: failed (\(Auth.kind(error)))")
+            if case .signedIn = phase {
+                // The kept account stays, as above.
+                return false
+            }
             phase = .failed("The app could not start. Try again.")
+        }
+        return false
+    }
+
+    /// The account as it is shown, kept on this phone for the next
+    /// launch; forgotten once nobody is signed in (signed out, a sign-in
+    /// that ended or was refused, an account being deleted), so a launch
+    /// with no tokens never shows anyone's.
+    private func remember() {
+        switch phase {
+        case .signedIn(let me):
+            world.account.keep(me)
+        case .signedOut:
+            world.account.drop()
+        case .starting, .failed:
+            break
         }
     }
 
@@ -216,4 +287,53 @@ final class Session: ObservableObject {
         termsAnswer = nil
         answer?.resume(returning: yes)
     }
+}
+
+/// The account as it was last read, kept on this phone so that a launch
+/// shows it at once and reads it again behind the camera, as the web app
+/// opens "with the account it last read on this phone" (CLAUDE.md, "A
+/// launch is never a blank screen"). What the screens draw (`Me`): the
+/// name, the username, the photo's address, the role, the counters and
+/// the account's flags. Never a token: those stay in the keychain
+/// (`KeychainVault`). In UserDefaults, which the privacy manifest
+/// declares.
+protocol AccountStore {
+    func read() -> Me?
+    func keep(_ me: Me)
+    func drop()
+}
+
+final class KeptAccount: AccountStore {
+    static let key = "bgucats.account"
+
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    func read() -> Me? {
+        guard let data = defaults.data(forKey: KeptAccount.key) else { return nil }
+        // One kept by an app of another shape does not read: the account
+        // is then read as on a first launch.
+        return try? JSONDecoder().decode(Me.self, from: data)
+    }
+
+    func keep(_ me: Me) {
+        guard let data = try? JSONEncoder().encode(me) else { return }
+        defaults.set(data, forKey: KeptAccount.key)
+    }
+
+    func drop() {
+        defaults.removeObject(forKey: KeptAccount.key)
+    }
+}
+
+/// For UI tests: nothing is written to the phone.
+final class MemoryAccount: AccountStore {
+    private var kept: Me?
+
+    func read() -> Me? { kept }
+    func keep(_ me: Me) { kept = me }
+    func drop() { kept = nil }
 }

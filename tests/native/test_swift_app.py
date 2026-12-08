@@ -280,8 +280,9 @@ def test_the_simulator_is_woken_before_the_walk_and_that_is_not_counted():
     assert "final class WarmUpUITests: XCTestCase" in warm
     assert len(re.findall(r"^    func test\w+\(\)", warm, flags=re.MULTILINE)) == 1
     assert "XCTAssert" not in warm.split("final class")[1] and "XCTFail" not in warm
-    # It takes the road the walk takes: the same made-up world, no network.
-    assert '["-uiTesting", "-signedOut"]' in warm and '"sign-in.google"' in warm
+    # It takes the road the walk takes: the same made-up world, no network,
+    # and waits for the first screen, the camera (2026-12-08).
+    assert '["-uiTesting", "-signedOut"]' in warm and '"scan.take"' in warm
     # Every class of UI tests is run by one step or the other.
     classes = sorted(
         name
@@ -610,15 +611,268 @@ def test_the_trail_says_what_happened_and_never_who():
     assert 'trail.mark("api: \\(name) \\(status) in' in backend
 
 
-def test_every_screen_says_what_it_is_from_the_first_moment():
-    root = sources()["RootView.swift"]
-    for state in ("case .starting:", "case .signedOut(let note):", "case .failed(let why):", "case .signedIn(let me):"):
-        assert state in root, state
+def test_the_first_frame_is_the_camera_with_no_loading_screen():
+    """The owner, 2026-12-08: "I want the camera open when the application
+    opens ... no loading screen, the camera opens instantly." The root
+    draws the home, and the home draws the camera whatever the account
+    says: nothing on the way to it waits for the network or spins."""
+    code = sources()
+    root = code["RootView.swift"]
+    body = root.split("struct RootView: View {")[1].split("\n}\n")[0]
+    assert "HomeView(world: world, session: session, camera: camera)" in body
+    for waiting in ("StartingView", "ProgressView", "session.phase", "session.load()", ".task"):
+        assert waiting not in body, waiting
+    home = code["Home.swift"]
+    view = home.split("struct HomeView: View {")[1]
+    drawn = view.split("var body: some View {")[1].split("\n    }\n")[0]
+    # The camera is in the body unconditionally, last in the stack, so on
+    # top: a child of the ZStack itself (its indentation), never inside an
+    # `if` or a switch on the account.
+    assert "ZStack {\n" in drawn
+    assert "\n            ScanView(world: world, session: session, camera: camera, home: home)\n" in drawn
+    assert drawn.index("ScanView(") > drawn.index("tabs\n") and drawn.index("ScanView(") > drawn.index("collection\n")
+    assert "switch" not in drawn and "ProgressView" not in drawn and "StartingView" not in drawn
+    # The one fallback: the tabs asked for while the account is read with
+    # none kept. Never on the way to the camera.
+    tabs = view.split("@ViewBuilder private var tabs: some View {")[1].split("\n    }\n")[0]
+    assert "case .starting where screen == .tabs:\n            StartingView {" in tabs
+    assert view.count("StartingView") == 1
+    # The camera is made and started with the app, before anything is drawn,
+    # and nothing else is read there: no account, no keychain, no network.
+    app = code["BGUCatsApp.swift"]
+    made = app.split("init() {")[1].split("\n    }\n")[0]
+    assert made.index("let camera = CameraModel()") < made.index("camera.start()") < made.index("_session = StateObject(")
+    for heavy in ("load(", "open()", "prepare(", "readAhead(", "signedIn", "account", "Data(contentsOf"):
+        assert heavy not in made, heavy
+    assert "RootView(world: world, session: session, camera: camera)" in app
+    # Its session starts off the main thread, as it always did.
+    rig = code["Camera.swift"].split("final class CameraRig")[1]
+    start = rig.split("func start(_ done:")[1].split("\n    }\n")[0]
+    assert "queue.async {" in start and "self.session.startRunning()" in start
     # A call gives up, so "Loading" ends; and a start that failed offers
-    # the way on, App info and the way out.
-    assert "request.timeoutInterval = 20" in sources()["Backend.swift"]
+    # the way on, App info and the way out, and the camera, which needs
+    # none of it.
+    assert "request.timeoutInterval = 20" in code["Backend.swift"]
     failed = root.split("struct FailedView")[1].split("struct ")[0]
     assert '"Try again"' in failed and "AppInfoView(world: world)" in failed and '"Sign out"' in failed
+    assert "HomeCameraButton(action: camera)" in failed
+    for state in ("case .signedIn(let me) where live || screen == .tabs:", "case .failed(let why):"):
+        assert state in tabs, state
+    # The walk opens on the camera too, pictures it, and reaches the tabs
+    # by its circle; a launch that wants the tabs goes the same way.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    walk = tests.split("private func walk(look: String) {")[1].split("\n    }\n")[0]
+    assert walk.index('find(app, "scan.take").waitForExistence(timeout: patience)') < walk.index('keep(app, "camera-home-\\(look)")')
+    assert walk.index('keep(app, "camera-home-\\(look)")') < walk.index("toTabs(app)") < walk.index("XCTAssertTrue(atFeed(app)")
+    to_tabs = tests.split("private func toTabs(_ app: XCUIApplication) {")[1].split("\n    }\n")[0]
+    assert 'app.buttons["home.tabs"].firstMatch.tap()' in to_tabs
+    assert "toTabs(app)" in tests.split("private func tabButton(")[1].split("\n    }\n")[0]
+
+
+def test_the_account_kept_on_the_phone_is_shown_at_once_and_read_again():
+    # The web app "opens with the account it last read on this phone"
+    # (CLAUDE.md, "A launch is never a blank screen"); so does this one,
+    # and reads GET /me again behind the camera.
+    code = sources()
+    session = code["Session.swift"]
+    begin = session.split("func begin() -> Bool {")[1].split("\n    }\n")[0]
+    assert begin.index("guard world.gate.signedIn else {") < begin.index("world.account.read()")
+    assert "if case .starting = phase, let kept = world.account.read() {\n            phase = .signedIn(kept)" in begin
+    home = code["Home.swift"]
+    start = home.split("private func start() async {")[1].split("\n    }\n")[0]
+    # Shown first, then read again while the camera starts: not awaited
+    # before the camera is live, nor before what loads behind it.
+    assert start.index("session.begin()") < start.index("async let account: Void = readAccount(signedIn)")
+    assert start.index("async let account") < start.index("await cameraLive()") < start.index("behind()") < start.index("await account")
+    assert "await session.load()" in home.split("private func readAccount(")[1].split("\n    }\n")[0]
+    # Kept whenever it is shown, forgotten once nobody is signed in, so a
+    # launch with no tokens never shows anyone's.
+    assert "@Published private(set) var phase: Phase = .starting {\n        didSet {\n            remember()" in session
+    remember = session.split("private func remember() {")[1].split("\n    }\n")[0]
+    assert "case .signedIn(let me):\n            world.account.keep(me)" in remember
+    assert "case .signedOut:\n            world.account.drop()" in remember
+    # No signal, or a server's bad moment, leaves the kept account up;
+    # a refused sign-in, a deleted or a banned account end as they did.
+    load = session.split("func load() async -> Bool {")[1].split("\n    private func remember")[0]
+    assert "} else if case .signedIn = phase, error.status == 0 || error.status >= 500 {" in load
+    assert load.index("if error.status == 401 {") < load.index("error.status == 0 || error.status >= 500")
+    for end in ('phase = .signedOut(note: "Your sign-in ended. Sign in again.")', "phase = .signedOut(note: Session.deletedNote)", "world.gate.signOut()"):
+        assert end in load, end
+    # What the screens draw, in UserDefaults (declared in the privacy
+    # manifest), never a token: those stay in the keychain.
+    kept = session.split("final class KeptAccount: AccountStore {")[1].split("\n}\n")[0]
+    assert 'static let key = "bgucats.account"' in kept
+    assert "JSONEncoder().encode(me)" in kept and "defaults.set(data, forKey: KeptAccount.key)" in kept
+    assert "try? JSONDecoder().decode(Me.self, from: data)" in kept
+    assert "oken" not in swift_code(kept) and "Tokens" not in swift_code(kept)
+    assert "struct Me: Equatable, Codable {" in code["Models.swift"]
+    me = code["Models.swift"].split("struct Me: Equatable, Codable {")[1].split("\n}\n")[0]
+    assert "oken" not in me
+    # The real phone's is UserDefaults; a UI test's keeps nothing.
+    app = code["BGUCatsApp.swift"]
+    assert "account: KeptAccount()," in app.split("static func current")[1].split("static func standIn")[0]
+    assert "account: MemoryAccount()," in app.split("static func standIn")[1]
+
+
+def test_what_loads_behind_the_camera_waits_for_it_and_never_for_the_account():
+    # The owner: "while people interact with the cat on the camera,
+    # everything else loads in the background". Once the camera is live,
+    # with the tokens kept on the phone: the upload queue, the model and its
+    # shared vectors, the cats and the collection; the tabs, and the feed's
+    # first page with them. Again after a sign-in.
+    code = sources()
+    home = code["Home.swift"]
+    start = home.split("private func start() async {")[1].split("\n    }\n")[0]
+    assert start.index("await cameraLive()") < start.index("live = true") < start.index("behind()")
+    assert "if session.signedIn {\n            behind()" in start
+    behind = home.split("private func behind() {")[1].split("\n    }\n")[0]
+    for step in ("world.outbox.open()", "world.recognizer.prepare(admin: session.me?.isAdmin == true)", "world.backend.readAhead()"):
+        assert step in behind, step
+    assert "await" not in behind and "session.load" not in behind
+    signed = home.split("private func signedInChanged(_ now: Bool) {")[1].split("\n    }\n")[0]
+    assert "if live {\n                behind()" in signed
+    # The model starts detached, at utility priority, never in a tap.
+    prepare = code["Recognizer.swift"].split("func prepare(admin: Bool, anyway: Bool = false)")[1].split("\n    func ")[0]
+    assert "Task.detached(priority: .utility)" in prepare
+    # The cats and the collection read ahead, at utility priority, for the
+    # screens that ask a moment later; any write forgets them.
+    backend = code["Backend.swift"]
+    ahead = backend.split("final class ReadAhead<Value: Sendable>")[1].split("\n}\n")[0]
+    assert "Task(priority: .utility)" in ahead and "try? await kept.value" in ahead
+    live = backend.split("final class LiveBackend: Backend {")[1].split("final class StandInBackend")[0]
+    reads = live.split("func readAhead() {")[1].split("\n    }\n")[0]
+    assert 'call("GET", "/cats", as: "cats")' in reads and 'call("GET", "/me/cats", as: "my cats")' in reads
+    for name, ahead_of in (("catList", "aheadCats"), ("meCats", "aheadMet")):
+        body = live.split(f"func {name}() async throws")[1].split("\n    }\n")[0]
+        assert f"if let read = await {ahead_of}.take() {{" in body, name
+    exchange = live.split("private func exchange(")[1].split("let token: String")[0]
+    assert 'if method != "GET" {' in exchange and "aheadCats.forget()" in exchange and "aheadMet.forget()" in exchange
+    assert "func readAhead()" in backend.split("protocol Backend {")[1].split("\n}\n")[0]
+    # The camera's cats wait for it to be live and for someone signed in.
+    scan = code["ScanView.swift"]
+    assert ".task(id: home?.ready ?? true) {" in scan
+    assert "ready: live && session.signedIn," in home
+    # The queue is opened there and only there; the home's camera brings a
+    # scan left half done back once the queue is read and it is on screen.
+    assert "world.outbox.open()" not in code["RootView.swift"]
+    assert "@Published private(set) var isOpen = false" in code["Outbox.swift"]
+    opened = code["Outbox.swift"].split("    func open() {")[1].split("\n    }\n")[0]
+    assert opened.index("openFlow()") < opened.index("isOpen = true")
+    assert ".onChange(of: outbox.isOpen && scenePhase == .active) { _, now in" in scan
+    # The tabs, made once the camera is live: the feed reads itself then.
+    tabs = home.split("@ViewBuilder private var tabs: some View {")[1].split("\n    }\n")[0]
+    assert "TabsView(world: world, session: session, me: me) {" in tabs
+
+
+def test_signed_out_the_camera_opens_and_sign_in_is_asked_for_a_cat():
+    # Signed out, or a first launch: the camera all the same. A friendly
+    # sheet asks for the sign-in when something needs the account, "Sign in
+    # to collect this cat" when a cat is about to be collected, and what was
+    # asked goes on after it.
+    code = sources()
+    scan, home, sign = code["ScanView.swift"], code["Home.swift"], code["SignInView.swift"]
+    assert 'case .collect: "Sign in to collect this cat"' in sign
+    ready = scan.split("private func ready() {")[1].split("\n    }\n")[0]
+    gate = "if let home, !session.signedIn {\n            home.signIn(.collect) {\n                ready()\n            }\n            return\n        }"
+    assert gate in ready
+    # Before anything is kept or sent: the draft, the model's look.
+    assert ready.index(gate) < ready.index("outbox.keepDraft(shots)") < ready.index("stage = .which")
+    opened = scan.split("private func openLive() {")[1].split("\n    }\n")[0]
+    assert opened.index("home.signIn(.collect) {\n                openLive()") < opened.index("live.take()")
+    unsure = scan.split("private func sendUnsure() async {")[1].split("\n    }\n")[0]
+    assert unsure.index("home.signIn(.send)") < unsure.index("await commit {")
+    # The tabs and the collection need the account: asked first.
+    go = home.split("private func go(_ next: HomeScreen) {")[1].split("\n    }\n")[0]
+    assert "if next != .camera && !session.signedIn {\n            signIn(next == .collection ? .collection : .app) {\n                go(next)" in go
+    # The sheet: Google through iOS's own sign-in sheet, as before; it goes
+    # once someone is signed in, and what was asked goes on once it is gone.
+    assert "webAuthenticationSession.authenticate(using: url, callbackURLScheme: Site.scheme)" in sign
+    assert '.accessibilityIdentifier("sign-in.google")' in sign and 'NavigationLink("App info")' in sign
+    assert '.sheet(item: $asking, onDismiss: { signInClosed() }) { ask in\n            SignInView(world: world, session: session, ask: ask)' in home
+    closed = home.split("private func signInClosed() {")[1].split("\n    }\n")[0]
+    assert "if session.signedIn {\n            then?()" in closed
+    # An ended, refused or deleted sign-in brings the camera back with the
+    # sheet saying why: the session's note, as the screen said it before.
+    ended = home.split("private func ended(_ note: String?) {")[1].split("\n    }\n")[0]
+    assert "go(.camera)" in ended and "asking = .again" in ended
+    assert "if let note = session.note {" in sign and '.accessibilityIdentifier("sign-in.note")' in sign
+    # The tokens go as before: the session's refusals are unchanged.
+    session = code["Session.swift"]
+    assert 'phase = .signedOut(note: "\\(refused.reason) Sign in with a different Google account.")' in session
+    # Signed in or not is the phase, read once at the start, not the
+    # keychain at every look.
+    assert "var signedIn: Bool {\n        if case .signedOut = phase {" in session
+    # The walk: signed out, the camera, and no sheet until the tabs are
+    # asked for; then the sheet, with App info.
+    tests = (SWIFT / "BGUCatsUITests" / "ScreensUITests.swift").read_text()
+    account = tests.split("private func account(look: String) {")[1].split("signedOut.terminate()")[0]
+    assert account.index('find(signedOut, "scan.take").waitForExistence(timeout: patience)') < account.index("XCTAssertFalse(google.exists")
+    assert account.index('keep(signedOut, "camera-signed-out-\\(look)")') < account.index('signedOut.buttons["home.tabs"].firstMatch.tap()')
+    assert account.index('signedOut.buttons["home.tabs"].firstMatch.tap()') < account.index('keep(signedOut, "sign-in-\\(look)")')
+
+
+def test_the_trail_says_how_long_the_start_took():
+    # Kinds and milliseconds only, counted from the app's start by the
+    # world's clock (a UI test's stands still): never `systemUptime`, which
+    # the privacy manifest gives Apple no reason for.
+    code = sources()
+    home = code["Home.swift"]
+    for line in (
+        'world.trail.mark("start: camera live in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: account read in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: model ready in \\(world.sinceLaunch) ms")',
+        'world.trail.mark("start: ready")',
+    ):
+        assert line in home, line
+    live = home.split("private func cameraLive() async {")[1].split("\n    }\n")[0]
+    assert "for await state in camera.$state.values where state != .starting {" in live
+    model = home.split("private func modelReady() async {")[1].split("\n    }\n")[0]
+    assert "world.recognizer.$phase.values where phase == .ready" in model
+    app = code["BGUCatsApp.swift"]
+    assert "max(0, Int((now().timeIntervalSince(launched) * 1000).rounded()))" in app
+    assert "let launched = Date()" in app.split("static func current")[1].split("static func standIn")[0]
+    assert "launched: start" in app.split("static func standIn")[1]
+    for name, text in code.items():
+        assert "systemUptime" not in text, name
+
+
+def test_the_camera_is_home_and_the_rest_is_a_tap_away():
+    # Two circles on the camera: the tabs (Feed, Help needed, Social,
+    # Profile) and the collection; from the tabs, Scan brings the camera
+    # back. One screen of three layers, never rebuilt: hidden, the camera
+    # stops, its live recognition and automatic photos with it.
+    code = sources()
+    scan, home = code["ScanView.swift"], code["Home.swift"]
+    circles = scan.split("if let home, !alone {")[1].split("Spacer()")[0]
+    assert 'id: "home.tabs") {\n                        stopRecording()\n                        home.go(.tabs)' in circles
+    assert 'id: "home.collection") {\n                        stopRecording()\n                        home.go(.collection)' in circles
+    # Close only when there is something to close; never an empty screen.
+    assert "} else if home == nil || alone || !shots.isEmpty {" in scan
+    close = scan.split("private func close() {")[1].split("\n    }\n")[0]
+    assert "if home != nil {\n            fresh()\n        } else {\n            dismiss()" in close
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "stage = .camera" in fresh and "auto.fresh()" in fresh
+    # The collection: the gallery on "Collected", the camera its way back.
+    collection = home.split("private var collection: some View {")[1].split("\n    }\n")[0]
+    assert "CatsView(world: world, session: session, embedded: true, showing: .collected)" in collection
+    assert "HomeCameraButton {\n                            go(.camera)" in collection
+    assert "_showing = State(initialValue: showing)" in code["CatsView.swift"]
+    # Hidden, the camera is off the screen: its session and the place stop,
+    # and what runs only on the screen stops as when the app leaves it.
+    assert ".environment(\\.scenePhase, screen == .camera ? scenePhase : .background)" in home
+    off = home.split("private func cameraOff() {")[1].split("\n    }\n")[0]
+    assert "camera.stop()" in off and "world.places.stop()" in off
+    on = home.split("private func cameraOn() {")[1].split("\n    }\n")[0]
+    assert "camera.start()" in on and "world.places.start()" in on and "world.recognizer.prepare(" in on
+    # Hidden layers take no touch and are not read out.
+    for layer in ("screen == .tabs", "screen == .camera"):
+        assert f".allowsHitTesting({layer})" in home, layer
+    # The tabs' Scan brings the camera back.
+    assert "TabsView(world: world, session: session, me: me) {\n                go(.camera)" in home
+    # One dialog for the terms over the three; a cover over the tabs keeps its own.
+    assert ".termsDialog(session)" in home.split("var body: some View {")[2].split("\n    }\n")[0]
+    tabs = code["RootView.swift"].split("struct TabsView")[1]
+    assert tabs.count(".termsDialog(session)") == 1
 
 
 def test_a_posts_menu_deletes_ones_own_and_reports_anyone_elses():
@@ -937,8 +1191,10 @@ def test_the_queue_is_kept_where_the_app_keeps_its_own_and_a_test_keeps_nothing_
     stand_in = app.split("static func standIn")[1]
     assert "temporaryDirectory" in stand_in and "StandInPlaces(" in stand_in and "Outbox.home" not in stand_in
     assert ".applicationSupportDirectory" in code["Outbox.swift"]
-    # The queue goes on at the start, signed in, with no tap.
-    assert "world.outbox.open()" in code["RootView.swift"]
+    # The queue goes on at the start, behind the camera, with the tokens
+    # kept on the phone and no tap.
+    behind = code["Home.swift"].split("private func behind() {")[1].split("\n    }\n")[0]
+    assert "world.outbox.open()" in behind
     # The queue reaches the server only through Backend: no network of its own.
     assert "URLSession" not in code["Outbox.swift"] + code["ScanView.swift"]
 
@@ -2382,8 +2638,11 @@ def test_the_profile_photo_uses_the_camera_the_scan_uses_front_first():
         if name != "Camera.swift":
             assert "struct CameraView" not in text, name
     # Scan has a live camera of its own (docs/ui-v4-spec.md, §12): many
-    # photos in one session, which the system's picker cannot take.
-    assert "@StateObject private var camera = CameraModel()" in code["ScanView.swift"]
+    # photos in one session, which the system's picker cannot take. The
+    # home's is the one started with the app; one over the tabs makes its
+    # own.
+    assert "@StateObject private var camera: CameraModel" in code["ScanView.swift"]
+    assert "_camera = StateObject(wrappedValue: camera ?? CameraModel())" in code["ScanView.swift"]
     assert "CameraPreview(session: camera.session" in code["ScanView.swift"]
     assert "CameraView" not in code["ScanView.swift"]
     profile = code["ProfileView.swift"]
@@ -4845,14 +5104,17 @@ def test_a_call_the_app_let_go_of_says_so():
 
 
 def test_three_tabs_and_scan_is_an_action_over_them():
-    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan opens a cover and
-    # never becomes the selected tab; the bar is the system's, tinted orange,
-    # and shrinks as a screen scrolls.
+    # docs/ui-v4-spec.md, §3: Feed, Scan and Social; Scan never becomes the
+    # selected tab; the bar is the system's, tinted orange, and shrinks as a
+    # screen scrolls. Since the camera is the home (the owner, 2026-12-08),
+    # Scan brings it back rather than opening a cover; the cover is for a
+    # new post and "Report emergency".
     root = sources()["RootView.swift"]
     tabs = root.split("struct TabsView")[1].split("struct NotBuiltYet")[0]
     for tab in ('Tab("Feed", systemImage: "pawprint.fill", value: AppTab.feed)', 'Tab("Scan", systemImage: "camera.fill", value: AppTab.scan)', 'Tab("Social", systemImage: "person.2.fill", value: AppTab.social)'):
         assert tab in tabs, tab
-    assert "if chosen == .scan {\n                scanning = ScanOpening(asCase: false)" in tabs
+    assert "if chosen == .scan {\n                camera()\n            } else {\n                tab = chosen\n            }" in tabs
+    assert "ScanOpening(asCase: false)" not in tabs
     assert ".fullScreenCover(item: $scanning) { opening in" in tabs
     assert ".tabBarFollowsScroll()" in tabs and ".tint(.orange)" in tabs
     assert tabs.count("Tab(") == 3
@@ -4960,10 +5222,11 @@ def test_a_new_post_starts_with_the_phones_photos_and_says_the_cat_before_post()
     assert '.disabled(working || shots.isEmpty || !hasCat)' in compose
     for id in ("compose.library", "compose.camera", "compose.cat", "compose.post", "compose.cancel"):
         assert f'"{id}"' in compose, id
-    # Closing the camera lands on the cats' gallery, under it.
+    # The Scan tab is never shown: it is the camera's way back, the app's
+    # home (2026-12-08), not a cover over the gallery any more.
     root = code["RootView.swift"]
     tab = root.split('Tab("Scan", systemImage: "camera.fill", value: AppTab.scan) {')[1].split("}")[0]
-    assert "CatsView(world: world, session: session)" in tab
+    assert "Color.clear" in tab and "CatsView" not in tab
 
 
 def test_a_hold_on_the_shutter_records_up_to_twenty_seconds_as_photos():
