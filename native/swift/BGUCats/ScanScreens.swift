@@ -414,6 +414,11 @@ struct NewCatSheet: View {
 /// its likes and grade, what is known of it, and the member first among
 /// those who met it, "Just now". The meeting counts with "Done", with no
 /// post; "Post" goes on to the post. Back is "not this cat".
+///
+/// A cat met for the first time opens with the unlock over the page
+/// (Unlock.swift) until it is tapped away; a cat met before says "Met again
+/// · 3×" in the toast, its paw bounced once, and a badge that meeting earns
+/// comes as a toast after it. Display only: nothing more is sent.
 struct MetScreen: View {
     let world: World
     let session: Session
@@ -426,8 +431,18 @@ struct MetScreen: View {
     let done: () -> Void
     let post: () -> Void
     let openCase: () -> Void
+    /// What saying this cat was for the member, as the phone told it.
+    let meeting: Meeting
+    /// The unlock still to be tapped away; ScanView's, so the post and back
+    /// do not play it again.
+    @Binding var unlock: Unlock?
     @State private var toast = true
     @State private var showsMap = false
+    /// A badge a meeting again earned, said once the toast has gone.
+    @State private var award: String?
+    /// The toast's paw, bounced once for a meeting again.
+    @State private var bounce = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -468,13 +483,30 @@ struct MetScreen: View {
                 circle("chevron.left", label: "Not this cat", id: "met.back", action: back)
                 Spacer()
                 if toast {
-                    Label("Met", systemImage: "pawprint.fill")
+                    Label(againTimes.map(UnlockWords.again) ?? UnlockWords.met, systemImage: "pawprint.fill")
                         .font(.subheadline.weight(.semibold))
+                        .symbolEffect(.bounce, value: bounce)
                         .padding(.horizontal, 14)
                         .frame(height: 44)
                         .glassEffect(.regular, in: .capsule)
                         .transition(.move(edge: .top).combined(with: .opacity))
+                        // One element, its words as its label: a Label's
+                        // identifier would reach its symbol too.
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(againTimes.map(UnlockWords.againSpoken) ?? UnlockWords.met)
                         .accessibilityIdentifier("met.toast")
+                } else if let award {
+                    Label(UnlockWords.achievement(award), systemImage: "trophy.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 14)
+                        .frame(height: 44)
+                        .glassEffect(.regular, in: .capsule)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(UnlockWords.achievement(award))
+                        .accessibilityIdentifier("met.achievement")
                 }
                 Spacer()
                 if detail?.cat.regionId != nil {
@@ -511,17 +543,58 @@ struct MetScreen: View {
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
         }
+        // A first meeting: the unlock over everything, until tapped away.
+        .overlay {
+            if let unlock {
+                UnlockView(unlock: unlock, photos: world.photos) {
+                    world.trail.mark("unlock: closed")
+                    withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .easeOut(duration: 0.3)) {
+                        self.unlock = nil
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+        .sensoryFeedback(.impact(weight: .light), trigger: bounce)
         .sheet(isPresented: $showsMap) {
             NavigationStack {
                 MapView(world: world, session: session, catId: detail?.cat.id)
             }
         }
         .task {
-            try? await Task.sleep(for: .seconds(2))
+            if let unlock {
+                world.trail.mark("unlock: shown, \(unlock.earned.count) earned")
+            } else if againTimes != nil {
+                world.trail.mark("unlock: met again")
+                // The small touch: the paw bounces, the phone taps lightly.
+                if !reduceMotion {
+                    bounce += 1
+                }
+            }
+            try? await Task.sleep(for: .seconds(againTimes == nil ? 2 : 2.5))
             withAnimation(.easeOut(duration: 0.3)) {
                 toast = false
             }
+            // A badge this meeting again earned, once the toast has gone.
+            guard againTimes != nil, case .again(_, _, let earned) = meeting,
+                  let badge = earned.compactMap({ AchievementsWords.badge($0)?.name }).first
+            else { return }
+            world.trail.mark("unlock: an achievement")
+            withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.42, dampingFraction: 0.86)) {
+                award = badge
+            }
+            try? await Task.sleep(for: .seconds(3))
+            withAnimation(.easeOut(duration: 0.3)) {
+                award = nil
+            }
         }
+    }
+
+    /// How many times with this one, when the member met this cat before:
+    /// the meeting the phone told, for the cat said now.
+    private var againTimes: Int? {
+        guard case .again(let catId, let times, _) = meeting, catId == outbox.flow?.catId else { return nil }
+        return times
     }
 
     private var name: String {
