@@ -72,6 +72,15 @@ final class SpaceRig: NSObject, ARSessionDelegate, @unchecked Sendable {
     /// The torch is on this long before a photo with the flash, in
     /// seconds: the exposure follows it.
     static let lit: Double = 0.3
+    /// A still that has not come after this long, in seconds, is not
+    /// waited for: the shutter must never be left waiting.
+    static let patience: Double = 2.5
+
+    /// Whether a photo asked for has been answered. Read and written on
+    /// the work queue only.
+    private final class Answered: @unchecked Sendable {
+        var yet = false
+    }
 
     let session: ARSession
     let watcher = CatWatcher()
@@ -357,20 +366,30 @@ final class SpaceRig: NSObject, ARSessionDelegate, @unchecked Sendable {
     func shoot(flash: Bool, _ done: @escaping @Sendable (Still?, Bool) -> Void) {
         work.async {
             let lit = flash && SpaceRig.torch(true)
+            // Answered once, on the work queue: by the still, or, if
+            // ARKit says nothing for `patience` seconds (a session
+            // paused under the tap), by the frame there is.
+            let answered = Answered()
+            let answer: @Sendable (ARFrame?, Bool) -> Void = { got, full in
+                self.work.async {
+                    guard !answered.yet else { return }
+                    answered.yet = true
+                    if lit {
+                        SpaceRig.torch(false)
+                    }
+                    guard let got, let image = self.still(got.capturedImage) else {
+                        done(nil, full)
+                        return
+                    }
+                    done(Still(image: image, stance: self.standing(got)), full)
+                }
+            }
             let take: @Sendable () -> Void = {
                 self.session.captureHighResolutionFrame { frame, _ in
-                    let full = frame != nil
-                    let got = frame ?? self.session.currentFrame
-                    self.work.async {
-                        if lit {
-                            SpaceRig.torch(false)
-                        }
-                        guard let got, let image = self.still(got.capturedImage) else {
-                            done(nil, full)
-                            return
-                        }
-                        done(Still(image: image, stance: self.standing(got)), full)
-                    }
+                    answer(frame ?? self.session.currentFrame, frame != nil)
+                }
+                self.work.asyncAfter(deadline: .now() + SpaceRig.patience) {
+                    answer(self.session.currentFrame, false)
                 }
             }
             if lit {
