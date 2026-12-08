@@ -99,10 +99,13 @@ final class CollectionModel: ObservableObject {
     @Published private(set) var failed: String?
 
     private let world: World
+    /// Whose collection it is, for the phone's memory of it (Unlock.swift).
+    private let member: String?
     private var reading = false
 
-    init(world: World) {
+    init(world: World, member: String?) {
         self.world = world
+        self.member = member
     }
 
     func refresh() async {
@@ -115,6 +118,8 @@ final class CollectionModel: ObservableObject {
         do {
             let read = try await world.backend.meCats()
             met = read
+            // What Scan tells a first meeting by, read here too.
+            CollectionMemory.shared.learn(read, member: member)
             failed = nil
             world.trail.mark("collection: \(read.count) met")
         } catch {
@@ -176,16 +181,27 @@ struct CollectionGrid: View {
                     Text(CollectionWords.count(CatCollection.collected(cats, met: met), of: cats.count))
                         .font(.headline)
                         .accessibilityIdentifier("collection.count")
+                    // How far along, as a bar: the same numbers, so
+                    // VoiceOver hears them once, in the words above.
+                    ProgressView(value: Double(CatCollection.collected(cats, met: met)), total: Double(cats.count))
+                        .tint(.orange)
+                        .animation(motion, value: met)
+                        .accessibilityHidden(true)
                 }
                 LazyVGrid(columns: columns, spacing: 16) {
                     ForEach(CatCollection.slots(cats, met: met, search: search)) { slot in
                         if let times = slot.met {
                             NavigationLink(value: CatRoute(id: slot.cat.id)) {
-                                MetSlot(cat: slot.cat, met: times, photos: world.photos)
+                                MetSlot(cat: slot.cat, met: times, photos: world.photos, fresh: CollectionMemory.shared.isFresh(slot.cat.id))
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(CollectionWords.spoken(slot.cat.shownName, times: times.encounters))
                             .accessibilityIdentifier("collection.\(slot.cat.id)")
+                            // Seen: a cat unlocked on this phone shines here
+                            // once, the first time its slot is filled.
+                            .onAppear {
+                                CollectionMemory.shared.seen(slot.cat.id)
+                            }
                         } else {
                             UnmetSlot(cat: slot.cat, photos: world.photos)
                         }
@@ -215,16 +231,21 @@ struct CollectionGrid: View {
 
 /// A cat met: its photo in colour, corner radius 20, its name and "met N×".
 /// The gallery's own covers, so the photos are often in memory already.
+/// A cat unlocked on this phone shines once, the first time it is seen
+/// here.
 private struct MetSlot: View {
     let cat: Cat
     let met: Met
     let photos: Photos
+    /// Unlocked on this phone and not seen in the collection since.
+    var fresh = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             PhotoView(url: cat.coverMedium ?? cat.cover, photos: photos, preview: cat.cover)
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
+                .modifier(Shine(playing: fresh))
             VStack(alignment: .leading, spacing: 0) {
                 Text(cat.shownName)
                     .font(.subheadline.weight(.semibold))
@@ -237,6 +258,65 @@ private struct MetSlot: View {
             .padding(.horizontal, 4)
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// A light that crosses a slot's photo once, with a ring of the tint and a
+/// small lift: a cat unlocked on this phone, seen in the collection for the
+/// first time since. With Reduce Motion, the ring alone comes and goes.
+private struct Shine: ViewModifier {
+    let playing: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The light is in place, before the photo.
+    @State private var armed = false
+    /// Where the light is: from before the photo (-1) to past it (1).
+    @State private var across: CGFloat = -1
+    @State private var lit = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay {
+                if armed && !reduceMotion {
+                    GeometryReader { space in
+                        LinearGradient(colors: [.clear, Color.white.opacity(0.7), .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: space.size.width * 0.45, height: space.size.height * 1.6)
+                            .rotationEffect(.degrees(18))
+                            .offset(x: across * space.size.width)
+                            .frame(width: space.size.width, height: space.size.height)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 20))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 20)
+                    .strokeBorder(Color.orange, lineWidth: 3)
+                    .opacity(lit ? 1 : 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .scaleEffect(lit && !reduceMotion ? 1.04 : 1)
+            .task {
+                guard playing else { return }
+                armed = true
+                // Once the grid has settled, and the light is in place.
+                try? await Task.sleep(for: .milliseconds(350))
+                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.35, dampingFraction: 0.6)) {
+                    lit = true
+                }
+                if !reduceMotion {
+                    withAnimation(.easeInOut(duration: 0.9)) {
+                        across = 1
+                    }
+                }
+                try? await Task.sleep(for: .seconds(1.2))
+                withAnimation(.easeOut(duration: 0.4)) {
+                    lit = false
+                }
+                try? await Task.sleep(for: .milliseconds(400))
+                armed = false
+            }
     }
 }
 
