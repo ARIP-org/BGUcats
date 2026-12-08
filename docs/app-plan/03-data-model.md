@@ -52,16 +52,22 @@ ordinary item actions, which the roles already have.
 
 | Action | Items, and the condition that makes a retry harmless |
 |---|---|
-| First sign-in | put `IDENTITY` (must not exist) + put `USER` + put `USERNAME` (must not exist) + put `INVITE`. If `IDENTITY` exists, read it and return that user |
+| First sign-in | put `IDENTITY` (must not exist) + put `USER` + put `USERNAME` (must not exist); + put `INVITE` until friends were removed (2026-12-02). If `IDENTITY` exists, read it and return that user |
 | Choosing a username | put the new `USERNAME` (must not exist) + delete the old + update `USER` |
 | Like | put `LIKE` (must not exist) + add 1 to `POST.likeCount` (post must be visible) + add 1 to the cat's `PUBLIC.likes`. Already liked → success, no change |
 | Unlike | delete `LIKE` (must exist) + subtract 1 from both |
 | Vote | put `VOTE` (its `nameKey` must still be what was read) + subtract 1 from the old option + add 1 to the new (must be `live`, or `pending` and the voter's own) + adjust `voteTotal` |
 | Take a vote back | delete `VOTE` (same condition) + subtract 1 |
 | Suggest a name | put `NAME` as `pending` (must not exist) + the suggester's vote for it, as above. If it exists: just the vote |
-| Accept a friend | put both `FRIEND` items + delete both `FREQ` items |
-| Invite link | put both `FRIEND` items (must not exist; neither may have blocked the other) |
-| Block | put `BLOCK` + `BLOCKEDBY` + delete both `FRIEND` items and any `FREQ` between them |
+| Block | put `BLOCK` + `BLOCKEDBY` (+ delete both `FRIEND` items, until 2026-12-02) |
+
+**Friends were removed on 2026-12-02,** by the owner's decision: no
+invite link, no friend request, no friends list, no friend's mark, and
+no friends' votes in the feed. The two transactions that made friends
+(an invite link, and a request accepted, which was never built) are gone,
+and nothing writes a `FRIEND` or `INVITE` item. One left from before is
+read by nothing, and deleted with its person (below). What replaces the
+friends list is a global top of members (`claude/social-top`).
 
 **Kept by the events Lambda, not by the request:** a cat's `posts` and
 `lastSeenAt`, the poll's `leaderKey` and `leaderName`, everything under
@@ -74,8 +80,8 @@ stored count that was wrong once does.
 
 | Index | Partitions | Serves |
 |---|---|---|
-| `GSI1` | `AUTHOR#{userId}` | my posts, a friend's posts |
-| `GSI2` | `FEED#{yyyy-mm}` | the feed: posts and votes, newest first, month by month |
+| `GSI1` | `AUTHOR#{userId}` | my posts, a person's posts |
+| `GSI2` | `FEED#{yyyy-mm}` | the feed: posts, newest first, month by month (and friends' votes, until 2026-12-02) |
 | | `ENTITY#USER` | the desk's list of people |
 | | `PROPOSALS#{status}`, `REPORTS#{status}`, `MODQ#open` | the desk's queues |
 | | `MODRUN#{yyyy-mm}` | moderation, measured |
@@ -83,21 +89,21 @@ stored count that was wrong once does.
 
 **Building a page of the feed** (`GET /feed`):
 
-1. Read the caller's friend ids, block ids and blocked-by ids (three
-   queries on `USER#me`; cached for the life of the request).
+1. Read the caller's block ids and blocked-by ids (one query on
+   `USER#me`, for the life of the request).
 2. Query `FEED#{month}` backwards, 50 items at a time, into older months
    when one runs out. Stop at 20 cards or after 6 queries.
-3. Drop anything from a person in either block list. If `feed_scope` is
-   `friends`, drop posts from anyone who is not a friend or the caller.
-4. Votes: keep only friends' votes; fold them into one card per cat
-   ("Daniel and Noa voted…"). A cat with no friend's vote in the page
-   gets no card.
+3. Drop anything from a person in either block list.
+4. Skip a vote: a vote cast before 2026-12-02 is still in the index, from
+   when friends' votes were folded into one card per cat ("Daniel and
+   Noa voted…"). No vote is written there since friends were removed.
 5. One batch read for "did I like these", one for the authors' names and
    avatars. Cats come from the cat list the Lambda already holds.
 6. Photo addresses are built from the photo ids
    (`derived/{photoId}/medium-1024.webp`, spec §6.1: any location from an
    id without a lookup) and signed.
-7. `regionId` is sent only to the author and the author's friends.
+7. `regionId` is sent only to the author (and to the author's friends,
+   until 2026-12-02).
 8. The cursor is the last key read, opaque to the client.
 
 The feed is read from an index, and an index can lag
@@ -116,7 +122,8 @@ Each of these gets a test.
 3. A post that is not `visible` has no `FEED#` and no `CATPOST#` keys.
 4. A post's photos belong to the post's session, and the session belongs
    to the author. Checked against `bgucats-data` when the post is made.
-5. A `FRIEND`, `BLOCK` or `FREQ` item never exists without its mirror.
+5. A `BLOCK` item never exists without its mirror (nor did a `FRIEND`
+   item, while friends were written; a `FREQ` never was).
 6. One `VOTE` per person per cat; the options' `votes` sum to
    `voteTotal`.
 7. A name is `live` only after a moderation run passed it or an admin
@@ -173,7 +180,8 @@ retry and finds its finished part done
    the Lambda's role has no Scan: every listed person's posts are looked
    at, which is thousands of reads at most on one campus. A post whose
    author was deleted has no likes left (step 2), so none is missed.
-4. Friends, requests and blocks: delete with their mirrors.
+4. Blocks, and any friendship left from before 2026-12-02: delete with
+   their mirrors.
 5. Reports the person made stay, with the reporter id cleared and their
    one-per-person `REPORTED#…/BY#` item deleted; reports about their
    things lose `targetOwnerId`, and one about the person or their photo
@@ -193,8 +201,8 @@ retry and finds its finished part done
    update only those fields of the dataset, read only its sessions and
    two indexes, delete only `ADMIN#` items, and gets nothing back
    (`infra/main/events.tf`; `tests/events/test_events_role.py`).
-8. `USERNAME`, `INVITE`, `IDENTITY` (each only while it still names this
-   person), the rate counters of the last four days, a last sweep of the
+8. `USERNAME`, `INVITE` (on an account made before 2026-12-02),
+   `IDENTITY` (each only while it still names this person), the rate counters of the last four days, a last sweep of the
    partition for anything written while the job ran, and last the `USER`
    item. `PHONE` is not written by any route yet (D5): the milestone that
    writes it adds it here.
@@ -219,7 +227,7 @@ reject, which deletes the objects and their versions.
 ## Seeding
 
 `scripts/seed_campus.py` makes the made-up campus for staging, the local
-app and the tests. F3 extends it with a dozen people, friendships, posts
+app and the tests. F3 extends it with a dozen people, posts
 with descriptions, votes, a proposal, a flagged item and a report, all
 through the real routes, the way it seeds cats today
 (`docs/notes.md`, "A seed that goes through the front door is the best

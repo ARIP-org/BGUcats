@@ -3413,7 +3413,7 @@ def test_blocked_people_use_the_web_apps_words():
         ("failed", "block.failed"),
     ):
         assert f'static let {name} = "{words[key]}"' in blocked, name
-    web = (REPO / "web" / "social" / "friends.js").read_text().split("export function Blocked()")[1]
+    web = (REPO / "web" / "social" / "people.js").read_text().split("export function Blocked()")[1]
     for key in ("block.listTitle", "block.listLead", "block.unblock", "block.lifted", "block.none", "block.failed"):
         assert f't("{key}"' in web, key
     # "{name} is unblocked", with the name a screen shows.

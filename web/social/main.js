@@ -26,11 +26,11 @@ import { AchievementsSheet } from "./achievements.js";
 import { AppInfo, CopyInfo } from "./appinfo.js";
 import { CatPage } from "./cat.js";
 import { Feed } from "./feed.js";
-import { Blocked, Friends, PersonPage, keepInvite, takeInvite } from "./friends.js";
 import { Gallery } from "./gallery.js";
 import { Home, Profile } from "./home.js";
 import { MapPage } from "./map.js";
 import { keepLanguage, language, loadLanguage, savedLanguage, t } from "./i18n.js";
+import { Blocked, PersonPage } from "./people.js";
 import { Stack } from "./stack.js";
 import { set, useStore } from "./store.js";
 import { TabBar, watchScroll } from "./tabbar.js";
@@ -192,7 +192,6 @@ const PAGES = {
   profile: Profile,
   cat: CatPage,
   gallery: Gallery,
-  friends: Friends,
   person: PersonPage,
   map: MapPage,
   blocked: Blocked,
@@ -230,9 +229,6 @@ function Frame() {
 }
 
 async function boot() {
-  // A friend's invite link: its code is kept before the page can leave for
-  // the install page or for signing in.
-  keepInvite();
   if (!isInstalled()) {
     // A browser tab gets the install page, which lives on the site's root
     // (install.js, index.html). `?browser` still opens the app in a tab.
@@ -309,7 +305,6 @@ async function boot() {
   const left = unanswered();
   if (left.includes("location")) toast(t("scan.locationHeld"), 7000);
   else if (left.includes("camera")) toast(t("scan.cameraHeldToast"), 7000);
-  takeInvite();
   // Opens with no signal, and uploads with the app closed where the
   // browser can (sw.js). The desk registers it too; since the installed
   // app comes straight here (index.html) and "Reset" removes the worker,

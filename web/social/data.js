@@ -52,21 +52,16 @@ export const myPosts = () => api("/v1/me/posts");
 // {points, level: {level, from, next}, counters, badges: [{id, earned, at}], rules}.
 export const achievements = () => api("/v1/achievements");
 
-// Friends (B5). `friends`: {period, people, requests}, the caller among the
-// people, most cats found first. A person: {userId, username, displayName,
-// avatar, found, cats, friend, friendSince, me}.
-export const friends = (period) => api(`/v1/friends?period=${period}`);
+// People (B5). A person: {userId, username, displayName, avatar, since,
+// me, found, cats}. Friends were removed on 2026-12-02.
 export const person = (userId) => api(`/v1/users/${userId}`);
 export const personPosts = (userId) => api(`/v1/users/${userId}/posts`);
-export const removeFriend = (userId) => del(`/v1/friends/${userId}`);
 // A report of a post, a person or a name (B8b). Always answers the same.
 export const sendReport = (report) => post("/v1/reports", report);
 // Blocks (B8): each hides the two people from each other everywhere.
 export const blocks = () => api("/v1/blocks");
 export const block = (userId) => put(`/v1/blocks/${userId}`);
 export const unblock = (userId) => del(`/v1/blocks/${userId}`);
-// -> {person}. Refused with `gone` or `own_invite`.
-export const acceptInvite = (code) => post(`/v1/invites/${code}/accept`);
 
 // The campus places (web/regions.json), for an area's name and the
 // new-cat form.

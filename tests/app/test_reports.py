@@ -18,8 +18,8 @@ from common import reports
 from events import handler as events
 from tests.events.stream import Stream
 
-from .test_friends import THIRD, feed, kinds, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, feed, kinds, people  # noqa: F401  (the fixture)
 from .test_posts import CAT, POST, campus, counters, make_post, published  # noqa: F401
 
 FOURTH = "fourth@example.com"

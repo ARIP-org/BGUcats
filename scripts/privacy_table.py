@@ -82,8 +82,9 @@ KINDS = {
     CONTACTS: (
         "Contacts",
         (
-            "Who a person's friends are in the app, and whom they blocked. Apple's "
-            "kind includes a social graph. The phone's address book is not read."
+            "Whom a person blocked in the app. Apple's kind includes a social "
+            "graph. The phone's address book is not read. The app has no friends "
+            "since 2026-12-02."
         ),
     ),
     PHOTOS: (
@@ -139,9 +140,9 @@ KINDS = {
 # be doubted.
 NOT_COLLECTED = {
     "Phone Number": (
-        "Finding friends by phone number (D5) is not built. The number to call "
-        "for cases is typed by an admin in the desk and may be someone's phone, "
-        "but it is not collected from the person using the app."
+        "The app asks nobody for a phone number. The number to call for cases "
+        "is typed by an admin in the desk and may be someone's phone, but it is "
+        "not collected from the person using the app."
     ),
     "Physical Address": "",
     "Other User Contact Info": "",
@@ -200,10 +201,8 @@ KEYS = {
     "PROFILE": ((EMAIL, NAME, USER_ID, PHOTOS), "the account: email, username, display name, profile photo, settings, whether they turned on case alerts (a volunteer, CA13: while on, the profile is also listed on an index for the events Lambda), how many of their cases were closed as false reports with whether that stopped their cases (CA8), and the two cases marks H1 set, retired since H6 and read by nothing; never sent to another member"),
     "IDENTITY#": ((EMAIL, USER_ID), "sign-in: from an email to its account"),
     "USERNAME#": ((USER_ID,), "from a username to its account"),
-    "INVITE#": ((USER_ID,), "from an invite code to its account"),
-    "FRIEND#": ((CONTACTS,), "a friendship"),
-    "FRIEND": ((CONTACTS,), "a friendship"),
-    "FREQ#": ((CONTACTS,), "a friend request (not written yet)"),
+    "INVITE#": ((USER_ID,), "from an invite code to its account: none is written since friends were removed (2026-12-02); one left from before is deleted with its account"),
+    "FRIEND#": ((CONTACTS,), "a friendship: none is written since friends were removed (2026-12-02); one left from before is deleted with either person"),
     "BLOCK#": ((CONTACTS,), "a block"),
     "BLOCK": ((CONTACTS,), "a block"),
     "BLOCKEDBY#": ((CONTACTS,), "a block, from the other side"),
@@ -272,7 +271,7 @@ ELSEWHERE = [
 NOTES = [
     "**Tracking: no.** Nothing is shared with a data broker or joined with anyone else's data for advertising. There is no advertising SDK and no analytics SDK in the app.",
     "**Who else holds it.** Amazon Web Services stores and runs everything, as a processor. Google is asked who a person is at sign-in and is sent nothing else. When moderation is built (C1) Google will also be sent what is about to become public; this file changes with it.",
-    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, invite code, friends, requests, blocks, likes, votes, feedings, counters, badges, devices and the profile photo; their posts are removed and no longer name them, names they suggested, reports they made, new-cat proposals (with what they wrote about the cat, which an approved one also gave the cat as its description), cases they opened and their messages on cases stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
+    "**Deleting.** `DELETE /api/v1/me` (B10a) deletes everything the app's own table holds about the person: profile, username, blocks, likes, votes, feedings, counters, badges, devices and the profile photo, and an invite code or friendship left from before friends were removed (2026-12-02); their posts are removed and no longer name them, names they suggested, reports they made, new-cat proposals (with what they wrote about the cat, which an approved one also gave the cat as its description), cases they opened and their messages on cases stay with them cut out. Since B10b the person is signed out of every device and their sign-in (the Cognito user) is deleted first, before anything in the table; a token already handed out works for up to an hour after, and is answered as deleted while the job runs. In the dataset, the photos, encounters and answers to \"Who did you meet?\" they sent stay (D14), and since #135 their email address is taken off them, and off the list of who may sign in unless they are an admin. What still links them: a hash of the address, not salted, on those encounters and photos. There is no button for it in the app yet (the Swift app's profile). Apple requires one before the App Store.",
     "**Not from the iPhone app.** The Telegram bot's contributors are in the same tables (`SUBMITTER#`, `TGMSG#`) under a salted hash, and the landing page counts visits with no visitor in them. Neither is the app's collection.",
 ]
 

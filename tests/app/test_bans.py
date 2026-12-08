@@ -11,8 +11,8 @@ from ulid import ULID
 import tests.admin.test_handler  # noqa: F401  (the env the desk's API reads, set at import)
 from admin import handler as desk
 
-from .test_friends import THIRD, feed, kinds, people  # noqa: F401  (the fixture)
 from .test_me import ADMIN, HELPER, aws, call  # noqa: F401  (the fixture)
+from .test_people import THIRD, feed, kinds, people  # noqa: F401  (the fixture)
 from .test_posts import CAT, POST, campus, counters  # noqa: F401  (the fixture)
 from .test_reports import FOURTH, desk_call, post_item, queue, report, resolve, world  # noqa: F401
 

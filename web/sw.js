@@ -55,7 +55,7 @@ const SHELL = [
   "/social/avatar.js",
   "/social/asking.js",
   "/social/gallery.js",
-  "/social/friends.js",
+  "/social/people.js",
   "/social/achievements.js",
   "/social/appinfo.js",
   "/social/trail.js",

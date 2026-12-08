@@ -1,6 +1,7 @@
-"""Home and the profile (E6): who you are on a glass pill, the Friends card
-with the cat sitting on it, your own posts, and the profile the pill opens.
-The seeded campus has one post, the collaborator's, of Mitzi."""
+"""Home and the profile (E6): who you are on a glass pill, your own posts,
+and the profile the pill opens. The Friends card and button went with
+friends on 2026-12-02 (tests/web/test_member_people.py). The seeded campus
+has one post, the collaborator's, of Mitzi."""
 
 from .localapp import ADMIN, COLLABORATOR
 
@@ -21,10 +22,15 @@ def loaded(page, selector):
 
 
 def scroll_down(page, tab):
-    """Room to scroll, as padding on the scroller (which a redraw leaves
-    alone), then a few steps down, as a finger makes them."""
+    """Room to scroll, as padding on the tab's content (which a redraw
+    leaves alone), then a few steps down, as a finger makes them. Not on
+    the scroller itself: a sticky bar stays inside the scroller's content,
+    which its padding is not part of, and Home's content alone has been
+    shorter than these steps since its Friends card went (2026-12-02)."""
     scroller = f"document.querySelector('[data-tab-page={tab}] .scroller')"
-    page.evaluate(f"{scroller}.style.paddingBlockEnd = '3000px'")
+    page.evaluate(
+        f"document.querySelector('[data-tab-page={tab}] .tab-content').style.paddingBlockEnd = '3000px'"
+    )
     for y in (100, 200, 300, 400):
         page.evaluate(f"{scroller}.scrollTo(0, {y})")
         page.wait_for_timeout(50)
@@ -38,14 +44,6 @@ def test_home_says_who_you_are_and_how_many_cats_you_met(open_member_app, shot):
     # year are the day the account was made.
     assert pill.locator(".me-met").inner_text() == "1 cat met"
     assert " · since " in pill.locator(".me-sub").inner_text()
-    # Nobody's friend yet: the card is you alone (tests/web/test_member_friends.py).
-    you = page.locator(".friends-card .friend-row")
-    you.wait_for()
-    assert you.locator(".friend-name").inner_text() == "You"
-    assert you.locator(".friend-found").inner_text() == "found 1 cat"
-    assert you.locator(".friend-found b").inner_text() == "1"
-    # The cat sits on the card, for the eye only.
-    assert page.locator(".friends-card svg.mascot[aria-hidden=true]").count() == 1
     loaded(page, ".my-posts")
     shot(page, "member-home")
 
@@ -77,8 +75,7 @@ def test_someone_with_no_posts_is_told_how_to_make_one(open_member_app, shot):
 def test_the_bar_stays_at_the_top_and_folds_while_scrolling(open_member_app, shot):
     """The glass bar belongs to the screen, not to the page under it: in the
     prototype it never scrolls away, and scrolling down folds the pill to
-    the photo and opens the Friends button. Until E6 the feed's bar scrolled
-    off with the first card."""
+    the photo. Until E6 the feed's bar scrolled off with the first card."""
     page = home(open_member_app)
     loaded(page, ".my-posts")
     top = page.evaluate("document.querySelector('.home-top').getBoundingClientRect().y")
@@ -91,9 +88,6 @@ def test_the_bar_stays_at_the_top_and_folds_while_scrolling(open_member_app, sho
     assert wide > 200
     now = page.evaluate("document.querySelector('.home-top').getBoundingClientRect().y")
     assert abs(now - top) <= 12, (top, now)
-    page.wait_for_function(
-        "document.querySelector('.friends-button').getBoundingClientRect().width > 120"
-    )
     # The sizes change at once and the glass follows (issue 104): the
     # picture is of the fold once it has landed.
     page.wait_for_timeout(600)

@@ -44,11 +44,19 @@ fields and records them here.
   `_item` in the existing handler is.
 
 A person, as others see them:
-`{userId, username, displayName, avatar, found, since}`, plus
-`friend` (`yes` / `requested` / `incoming` / `no`) relative to the caller,
-`friendSince` and `me` (since B5a; only `yes` and `no` until there are
-requests). Only what is published: a name or photo still being checked is
-its owner's alone.
+`{userId, username, displayName, avatar, found, since}`, plus `me`
+(since B5a). Only what is published: a name or photo still being checked
+is its owner's alone. Until friends were removed (2026-12-02) a person
+also carried `friend` and `friendSince`, relative to the caller.
+
+**Friends were removed on 2026-12-02,** by the owner's decision ("friends
+are useless in this app"): the routes `GET /me/invite`,
+`POST /invites/{code}/accept`, `GET /friends` and
+`DELETE /friends/{userId}` are gone (404), `GET /me` carries no
+`inviteCode`, a person no `friend`, `friendSince` or `mutual`, a post's
+author no `friend`, and the feed no friends' vote cards. What replaces the
+friends list is a global top of members (`claude/social-top`, its own
+pull request), not described here until it is merged.
 
 ## The member API: `/api/v1`
 
@@ -67,27 +75,20 @@ its owner's alone.
 | `DELETE /me/devices/{deviceId}` | On sign-out, and when the switch is turned off |
 | `GET /me/posts` | The caller's posts, pending and hidden ones included, each with its state |
 | `GET /me/cats` | Since 2026-12-02: the app's collection ("like Pokémon Go"). `{cats: [{catId, encounters, days, firstDay, lastDay}]}`, the cat met last first: the caller's `MET#` items (B3b), one Query, with the same numbers as `met` on `GET /cats/{catId}`. They count what the events Lambda counts: the label, else the caller's own pick (or their post's claim when there was no pick), and nothing for a rejected encounter; a second or two behind either. A cat that is gone (deleted, or merged into another) is left out. No names or covers: the app joins with `GET /cats`, which it already holds for the gallery and which is also every slot of the collection, met or not, so nothing here reads a cat's photos or signs one. The caller's own, like every `/me` route |
-| `GET /me/invite` | `{code}`. The link is built on the phone, from the address the app was opened at (the custom domain arrives with N4). `GET /me` carries the same code. Since B5a |
 | `GET /achievements` | Since B7a. `{points, level: {level, from, next}, counters: {catsMet, encounters, posts}, badges: [{id, earned, at}], rules: [{id, points}]}`. `next` is null at the top level. The badges are every one in `web/achievements.json`, in its order. Names and the rules' text are the app's strings, by id. Since 2026-12-08 the collection's: `meet-cute`, `high-five`, `purrfect-ten` and `clowder-keeper` at 1, 5, 10 and 25 cats met (the events Lambda's, from the same `MET#` items as `GET /me/cats`), and `every-whisker`, every cat `GET /cats` lists met, worked out when asked like `deans-list` (`at` null) |
 | `DELETE /me` | Body `{"confirm": "delete"}` (`confirm` otherwise). Marks the account `deleting`, keeps the token's `cognito:username` on it, removes the profile photo's objects, and answers `{"deleting": true}`; the events Lambda signs the person out everywhere, deletes their Cognito user, and then deletes the rest (`03-data-model.md`). From then on every call by the person, a second `DELETE /me` too, is 403 `gone`. Since B10a; the sign-in since B10b |
-| `PUT /me/phone`, `DELETE /me/phone` | D5 only |
+| `PUT /me/phone`, `DELETE /me/phone` | D5 only: never built, and moot since friends were removed (2026-12-02): a number was for friends to find you |
 
 ### People
 
 | Route | Does |
 |---|---|
-| `GET /friends?period=month\|all` | `{period, people, requests}`. `people`: the caller (`me: true`) and their friends, each a person with `found` for the period and `cats`, the ids of the three cats they met last; most found first, so the podium is the first three. `requests` is 0 until there are requests. Default `month`. Since B5a |
 | `GET /top` | The global top (the owner's word of 2026-12-02): `{people, me}`. `people`: the first 50 members by points, most first, each `{userId, username, displayName, avatar, points, rank, me}`; `points` is what encounters and feedings earned, as on `GET /achievements`; `rank` is one more than the people above, so the same points share a place (1, 2, 2, 4). `me`: the caller's own row, with the name and photo they see of themselves, and their rank wherever they are, counted on the whole top when it is not among the 50; `rank` is null while they have no points. Never anyone a block keeps apart from the caller, either way, or an account that is banned or being deleted: left out, and the ranks counted among the people shown. One Query of `GSI2` (`TOP#ALL`, `docs/data-model.md`, "Counters"). Needs no terms |
-| `GET /users/{userId}` | `{person}`, with all-time `found`, `cats` and `mutual` (how many friends the caller and they have in common, never who; null for oneself). Their posts are a second call. `gone` for nobody, or an account that is banned or being deleted. Since B5a |
+| `GET /users/{userId}` | `{person}`, with all-time `found` and `cats`, the ids of the three cats they met last (`mutual`, friends in common, until 2026-12-02). Their posts are a second call. `gone` for nobody, or an account that is banned or being deleted. Since B5a |
 | `GET /users/{userId}/posts` | Their visible posts, newest first, a page of them (D3: the whole campus reads every visible post). Since B5a |
-| `DELETE /friends/{userId}` | Removes the friendship, both sides, in one transaction. The same answer if they were not friends. Since B5a |
-| `POST /invites/{code}/accept` | Makes the caller and the code's owner friends, in one transaction. `{person}`, the same whether new or already friends; `gone` for an unknown code, an account that is going away, or a block between them; `own_invite` (409) for the caller's own. Needs the terms; 30 a day. Since B5a |
-| `POST /friends/requests`, `GET /friends/requests`, `POST /friends/requests/{userId}/accept`, `DELETE /friends/requests/{userId}` | D4, if requests are chosen |
-| `PUT /blocks/{userId}`, `DELETE /blocks/{userId}`, `GET /blocks` | Since B8a. Block: the block, its mirror and the end of the friendship, in one transaction; `{userId, blocked}`; twice is once; 50 a day. Unblock: both items; they are not friends again. List: the people the caller blocked, newest first (never who blocked the caller). While a block stands, either way: neither is in the other's feed or a cat's posts, `GET /posts/{id}`, `GET /users/{id}` and its posts answer `gone` exactly as for nobody, and an invite between them does nothing |
+| `PUT /blocks/{userId}`, `DELETE /blocks/{userId}`, `GET /blocks` | Since B8a. Block: the block and its mirror, in one transaction (and the end of a friendship, until 2026-12-02); `{userId, blocked}`; twice is once; 50 a day. Unblock: both items. List: the people the caller blocked, newest first (never who blocked the caller). While a block stands, either way: neither is in the other's feed or a cat's posts, `GET /posts/{id}`, `GET /users/{id}` and its posts answer `gone` exactly as for nobody |
 | `POST /reports` | Since B8b. `{reportId, targetType, targetId, reason, note?}`. `targetType`: `post`, `user`, `avatar`, `name` (id `{catId}/{nameKey}`), and since H6, 2 `case` (its `caseId`; only while the `cases` flag is on, else 400 like any unknown type). A case that does not exist, that its reporter deleted, or that is the caller's own answers the same and queues nothing. A report never hides or closes a case, however many there are (a post hides at three); it goes to the admins, with a copy of the case for the desk (`case`, `docs/data-model.md`). Reasons are a fixed list (`src/common/reports.py`: spam, offensive, harassment, privacy, not_cat, other). Always answers `{reported: true}`, whether it was the first, a repeat, one's own post or nothing at all, so a reporter learns nothing. 20 a day; does not need the terms |
-| `POST /contacts/match` | D5 only. Numbers in, the people among them out; nothing stored |
-
-Search over friends is done on the phone, over the list it already has.
+| `POST /contacts/match` | D5 only: never built, and moot since friends were removed (2026-12-02). Numbers in, the people among them out; nothing stored |
 
 ### Cats
 
@@ -123,7 +124,7 @@ place and its region. The map is drawn from it; no route.
 
 | Route | Does |
 |---|---|
-| `GET /feed` | A page of cards, newest first: posts, and friends' name votes folded per cat (`03-data-model.md`, "Building a page of the feed"). A vote card (since B5a): `{type: "vote", cardId, createdAt, cat: {catId, name, cover}, name, voters, friendsVoted, poll}`: what the newest of the friends' votes says and which friends say it, and the poll as `GET /cats/{id}/names` answers it, each option with the `friends` who chose it. Built from the poll as it is, so one card holds every friend's vote; the cursor carries the cats already shown, so a cat has one card however many pages its votes span. Each post: author (with `friend` since B5a), cat (or "new", or none), photos, text, `likes`, `liked`, time, and `region` if the caller may see it: the author and, since B5a, the author's friends |
+| `GET /feed` | A page of cards, newest first: the campus's posts. Each post: author, cat (or "new", or none), photos, text, `likes`, `liked`, time, and `region` to its author alone. From B5a until friends were removed (2026-12-02) a page also held friends' name votes folded per cat (`type: "vote"`), a post's author carried `friend`, and a friend saw the `region` too. A vote written before 2026-12-02 is still in the feed's index; the feed skips it, and the cursor no longer carries the cats already shown |
 | `POST /posts` | `{postId, sessionId, photoIds, claim, text?, shareRegion}`. `photoIds`: one to 50 different photos (since #105; four before), in the order the post shows them. Fifty is no limit a person meets, every photo of an encounter fits; it only bounds the item and the signed URLs of a card. More is 400. Checks the session is the caller's and every photo is in it and finished uploading (`not_ready` otherwise). Writes the post as pending. `claim` is `{catId}`, `{proposalId}` or null. One post per encounter: another post id for an encounter whose post is not removed is `already_posted` (409). Records the post on the encounter (`ENC.postId`), so the post follows the label |
 | `GET /posts/{postId}` | One post. Its author also gets its state, which is how "being checked" is shown and polled |
 | `DELETE /posts/{postId}` | The author removes it |
@@ -261,17 +262,17 @@ desk's current style, until the admin desk is designed.
 ## Push
 
 Sent by the events Lambda, never by a request. Payloads carry no text a
-person wrote: "Maya posted a cat", not the description, so an unchecked
-or later-removed text never sits on a lock screen. Tapping one opens the
-post or the friends screen by id.
+person wrote, so an unchecked or later-removed text never sits on a lock
+screen. Tapping one opens the cat or the case by id.
 
 **Built in B9** (`notify` in `src/events/handler.py`, the sending in
-`src/events/push.py`). Four things are told (D18):
+`src/events/push.py`). Two things are told (D18); four until friends were
+removed on 2026-12-02, when "{name} posted a cat" (to the author's
+friends) and "{name} joined with your invite" (to whose link it was)
+went with them:
 
 | What happened | Who is told | It says | `opens` |
 |---|---|---|---|
-| A post became visible | The author's friends (at most 200) | "{name} posted a cat" | `post`, its id |
-| Someone accepted an invite link | Whose link it was | "{name} joined with your invite" | `person`, their id |
 | A name took the poll's lead with at least two votes | Who suggested it | "A name you suggested is in the lead" | `cat`, its id |
 | An admin approved a new cat | Who proposed it | "The new cat you added was approved" | `cat`, its id |
 
@@ -305,9 +306,10 @@ before; every other case notification ("I'm going", the close, a
 message) follows `notifications`. The events Lambda reads the `cases`
 flag from a `FLAGS` variable, as the two APIs do.
 
-`{name}` is the shown name (the published display name, or the username),
-the one thing in a payload a person chose. The words are the reader's
-language's (`push.*` in `web/i18n/`). The payload: `aps.alert` (title "BGU
+No payload carries a name since friends were removed (2026-12-02): the
+two that did were a friend's post and an invite accepted, whose `{name}`
+was the shown name. The words are the reader's language's (`push.*` in
+`web/i18n/`). The payload: `aps.alert` (title "BGU
 Cats", the body), `aps.sound`, `aps.thread-id` and `what` (the kind), and
 `opens` (`{kind, id}`) for the phone to act on (N2).
 

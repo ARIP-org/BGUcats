@@ -130,7 +130,8 @@ Things decided to leave for later, so they are not lost. Newest first.
   first run, reporting a post, the control that logs a feeding and how a
   feeding spot looks on the map, what replaces "Grade a cat" now that GPA
   is computed, friend requests, an invite code typed by hand, the empty
-  and waiting states. *(2026-11-12.)*
+  and waiting states. *(2026-11-12.)* Friend requests and the invite code
+  are moot since friends were removed (the owner, 2026-12-02).
 - **Left out of the first build on purpose:** the phone number and
   contact matching (D5), Android. *(2026-11-12.)*
 - **Deleting an account leaves a hash of the address in the dataset**

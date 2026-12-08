@@ -1,7 +1,7 @@
 {
   "app.name": "BGU Cats",
   "signIn.title": "Campus cats, together",
-  "signIn.lead": "Meet the cats of BGU, name them, and see who your friends have met.",
+  "signIn.lead": "Meet the cats of BGU, name them, and see who else has met them.",
   "signIn.button": "Sign in with Google",
   "signIn.refused": "{email} cannot sign in to BGU Cats yet. Sign in with a different Google account.",
   "signIn.cannot": "This build of the app cannot sign in. Use the web app for now.",
@@ -18,7 +18,6 @@
   "tab.scan": "Scan a cat",
   "tab.home": "Home",
   "feed.title": "Cats",
-  "home.you": "You",
   "profile.title": "Your profile",
   "profile.settings": "Settings",
   "profile.account": "Account actions",
@@ -67,8 +66,6 @@
   "appInfo.copy": "Copy app info",
   "appInfo.copied": "Copied",
   "appInfo.copyFailed": "The phone would not copy it. Open App info in your profile, select the text and copy it yourself.",
-  "push.friendPosted": "{name} posted a cat",
-  "push.friendJoined": "{name} joined with your invite",
   "push.nameLeads": "A name you suggested is in the lead",
   "push.proposalApproved": "The new cat you added was approved",
   "push.caseNew": "A cat needs help: a new case",
@@ -147,7 +144,7 @@
   "scan.description": "Description",
   "scan.descriptionHint": "What was the cat up to?",
   "scan.location": "Add location",
-  "scan.locationOn": "Friends see roughly where, never the exact spot",
+  "scan.locationOn": "Only you see roughly where, never the exact spot",
   "scan.locationOff": "Off: the spot stays with you",
   "scan.post": "Post",
   "scan.donePost": "Posted to the feed",
@@ -184,11 +181,6 @@
     "other": "{count} cats met"
   },
   "home.since": "since {date}",
-  "home.friends": "Friends",
-  "home.found": {
-    "one": "found {count} cat",
-    "other": "found {count} cats"
-  },
   "home.myPosts": "My posts",
   "home.postTotal": {
     "one": "{count} total",
@@ -280,77 +272,16 @@
   "poll.tryAgain": "The poll just changed. Try again.",
   "poll.slowDown": "That's enough for now. Try again later.",
   "post.openAuthor": "Open {name}'s page",
-  "friends.open": "Friends. Open all friends",
-  "friends.inviteNote": "Invite friends to see who finds the most cats.",
-  "friends.addFriend": "Add friend",
-  "friends.period": "Period",
-  "friends.period.month": "This month",
-  "friends.period.all": "All time",
-  "friends.podium": "Podium",
-  "friends.cats": {
-    "one": "{count} cat",
-    "other": "{count} cats"
-  },
-  "friends.search": "Search by name or username",
-  "friends.all": "All friends",
-  "friends.count": {
-    "one": "{count} friend",
-    "other": "{count} friends"
-  },
-  "friends.list": "Friends list",
-  "friends.noMatch": "No friends match “{search}”.",
-  "friends.empty": "No friends here yet. Send your link to someone: whoever opens it becomes your friend.",
-  "friends.failed": "Your friends could not be loaded.",
-  "friends.optionsFor": "Options for {name}",
-  "friends.remove": "Remove from friends",
-  "friends.removeTitle": "Remove {name} from friends?",
-  "friends.removeBody": "You will stop seeing roughly where they post, and they where you do. Either of you can send a link again.",
-  "friends.removeButton": "Remove",
-  "friends.invite": "Invite friends",
-  "friends.inviteBody": "Anyone who joins with your link becomes your friend automatically.",
-  "friends.copy": "Copy link",
-  "friends.copied": "Copied",
-  "friends.copyFailed": "The link could not be copied.",
-  "friends.share": "Share…",
-  "friends.shareText": "Find campus cats with me on BGU Cats.",
-  "friends.haveLink": "Got a link from a friend?",
-  "friends.pasteHere": "Paste it here",
-  "friends.add": "Add",
-  "friends.added": "You and {name} are friends now",
-  "friends.linkGone": "That link does not work.",
-  "friends.linkOwn": "That is your own link.",
   "person.found": {
     "one": "{count} cat found",
     "other": "{count} cats found"
-  },
-  "person.friendsSince": "Friends since {date}",
-  "person.mutual": {
-    "one": "{count} friend in common",
-    "other": "{count} friends in common"
   },
   "person.you": "This is you",
   "person.posts": "Posts",
   "person.latest": "latest",
   "person.noPosts": "{name} has not posted yet.",
   "person.gone": "This person is not here any more.",
-  "vote.label": "Name vote for {name}",
-  "vote.thisCat": "this cat",
-  "vote.one": "{a} voted to call {cat} “{name}”",
-  "vote.two": "{a} and {b} voted to call {cat} “{name}”",
-  "vote.many": {
-    "one": "{a}, {b} and {count} other voted to call {cat} “{name}”",
-    "other": "{a}, {b} and {count} others voted to call {cat} “{name}”"
-  },
-  "vote.percent": "{percent}%",
-  "vote.friendsVoted": {
-    "one": "{count} friend voted",
-    "other": "{count} friends voted"
-  },
-  "vote.youAndFriends": {
-    "one": "You and {count} friend voted",
-    "other": "You and {count} friends voted"
-  },
-  "vote.allNames": "All names",
+  "person.optionsFor": "Options for {name}",
   "ach.title": "Achievements",
   "ach.failed": "Your achievements could not be loaded.",
   "ach.points": {
@@ -454,7 +385,7 @@
   "map.nobody": "No named cats here yet. Spotted one? Scan it.",
   "block.block": "Block",
   "block.title": "Block {name}?",
-  "block.body": "You will not see each other's posts or pages, and you will stop being friends. They are not told.",
+  "block.body": "You will not see each other's posts or pages. They are not told.",
   "block.button": "Block",
   "block.done": "{name} is blocked",
   "block.listTitle": "Blocked people",

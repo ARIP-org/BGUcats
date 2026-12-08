@@ -26,6 +26,15 @@ Swift app keeps the system's own look (`native/swift/README.md`), and
 no work goes into making a Swift screen look more like the prototype
 than its system controls already do.
 
+**Friends are removed** (the owner, 2026-12-02: "friends are useless in
+this app"). Everything connected to them went from the server, the web
+member app and the iPhone app: the friends list and its podium, invite
+links, a friend's mark on a post, friends in common, friends' name votes
+in the feed, and the two notifications about friends. A post's area is
+its author's alone. A global top of members replaces the friends list
+(`claude/social-top`). The prototype's friends boards are no longer a
+reference, and the plan's files say where each piece went.
+
 ## The files
 
 | File | What it holds | Read it when |

@@ -8,6 +8,14 @@ Pumpkin, 1,240 points) are placeholders, not data.
 Each screen lists what it **shows**, what a person can **do**, and which
 routes of `04-api.md` serve it.
 
+**Friends were removed on 2026-12-02,** by the owner's decision ("friends
+are useless in this app"). The prototype's friends page, its podium and
+invite sheet, Home's Friends card and button, the name-vote card in the
+feed, "Friends since" and friends in common on a person's page are not
+built and not a reference any more; each is marked below where the
+prototype shows it. A global top of members replaces the friends list
+(`claude/social-top`).
+
 ## The frame
 
 Three tabs in a glass bar (`<nav>` in `Feed.dc.html`): **Cats** (the
@@ -32,7 +40,8 @@ profile: English, עברית, Русский, العربية.
 - **A name-vote card:** "Daniel and Noa voted to call *Professor Pumpkin*
   'Mango'", the poll's options with percentages and the initials of
   friends who chose each, "128 votes · You and 2 friends voted",
-  "All names" opens the cat's page.
+  "All names" opens the cat's page. **Removed with friends
+  (2026-12-02):** the feed holds posts only.
 
 **Does:** like and unlike; tap a photo for a menu (**See the cat**,
 **Show on map**); tap the cat's name; vote from a card; three buttons at
@@ -119,7 +128,9 @@ proposal); the photos, numbered, up to four; **Description** (optional,
 280 characters, "What was the cat up to?"); **Add location** (a switch;
 on: "Friends see roughly where — never the exact spot" and a small map
 with "Near Aranne Library"; off: "Off · the spot stays with you", see
-D13); **Post**; **Save without posting**.
+D13; since friends were removed, 2026-12-02, the area is shown to the
+author alone, and the web app says "Only you see roughly where, never
+the exact spot"); **Post**; **Save without posting**.
 
 **Post from "+" (no scan)** (`entry="post"`): the same page 3, starting
 empty: **Take a photo**, **Tag a cat** (optional; page 4 lists every cat
@@ -158,13 +169,13 @@ button stays at all (`DECISIONS.md`, D7).
 and a Friends button, both shrinking on scroll; a **Friends card** with
 the top three of you and your friends by cats found, each with their
 three latest cats; an **Achievements card** ("1,240 points · 6 badges");
-**My posts** as a grid ("18 total").
+**My posts** as a grid ("18 total"). **The Friends button and card were
+removed with friends (2026-12-02).**
 
-**Does:** the profile bar opens the profile; the Friends button, or
-pressing and holding the card, opens Friends; the Achievements card opens
+**Does:** the profile bar opens the profile; the Achievements card opens
 the achievements sheet.
 
-**Routes:** `GET /me`, `GET /friends`, `GET /me/posts`.
+**Routes:** `GET /me`, `GET /me/posts`.
 
 ## Profile (`mode="profile"`)
 
@@ -175,20 +186,28 @@ the achievements sheet.
   username is shown, not edited).
 - **Phone:** "Add phone number" → "🇮🇱 +972" and a field → "Done".
   "Add your number so friends who have it can find you. It's never shown
-  on your profile." (D5.)
+  on your profile." (D5; with no friends since 2026-12-02 it has nothing
+  to find.)
 - **Achievements** summary with six badges; opens the sheet.
 - **My posts.**
 - **Settings:** Notifications (a switch: "New cats nearby, friends'
-  posts" / "Off — you won't get alerts"), Language, Interface theme.
+  posts" / "Off — you won't get alerts"; nobody is told of a friend's
+  post since 2026-12-02), Language, Interface theme.
 - **Sign out** ("You can sign back in with your BGU email anytime."),
   **Privacy policy**, **Delete account** ("Your posts, badges, points
-  and friends will be removed for good. This can't be undone.").
+  and friends will be removed for good. This can't be undone."; there are
+  no friends to remove since 2026-12-02).
 - "BGU Cats 1.0 · Made on campus".
 
 **Routes:** `GET`/`PATCH /me`, the avatar and phone routes,
 `DELETE /me`.
 
-## Friends (`mode="friends"`)
+## Friends (`mode="friends"`): removed on 2026-12-02
+
+**Removed with friends, by the owner's decision.** Nothing below is built
+any more except a person's page (the last paragraph, less "Friends since
+Sep 2026"), which a post's author opens, and Block and Report on it. A
+global top of members replaces the list (`claude/social-top`).
 
 **Shows:** "This month" / "All time"; a **podium** of three; a search
 field ("Search by name or username"); **All friends**, each with a name,
@@ -206,11 +225,13 @@ field ("Search by name or username"); **All friends**, each with a name,
   each with "@user · 2 mutual friends" and **Add** / **Added**.
 
 **A friend's page:** initials, name, @user, "23 cats found", "Friends
-since Sep 2026", their latest posts.
+since Sep 2026", their latest posts. Since 2026-12-02, anyone's page,
+with no "Friends since".
 
-**Routes:** `GET /friends`, `GET /users/{id}`, `DELETE /friends/{id}`,
-`PUT /blocks/{id}`, `POST /reports`, `GET /me/invite`,
-`POST /invites/{code}/accept`, `POST /contacts/match`.
+**Routes:** `GET /users/{id}`, `GET /users/{id}/posts`, `PUT /blocks/{id}`,
+`POST /reports`. (`GET /friends`, `DELETE /friends/{id}`,
+`GET /me/invite` and `POST /invites/{code}/accept` were removed on
+2026-12-02; `POST /contacts/match` was never built.)
 
 ## Achievements (`mode="achievements"`)
 
@@ -321,17 +342,17 @@ not a reason to wait.
 | G4 | **Blocked people.** One can block; there is no list to unblock from | Route exists; UI waits |
 | G5 | **What replaces grading** (D9: GPA is computed, nobody gives one): the row "Grade a cat +1", the counter "Cats graded" and the badge "Critic" have nothing behind them | GPA itself is built. The three leftovers are hidden until the designer confirms the proposed replacements ("GPA", above) |
 | G6 | **Feeding** (D10: build it): no control to log a feeding, no drawing of a feeding spot on the map, no "last fed" line on a cat's page | Built 2026-11-13 (B7c), drawn like the app's other cards: a card on the cat's page with "Last fed …" and **I fed this cat**, which opens a sheet with the feeding spots (optional). For the designer to redraw if wanted. Still open: a feeding spot on the map |
-| G7 | **Friend requests** (D4), if not instant: no incoming list, no pending state | Wait for D4 |
-| G8 | **Entering an invite code by hand.** A link tapped before the app is installed loses its code | A "Have an invite code?" field is needed; ask |
+| G7 | **Friend requests** (D4), if not instant: no incoming list, no pending state | Moot: friends were removed on 2026-12-02 |
+| G8 | **Entering an invite code by hand.** A link tapped before the app is installed loses its code | Moot: friends were removed on 2026-12-02 |
 | G9 | **Search cats:** a button, no results screen | Filter the gallery in place as the person types; confirm with the designer |
-| G10 | **Empty and waiting states:** no posts yet, no friends yet, loading, offline, "your post is being checked", "this name was not accepted", upload progress | Build them plainly from existing components (`05-client.md`, "States the design does not draw") and show the owner screenshots |
+| G10 | **Empty and waiting states:** no posts yet, loading, offline, "your post is being checked", "this name was not accepted", upload progress | Build them plainly from existing components (`05-client.md`, "States the design does not draw") and show the owner screenshots |
 | G11 | **Deleting or editing your own post** | A route to delete exists; UI waits. No editing |
 | G12 | **Several photos in the feed:** a "1/3" counter, no way shown to see the others | Horizontal swipe within the photo; confirm |
 | G13 | **A new cat with no name:** the post reads "met This new cat" | Ask for the wording |
 | G14 | **The labeling desk's place.** The prototype has no admin entry | A "Labeling desk" row in the profile, shown to admins only |
 | G15 | **Notifications:** no permission prompt screen, no in-app list | Ask for the system permission the first time the switch is turned on; no in-app list |
 | G16 | **Username:** shown as "@sasha.bgu", never set or changed | Chosen once at first run (G1); until then derived from the email's local part plus digits |
-| G17 | **What a non-friend's profile shows** | Name, username, cats found. Posts only if D3 makes posts public |
+| G17 | **What a person's page shows** (a non-friend's, until friends were removed on 2026-12-02) | Name, username, cats found, and their posts (D3: posts are public) |
 | G18 | **"Not sure" and "Skip"** exist in today's Capture and not in the new flow | "Save without posting" after choosing nothing is not offered by the design: closing the flow keeps the photos as an encounter with no pick |
 
 ## What changed in the design on 2026-11-12, and why it matters

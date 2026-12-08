@@ -23,12 +23,12 @@ A session ticks its row in the pull request that finishes it.
 | B1 | Profiles | B1a (name, settings), B1b (photo) and B1c (username) merged 2026-11-13; devices wait for B9 |
 | B2 | Cats for members, regions | merged 2026-11-12 |
 | B3 | Posts, the feed, likes | merged 2026-11-12 (B3a, B3b, B3c); the smoke test posts on staging since step 18 |
-| B4 | Name polls | merged 2026-11-13 (B4a: names, votes, the leader; B4b: the desk's remove and lock). Votes as feed cards moved to B5: a vote card is friends' votes |
-| B5 | Friends and invites (B5b: phone and contacts) | B5a (invite links, the list, a person's page, friends and their name votes in the feed) merged 2026-11-13; blocks with B8; mutual counts merged 2026-11-14 |
+| B4 | Name polls | merged 2026-11-13 (B4a: names, votes, the leader; B4b: the desk's remove and lock). Votes as feed cards moved to B5: a vote card is friends' votes, and went with friends on 2026-12-02 |
+| B5 | Friends and invites (B5b: phone and contacts) | B5a (invite links, the list, a person's page, friends and their name votes in the feed) merged 2026-11-13; blocks with B8; mutual counts merged 2026-11-14. **Friends removed on 2026-12-02** (the owner's decision; below): a person's page and blocks stay; B5b will not be built |
 | B6 | New-cat proposals | merged 2026-11-12 |
 | B7 | Achievements (B7b: GPA, computed; B7c: feedings) | B7a (points, levels, six badges) and B7b (the grade) merged 2026-11-13; B7c (feedings, behind the `feeding` flag) and the recount script merged 2026-11-14 |
 | B8 | Reports, blocks, bans, the desk's tools | merged 2026-11-13 (B8a blocks, B8b reports, B8c bans) |
-| B9 | Push | built 2026-11-14, in review: the device routes, the four notifications, the cap, the sender. Sends nothing until a phone registers (N2) and Apple's key is set (O7) |
+| B9 | Push | built 2026-11-14, in review: the device routes, the four notifications, the cap, the sender. Sends nothing until a phone registers (N2) and Apple's key is set (O7). Two notifications since friends were removed (2026-12-02) |
 | B10 | Deleting an account | B10a (`DELETE /me` and the job on the tables) built 2026-11-23; B10b (signing out, the Cognito user) built 2026-11-25; the address cleared from the dataset (#135, the owner's option 2) built 2026-11-26, in review |
 | C1 | Moderation: the client, the policy, shadow runs on text | |
 | C2 | Moderation in the desk, and measured | |
@@ -45,7 +45,7 @@ A session ticks its row in the pull request that finishes it.
 | E4 | The gallery, a cat's page, the poll | E4a (gallery and cat page) merged 2026-11-13; the poll on the cat's page merged the same day with B4a |
 | E5 | The map | E5a (the drawn campus, dragging, the habitats and their sheet) merged 2026-11-13; feeding spots wait for the design (G6), the real places for O12. In the Swift app: Apple's map, the owner's answer of 2026-11-30 (below) |
 | E6 | Home, profile, settings | E6a (the screens) merged 2026-11-13; the name is edited since B1a, the photo since B1b |
-| E7 | Friends | E7a (Home's card, the friends page, the invite, a person's page) merged 2026-11-13 with B5a; Block in a friend's menu since B8a, Report since B8b |
+| E7 | Friends | E7a (Home's card, the friends page, the invite, a person's page) merged 2026-11-13 with B5a; Block in a friend's menu since B8a, Report since B8b. **Friends removed on 2026-12-02** (the owner's decision; below): a person's page and the blocked list stay (`web/social/people.js`) |
 | E8 | Achievements | E8a (Home's card and the sheet) merged 2026-11-13 with B7a; "Cats fed", Snack Giver and "Feed a cat" with B7c |
 | E9 | The states nobody drew, offline, accessibility | merged 2026-11-14: the missing states, the contrast test, the touch-target test |
 | E10 | Languages and right-to-left | merged 2026-11-14 as drafts: Hebrew, Russian and Arabic, the language menu, every screen checked from the right. Offered in staging only until a speaker has read them (O14) |
@@ -352,6 +352,21 @@ was built.
 
 ### B5. Friends and invites
 
+- **Removed on 2026-12-02,** by the owner's decision ("friends are
+  useless in this app"), in one pull request (`claude/no-friends`):
+  the four routes (`GET /me/invite`, `POST /invites/{code}/accept`,
+  `GET /friends`, `DELETE /friends/{id}`); the invite code on a new
+  account; `friend`, `friendSince` and `mutual` on a person; a friend's
+  mark and a friend's view of a post's area (the area is its author's
+  alone); friends' name votes in the feed, and a vote's `FEED#` keys;
+  the end of a friendship in a block; the two notifications (B9); the
+  stream's `FRIEND#` and `FREQ#IN#` patterns. What stays from B5a: a
+  person's page (`GET /users/{id}` and its posts, with `found` and
+  `cats`). Items written before stay, read by nothing, and go with
+  their person when an account is deleted (`docs/data-model.md`). A
+  global top of members replaces the friends list (`claude/social-top`,
+  its own pull request). B5b will not be built. What follows is the
+  history.
 - **Needs:** D4. B1.
 - **Builds:** invite code and accept; list with period counts and the
   podium; remove; a person's page; requests if D4 says so; mutual-friend
@@ -527,9 +542,11 @@ was built.
   id and a person's page leave them out, with the answer nobody gets.
   `tests/app/test_blocks.py` runs 160 random accepts, removes, blocks
   and unblocks among three people and checks every mirror, and that
-  nobody is a friend of someone a block keeps them from. In the app:
-  **Block** in a friend's menu (as drawn) and in a menu on anyone's
-  page; the posts of someone just blocked leave the feed on screen.
+  nobody is a friend of someone a block keeps them from (since friends
+  were removed, 2026-12-02: 160 random blocks and unblocks, every
+  mirror). In the app: **Block** in a friend's menu (as drawn, until
+  2026-12-02) and in a menu on anyone's page; the posts of someone just
+  blocked leave the feed on screen.
   - **Mine (G4, "there is no list to unblock from"):** "Blocked people"
     in the profile, with **Unblock**.
 - **B8b, built 2026-11-13:** reports.
@@ -582,7 +599,8 @@ was built.
 - **Built 2026-11-14** (`04-api.md`, "Push"; `tests/app/test_push.py`,
   `tests/events/test_push.py`). `PUT` and `DELETE /me/devices/{id}`; the
   four notifications of D18 that have something to happen yet (a friend's
-  post, an accepted invite, a name taking the lead, a new cat approved);
+  post, an accepted invite, a name taking the lead, a new cat approved;
+  the first two went with friends on 2026-12-02);
   five a day per person; each told once however often its change is
   delivered; a device Apple calls gone is forgotten; the `push` flag (on
   in staging, off in production).
@@ -603,9 +621,9 @@ was built.
     when it takes the lead from another name with at least two votes (its
     author's own vote makes a first name "lead"; nobody needs telling);
     a rejected new cat is not told (the app says it); the day is UTC's;
-    a post is told to at most 200 friends.
-  - **Not built:** "someone asked to be your friend" (friend requests are
-    not written yet, D4); the profile's switch and asking the phone's
+    a post was told to at most 200 friends, until 2026-12-02.
+  - **Not built:** "someone asked to be your friend" (friend requests were
+    never written, D4, and friends were removed on 2026-12-02); the profile's switch and asking the phone's
     permission (N2, G15).
 
 ### B10. Deleting an account
@@ -932,7 +950,7 @@ English file.
   answers (`GET /me` with its counters, `GET /me/posts`). Home: the glass
   pill (name, cats met, since), which folds to the photo while scrolling;
   the Friends card with the sitting cat (`web/social/mascot.js`) and the
-  caller's own row; "My posts". The profile: the default cat-face photo,
+  caller's own row (both gone with friends, 2026-12-02); "My posts". The profile: the default cat-face photo,
   name, username, "My posts" four to a row, the settings and account rows
   E1 had. Left out until their backends exist, not drawn with made-up
   numbers: friends (E7), achievements (E8), changing the name and photo
@@ -955,6 +973,13 @@ English file.
 
 ### E7. Friends
 
+- **Removed on 2026-12-02** with friends (B5, above), from the web member
+  app too: `web/social/friends.js` is gone; the person's page and the
+  blocked list are `web/social/people.js`, with Block and Report on a
+  person's page; Home has no Friends card or button; the feed draws no
+  vote card, not even one the phone kept from before; the friends',
+  invite's and vote card's strings are gone from `web/i18n/`. Tests:
+  `tests/web/test_member_people.py`. What follows is the history.
 - **Needs:** E6, B5 (B8 for block and report).
 - **E7a, built 2026-11-13** (`web/social/friends.js`), from the
   prototype's friends page in `Feed.dc.html`:
@@ -1128,14 +1153,15 @@ which parts no person has run.
 
 ### N3. Share, haptics (and contacts)
 
-- **Needs:** E7. Contacts only with B5b.
+- **Needs:** E7. Contacts only with B5b, which will not be built (friends
+  were removed on 2026-12-02); sharing the invite link went with them.
 
 ### N4. Links that open the app
 
 - **Needs:** A6; O9 if a domain. B5.
-- **Builds:** the invite landing page on the site; universal links (or
-  the custom scheme until there is a domain); accepting an invite on
-  open; the manual code field once G8 is designed.
+- **Builds:** universal links (or the custom scheme until there is a
+  domain). The invite landing page, accepting an invite on open and the
+  manual code field (G8) went with friends on 2026-12-02.
 
 ### N5. Permissions, privacy manifest, review readiness
 
@@ -1164,7 +1190,9 @@ which parts no person has run.
        resource: the owner's decision.
     4. **Friends as "Contacts".** Apple's kind includes a social graph,
        so the friend list is declared under it; the address book is not
-       read. A judgment, to confirm.
+       read. A judgment, to confirm. Since friends were removed
+       (2026-12-02) only blocks are declared there: whether a list of
+       whom one blocked is still "Contacts" is the same judgment.
 
 ### N6. Sign in with Apple
 

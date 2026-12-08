@@ -1,6 +1,6 @@
 // What the places a person votes from share: the poll on a cat's page
-// (cat.js) and after meeting the cat (scan.js), and a friends' vote card in
-// the feed (feed.js).
+// (cat.js) and after meeting the cat (scan.js). A friends' vote card in the
+// feed (feed.js) shared it too, until friends were removed on 2026-12-02.
 
 import { html, useRef, useState } from "../vendor/preact-htm.js";
 import { suggestName, takeVoteBack, voteFor } from "./data.js";
