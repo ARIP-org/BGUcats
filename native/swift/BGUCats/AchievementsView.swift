@@ -371,6 +371,11 @@ enum AchievementsWords {
         Known(id: "name-giver", name: "Name Giver", how: "Suggest a name that leads a cat's poll.", symbol: "character.textbox"),
         Known(id: "deans-list", name: "Dean’s List", how: "Meet every cat with a GPA of 3.5 or more.", symbol: "graduationcap.fill"),
         Known(id: "cat-whisperer", name: "Cat Whisperer", how: "Meet the same cat on 10 different days.", symbol: "cat.fill"),
+        Known(id: "meet-cute", name: "Meet-Cute", how: "Collect your first cat.", symbol: "heart.fill"),
+        Known(id: "high-five", name: "High Five", how: "Collect 5 cats.", symbol: "hand.raised.fill"),
+        Known(id: "purrfect-ten", name: "Purrfect Ten", how: "Collect 10 cats.", symbol: "10.circle.fill"),
+        Known(id: "clowder-keeper", name: "Clowder Keeper", how: "Collect 25 cats.", symbol: "pawprint.fill"),
+        Known(id: "every-whisker", name: "Every Whisker", how: "Collect every cat on campus.", symbol: "crown.fill"),
     ]
 
     /// Every rule the server sends (`points` in web/achievements.json).
