@@ -934,13 +934,16 @@ defined, one iOS version, nothing that signs.
   knows it is the first time** (`CollectionMemory`): the pick goes only
   with Done or Post and the server counts it a second or two later, so
   nothing waits for the server. Scan reads `GET /me/cats` when it opens
-  (and the collection each time it shows, into the same memory); at
+  (the home's camera once it is live and someone is signed in, from
+  what was read ahead behind it), and the collection each time it
+  shows, into the same memory; at
   "Meet" a cat that is neither in that read nor said on this phone
   since, in another encounter, is new. The same encounter's earlier
   answer ("not this cat", then the same one) does not count as before.
   "N of M" is the cats of that read the campus lists (`GET /cats`), as
   the collection counts them, and this one. The memory is the member's
-  (another member signed in starts it afresh), for this launch, in
+  (another member signed in starts it afresh; a read made before the
+  account is known is kept for them), for this launch, in
   memory only: nothing of it is written on the phone or sent.
   **Offline**: with no read since Scan opened, the phone cannot tell,
   and the cat met is as it always was, with no unlock and no "Met
@@ -954,7 +957,8 @@ defined, one iOS version, nothing that signs.
   pick, and `GET /achievements` stays its word. **Display only**: Meet,
   Done and Post send exactly what they sent; the unlock reads only the
   collection. A new cat (a proposal), a flow resumed at a launch and a
-  new post from "+" play nothing. **For any screen**: `UnlockView` takes
+  new post from "+" play nothing, and the home's camera starts each
+  scan with no meeting. **For any screen**: `UnlockView` takes
   an `Unlock` (the cat, its cover, the counts and the badges) and a
   "done", so another camera can play its own moment. The stand-in's
   member met Mitzi alone: Shachor, the model's first, unlocks "2 of 3
