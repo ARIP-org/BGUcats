@@ -99,13 +99,15 @@ final class CollectionModel: ObservableObject {
     @Published private(set) var failed: String?
 
     private let world: World
-    /// Whose collection it is, for the phone's memory of it (Unlock.swift).
-    private let member: String?
+    /// Who is signed in when it is read: whose collection the phone's
+    /// memory of it is (Unlock.swift). The home can make the gallery
+    /// before anyone signs in.
+    private let session: Session
     private var reading = false
 
-    init(world: World, member: String?) {
+    init(world: World, session: Session) {
         self.world = world
-        self.member = member
+        self.session = session
     }
 
     func refresh() async {
@@ -119,7 +121,7 @@ final class CollectionModel: ObservableObject {
             let read = try await world.backend.meCats()
             met = read
             // What Scan tells a first meeting by, read here too.
-            CollectionMemory.shared.learn(read, member: member)
+            CollectionMemory.shared.learn(read, member: session.me?.userId)
             failed = nil
             world.trail.mark("collection: \(read.count) met")
         } catch {
