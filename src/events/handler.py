@@ -77,8 +77,19 @@ def words(language):
 # and the campus places "Explorer" asks for.
 RULES = _rules_file("achievements.json")
 CAMPUS_REGIONS = frozenset(r["id"] for r in _rules_file("regions.json")["regions"])
+# The collection's milestones (the owner, 2026-12-08): each badge with a
+# number of cats, earned at that many cats met. "Every Whisker", every cat
+# the campus lists, needs the campus, which this Lambda does not read: the
+# member API works it out when asked.
+COLLECTION_BADGES = tuple(b for b, rule in RULES["badges"].items() if "cats" in rule)
 # The badges an encounter can give or, corrected by a label, take back.
-ENCOUNTER_BADGES = ("first-meow", "night-owl", "explorer", "cat-whisperer")
+ENCOUNTER_BADGES = (
+    "first-meow",
+    "night-owl",
+    "explorer",
+    "cat-whisperer",
+    *COLLECTION_BADGES,
+)
 
 # Push (B9, D18). Off unless the account's `push` flag is on. A person is
 # told of four things, at most PUSH_DAILY_CAP times a day in all, in their
@@ -593,7 +604,11 @@ def achievements(encs, met):
     them. Five points for an encounter that became a post, once per cat per
     day, so ten photos of one cat in an hour are five points. Worked out
     again from all of them on every change, like "met", so a label that
-    takes an encounter away takes back exactly what it gave."""
+    takes an encounter away takes back exactly what it gave.
+
+    The collection's milestones count `met`, the cats the person's `MET#`
+    items are written from, which `GET /me/cats` lists: the badge and the
+    collection count the same cats."""
     counted = [e for e in encs if not e.get("rejected") and e.get("day")]
     # "Meet & post a cat": a post of no cat is a post, and earns nothing.
     posted = {
@@ -614,6 +629,7 @@ def achievements(encs, met):
         badges.add("explorer")
     if any(m["days"] >= RULES["badges"]["cat-whisperer"]["days"] for m in met.values()):
         badges.add("cat-whisperer")
+    badges.update(b for b in COLLECTION_BADGES if len(met) >= RULES["badges"][b]["cats"])
     return points, sum(1 for e in counted if e.get("postId")), badges
 
 
