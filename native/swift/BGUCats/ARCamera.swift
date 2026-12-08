@@ -512,6 +512,7 @@ final class SpaceCamera: NSObject {
     var gaveUp: (() -> Void)?
 
     private var watching = false
+    private var announced = false
     private var world = 0
     private var trail: Trail?
     private var tap: (() -> Void)?
@@ -583,7 +584,12 @@ final class SpaceCamera: NSObject {
             placed = 0
             turns = 0
             card.clear()
-            self.trail?.mark("ar: started, world \(world)")
+            announced = false
+        }
+        // Said once a start, as soon as there is a trail to say it in.
+        if !announced, let trail = self.trail {
+            announced = true
+            trail.mark("ar: started, world \(world)")
         }
         watching = true
         rig.watch(true)
