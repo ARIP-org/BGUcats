@@ -326,7 +326,7 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
   - Shutter is always enabled.
 - From a Missing case: a small glass capsule with the missing cat's name under the top row.
 
-## 12a. Scan — live recognition and automatic photos (the owner, 2026-12-02 and 2026-12-03; no frame in the design)
+## 12a. Scan — live recognition and automatic photos (the owner, 2026-12-02, 2026-12-03 and 2026-12-08; no frame in the design)
 
 - While a cat is in the brackets, a clear-glass card sits just above the cat's box and moves with it. The accent is the photo, not the name.
   - **Guess:** the guessed cat's cover, a rounded square of 96 pt. Under it, small, **"Simba?"**, always with the question mark; smaller, "met 3×".
@@ -351,6 +351,16 @@ The owner on TestFlight, 2026-12-02: friends are gone, and Social is the global 
   - With none: "Not sure" takes the place of "Retake" and goes back to the camera; the answer keeps about four frames of the live view as the encounter's photos.
 - Pointing sends nothing. Automatic photos stay on the phone like any others until the member says which cat, then §14.
 - No card in case mode (red), in new-post mode, or while a hold records.
+- **In AR** (the owner, 2026-12-08: "like Pokémon Go: AR, real 3D"). The plain scan's back camera is ARKit world tracking, drawn by RealityKit, on phones that have it.
+  - **The card is in the room.** When the cat has a place there, the card floats over the cat in 3D: the cover on a rounded plane, **"Simba?"** and "met 3×" under it, light and readable in daylight. It always faces the camera, follows the cat smoothly, floats gently, scales in when it appears, and has a soft shadow on the ground.
+  - Same rules as the 2D card: always the question mark, no number for anyone, the same "unsure" card, the same tap, the same VoiceOver words.
+  - **Fallback:** with no place for the cat (tracking limited, no surface, the first second) the 2D card above the box, as before. The brackets stay 2D in both, with their colours.
+  - **Not AR:** the front camera, case mode, new-post mode, and phones without world tracking keep the plain camera. Flipping to the front camera leaves AR; flipping back returns to it.
+  - **No depth sensor.** Plain world tracking only; the place is for drawing and for the photo's angle, never for recognition.
+  - **Every photo keeps its angle around the cat:** azimuth from the encounter's first photo, elevation, distance. Automatic photos take "a new angle" as 25° of azimuth from every kept photo. Kept on the phone; not sent yet.
+  - **Caught.** On "Meet", where AR is still up behind the sheet, the camera returns for about a second: the card, with the chosen cat's name and no question mark, spins with a burst of sparks where the cat was; then §14. Reduce Motion: no spin, no sparks.
+  - Shutter: a full-resolution still; hold to record as before; the flash is the torch.
+  - The session pauses when Scan closes or the app leaves the screen.
 
 ## 13. Scan — which cat? — `50:523`
 

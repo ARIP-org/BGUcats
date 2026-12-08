@@ -58,7 +58,7 @@ updates and the messages; an admin's "Close…").
 | `PersonView.swift`, `People.swift` | a person's page, with Block and Report; and what a block or an unblock tells the rest of the app (`People`), the confirmation and the report sheet (`PersonDialogs`), and their words |
 | `BlockedView.swift` | Blocked people: whom the member blocked, each with Unblock |
 | `AchievementsView.swift` | the achievements pop-up: the points, the level and its bar, three tiles, the badges, Earn |
-| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets (white, orange, green; red for a case), and the frames live recognition looks at and automatic photos are chosen from |
+| `Camera.swift` | the system's camera, for the profile photo (front first); and Scan's live camera (`CameraModel`, `CameraPreview`), with Vision finding a cat for the corner brackets (white, orange, green; red for a case), and the frames live recognition looks at and automatic photos are chosen from. `CameraModel` is asked the same things whichever camera is up: AVFoundation's here, or ARKit's |
 | `Avatar.swift` | a profile photo made ready on the phone: square, upright, 512 px, a new JPEG of 200 KB at most with no metadata |
 | `SignInView.swift`, `FeedView.swift`, `ScanView.swift`, `AppInfoView.swift` | those screens (the sign-in a sheet over the camera, titled by what it is asked for) |
 | `HelpNeeded.swift` | Feed's Help needed: every open case (`HelpModel`, with its "I can help"), the emergency card, "Report missing"'s placeholder, the words of Feed's bar and tabs, and when the bar folds (`BarFold`) |
@@ -83,7 +83,10 @@ updates and the messages; an admin's "Close…").
 | `Model.swift` | the model: downloaded from the site, checked file by file, compiled, self-tested, and run with Core ML; and the stand-ins UI tests get |
 | `Recognizer.swift` | the model in the app's day: started when Scan opens, looking at an encounter's photos at "Ready" (and as they are taken while the camera is on the cat), the shared vectors, an admin's phone making the missing ones, and the guess |
 | `Live.swift` | live recognition on Scan's camera: the window of the last seconds' vectors and frames, the rule for a guess (a steady top guess), how much the looks agree, and the card over the cat, its photo first |
-| `Auto.swift` | automatic photos on Scan's camera: the rules for a frame worth keeping (size, sharpness, a new angle or a new view, the best of a second, six at most), how far the phone has turned (Core Motion), Vision's look at the picture, and the "Auto" switch |
+| `Auto.swift` | automatic photos on Scan's camera: the rules for a frame worth keeping (size, sharpness, a new angle or a new view, the best of a second, six at most), the angle as the camera's place around the cat or, without one, how far the phone has turned (Core Motion), Vision's look at the picture, and the "Auto" switch |
+| `ARCamera.swift` | the plain scan's back camera in ARKit: the world-tracking session and its frames (`SpaceRig`), the cat's place in the room, the full-resolution still and the torch, the view RealityKit draws (`SpaceCamera`, `SpacePreview`), and what the trail is told |
+| `ARCard.swift` | the guess card in the room: what it shows (`CardFace`), its pictures (`CardArt`), its entities and how they move (`SpaceCard`: facing the camera, floating, growing in, the answer's turn and sparks) |
+| `Angle.swift` | each photo's angle around the cat: where the camera stood (`Stance`), the angle a photo keeps (`ShotAngle`: azimuth from the encounter's first photo, elevation, distance), and an encounter's count of them (`Angles`) |
 
 | | |
 |---|---|
@@ -570,7 +573,9 @@ defined, one iOS version, nothing that signs.
   `Camera.swift`, `ScanView.swift`; the owner, 2026-12-02: "like Pokémon
   Go", and 2026-12-03 after trying it on a cat; `docs/ui-v4-spec.md`,
   §12a). On Scan's plain camera, with a cat in view, a glass card sits
-  just above the cat's box and moves with it. Its accent is the guessed
+  just above the cat's box and moves with it; with ARKit's camera and a
+  place for the cat in the room it is the same card in 3D, over the cat
+  (the next entry). Its accent is the guessed
   cat's cover photo, a rounded square of 96 pt: people who do not know a
   cat's name know its face. Under it, small, **"{name}?"** and, smaller,
   "met N×". While the app is unsure it is the same card with a cat's
@@ -658,6 +663,128 @@ defined, one iOS version, nothing that signs.
     comes too easily, and whether the card ever sits on a control. Under
     UI tests the drawn camera shows the card with the stand-in model (a
     drawn cat looked at until the guess is steady).
+- **The live camera in ARKit: the card in the room, and each photo's
+  angle** (`ARCamera.swift`, `ARCard.swift`, `Angle.swift`,
+  `Camera.swift`, `ScanView.swift`; the owner, 2026-12-08: "I want it to
+  look like Pokémon Go: AR, real 3D", and "we can also collect a lot of
+  information, such as the angle each photo was taken from";
+  `docs/ui-v4-spec.md`, §12a). The plain scan's back camera is an ARKit
+  session drawn by RealityKit. The phone knows where it is in the room,
+  the cat gets a place there, the guess card floats over that place, and
+  every photo keeps the angle around the cat it was taken from. Scan
+  itself asks `CameraModel` what it always asked; which camera answers is
+  decided in one place (`CameraModel.settle`), and only one is ever up.
+  - **Plain world tracking, and nothing of depth.**
+    `ARWorldTrackingConfiguration` with gravity alignment and plane
+    detection (horizontal and vertical), in a new world at each start
+    (`resetTracking`, `removeExistingAnchors`). No scene reconstruction,
+    no frame semantics, no depth map asked for or read: CLAUDE.md's "No
+    depth sensor" holds. The model reads the same pixels as before and
+    nothing else; the cat's place is for drawing the card and for
+    measuring an angle, and never reaches recognition. No new permission
+    and no new `Info.plist` key: ARKit asks for the camera, which Scan
+    already has.
+  - **Where AVFoundation's camera stays**, as it was: the front camera
+    (world tracking has none), a case ("A cat needs help"), a new post,
+    the drawn camera of UI tests, and a phone where
+    `ARWorldTrackingConfiguration.isSupported` is false; also after an
+    ARKit session fails. "Switch camera" on ARKit's camera goes to
+    AVFoundation's front one, and from there back to ARKit's.
+  - **The frames** are ARKit's `capturedImage`, handed to the same
+    `CatWatcher` at the same rates: Vision about six times a second, a
+    live frame at most twice a second and one at a time, a hold's frame
+    about every second. They come on their side exactly as AVFoundation's
+    do, so they are turned upright by the same code and the model sees
+    the same cat. The session's own queue only decides whether a frame is
+    due; the looking is on another, one frame at a time, so ARKit is
+    never kept waiting.
+  - **The shutter** takes ARKit's full-resolution still
+    (`captureHighResolutionFrame`, with the video format ARKit recommends
+    for it), which does not stop tracking; where the phone gives none,
+    or none within two and a half seconds, the latest video frame, so
+    the shutter is never left waiting. Either is made upright, and
+    2048 px at most, before the usual JPEG. The flash is the torch of
+    the device ARKit says may be configured
+    (`configurableCaptureDeviceForPrimaryCamera`), on for a third of a
+    second before the still and off after; a phone that names no such
+    device takes the photo without it.
+  - **The cat's place.** From the middle of Vision's box, a raycast
+    against the planes ARKit estimates; failing that, the feature point
+    of middle distance among those inside the box. Only while tracking is
+    normal, and only between 0.2 and 8 metres. It is kept while the same
+    cat is in view and found again for another (a box that shares nothing
+    with the last one).
+  - **The card in the room** (`SpaceCard`). The guessed cat's cover on a
+    rounded plane, "{name}?" and "met N×" under it on a light, slightly
+    see-through face, unlit so noon and dusk leave it readable, drawn by
+    UIKit so any script reads. It always faces the camera, eases to the
+    cat as the box moves, floats a little, grows in when it appears, and
+    has a soft shadow on the ground under the cat. It is drawn larger the
+    farther the cat is, so it reads the same from one metre or four. With
+    Reduce Motion it neither floats nor turns.
+  - **The same rules as the 2D card.** The name always ends in its
+    question mark, through the same function; no number is on it or
+    handed to it; "unsure" is the same card with a cat's outline and "?";
+    a tap on it is the 2D card's tap; VoiceOver reads the same words from
+    a stand-in where the 2D card would be (`scan.live`). The brackets
+    stay 2D, with their colours.
+  - **With no place for the cat, the 2D card.** Tracking limited, no
+    surface found, the first second, or any camera but ARKit's: the card
+    of `Live.swift` over the box, so something always shows.
+  - **Every photo knows its angle around the cat** (`Angle.swift`). From
+    the camera's place and the cat's: the azimuth, in whole degrees
+    around the vertical from the encounter's first photo (positive when
+    the member stepped to their right); the elevation, the camera's
+    height angle over the cat; the distance in metres, to a tenth; and
+    which tracking world it is of, since a session that starts again has
+    a new zero. For the shutter, a hold's frames and automatic photos. It
+    is the camera's place, not the cat's pose: a cat that turns round
+    shows another side to a camera that has not moved.
+  - **Kept on the phone, not sent yet.** `Chosen.angle` in memory and
+    `DraftShot.angle` in the scan's draft, optional, so a draft kept by
+    an older build is read as it was. The upload sends none of it: the
+    photo record has no field for it until a server change adds one.
+    That change is small on this side: `Outbox.Item` takes the angle from
+    `Chosen`, and `PhotoStart`'s body (`POST /api/encounters/{id}/media`)
+    gains the four numbers under these names.
+  - **The camera's own photos use it.** "A new angle" is 25° or more
+    around the cat from every photo kept, where the cat has a place; a
+    twist of the wrist no longer counts there. Core Motion's turn is
+    still the measure with no place for the cat.
+  - **The answer's moment.** When "Which cat is it?" opens over a cat
+    ARKit's camera was on, the session stays up behind the still, looking
+    at nothing, for 30 seconds at most (`CameraModel.wait`). On "Meet",
+    with the photos already in the queue, ARKit's picture comes back for
+    about a second: the card, now with the cat the member chose and no
+    question mark (it is their answer, not a guess), turns twice with a
+    burst of sparks (`ParticleEmitterComponent`) where the cat was, or a
+    step in front of the camera when that place is out of view. Then the
+    cat met, as ever. There is none for a new cat, with another camera,
+    or after the 30 seconds.
+  - **Paused when it should be.** The session is paused when Scan closes
+    or its camera leaves the screen for anything but that question, and
+    when the app leaves the screen (`willResignActive`); it runs again,
+    in a new world, when the app is back and Scan still wants it. An
+    interruption ends the same way. On the home (the app opens on the
+    camera), the session starts with the app, as the camera does; under
+    the tabs or the collection the camera is stopped, which pauses it,
+    and it runs again when the camera is back.
+  - **The trail** says how it went, in kinds and numbers: "ar: started,
+    world 1", "ar: tracking limited (initializing)", "ar: tracking
+    normal" (six such lines a start at most), "ar: kept for the answer",
+    "ar: caught, where the cat was", "ar: paused, 142 looks, 131 placed,
+    tracking changed 3 times"; and a photo's line ends ", azimuth 52°,
+    0.9 m" when it has an angle.
+  - **Not seen on a phone yet**, none of it: it was written where Swift
+    is not compiled and no simulator has an ARKit camera. On the phone
+    the owner sees whether the card sits over the cat or beside it,
+    whether it reads in daylight and is the right size, whether its
+    words are the right way up, whether the sparks show, how warm the
+    phone gets with ARKit, Vision and the model together, whether the
+    still is sharp and the torch lights it, and whether the angles in the
+    trail are the walk he made. Under UI tests nothing of it runs: the
+    simulator has no world tracking, so they keep the drawn camera and
+    the 2D card.
 - **Automatic photos: the camera chooses the moment** (`Auto.swift`,
   `Camera.swift`, `ScanView.swift`; the owner, 2026-12-03: "make it
   choose when to take a photo and take it automatically, but leave the
@@ -668,11 +795,12 @@ defined, one iOS version, nothing that signs.
   top-1), so a photo is taken for a new view: it is CLAUDE.md's "pan the
   camera around the cat" with nobody holding a button. The shutter is as
   it was beside it: a tap takes a photo, a hold records.
-  - **With what the phone has, and no ARKit.** The camera stays
-    AVFoundation. The frames are the ones live recognition already gets:
-    the whole video frame, upright, at the video's own size, at most
-    twice a second and one at a time. Vision gives the cat's box and its
-    look at the picture; Core Motion gives how far the phone has turned;
+  - **With what the phone has.** The frames are the ones live
+    recognition already gets, from whichever camera is up: the whole
+    video frame, upright, at the video's own size, at most twice a second
+    and one at a time. Vision gives the cat's box and its look at the
+    picture; ARKit's camera gives where it stands around the cat, and
+    Core Motion how far the phone has turned when there is no such place;
     the model gives the frame's vector when there is a model. A video
     frame makes no shutter sound.
   - **A frame is a candidate when** (`AutoRules`, `AutoShots.candidate`):
@@ -685,11 +813,14 @@ defined, one iOS version, nothing that signs.
       black coat has few edges and dusk has fewer, so the number is
       compared with this cat's last frames and with no fixed value;
     - *it is new* (`AutoShots.news`): the first of the encounter; or, two
-      seconds at least after the last photo, either the phone has turned
-      25° or more about the vertical from every photo kept, the member's
-      own included, or the model's vector of the frame is less than 0.9
-      (cosine) from every kept photo's. Either is enough. With no model,
-      the turn decides, or six seconds with the cat still in view. The
+      seconds at least after the last photo, either a new angle, 25° or
+      more from every photo kept, the member's own included, or the
+      model's vector of the frame is less than 0.9 (cosine) from every
+      kept photo's. Either is enough. The angle is the azimuth around
+      the cat where ARKit's camera has the cat placed (`Stance.around`);
+      only without that is it the phone's turn about the vertical. With
+      no model, the angle decides, or six seconds with the cat still in
+      view. The
       0.9 compares two frames of one encounter, never a frame with a
       known cat: it is about duplicates, not about who the cat is.
   - **The best of a second.** The first candidate opens a window of one
@@ -700,7 +831,8 @@ defined, one iOS version, nothing that signs.
     one is not kept. Its overall score is written in the trail and
     weighed against nothing yet: a floor for it is a number to earn from
     the trail's lines, as the model's thresholds are.
-  - **The turn** (`Turning`). Core Motion's device motion, which asks no
+  - **The turn** (`Turning`), for when the cat has no place in the room.
+    Core Motion's device motion, which asks no
     permission and needs no Info.plist key, in a frame with no compass.
     The attitude's own yaw is not used: a phone held upright is where
     its angles lose each other. The turn is the rotation rate along
@@ -732,8 +864,10 @@ defined, one iOS version, nothing that signs.
     member has taken a photo of their own; starting a case drops what the
     camera took by itself, never sent.
   - **The trail** says each one and why, in kinds and numbers: "auto:
-    took a photo (new angle, 34°), the cat 21% of the frame, sharpness
-    412, looks 31", "(first)", "(new view)", "(a while on)"; and when the
+    took a photo (new angle, 34°, azimuth 52°, 0.9 m), the cat 21% of
+    the frame, sharpness 412, looks 31", "(first)", "(new view)", "(a
+    while on)", the azimuth and the distance only with ARKit's camera on
+    a placed cat; and when the
     camera stops, "auto: stopped, 4 photos of 37 frames; passed over 12
     small, 3 cut off, 9 soft, 11 nothing new, 0 plain". Those lines are
     how the rules' numbers get tuned: "copy App info" after a walk
