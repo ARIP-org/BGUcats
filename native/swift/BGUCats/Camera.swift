@@ -10,7 +10,11 @@ import Vision
 /// over, with Vision finding a cat on the phone, so the corner brackets can
 /// go to it. The simulator has no camera, so UI tests never reach the live
 /// one (`state == .unavailable`); the Scan screen then hands out drawn
-/// photos, as it does today under `world.drawn`.
+/// photos, as it does today under `world.drawn`. Since 2026-12-08 the
+/// plain scan's back camera is ARKit's where the phone can (ARCamera.swift);
+/// what is here is the camera for everything else, and what both share:
+/// `CameraModel`, which Scan talks to, and `CatWatcher`, which looks at
+/// either camera's frames.
 ///
 /// While Scan asks for it (`startLive`), the frames a cat is found in are
 /// also what live recognition looks at (Live.swift): the cat's square and
@@ -79,10 +83,24 @@ struct CameraView: UIViewControllerRepresentable {
 /// The live camera of Scan: the session, the next shot, and where a cat is.
 /// Everything a screen reads is published on the main thread; the session
 /// itself is only touched on the rig's own queue.
+///
+/// Two cameras are behind it (the owner, 2026-12-08: "like Pokémon Go: AR,
+/// real 3D"). The plain scan's back camera is ARKit's, on a phone that has
+/// world tracking (ARCamera.swift): the same frames, looked at at the same
+/// rates, and a place in the room for the cat, where the card is drawn in
+/// 3D. AVFoundation's (`CameraRig`) stays what it was for everything ARKit
+/// cannot be or is not wanted for: the front camera, a case, a new post,
+/// and a phone with no world tracking. One is up at a time (`settle`), and
+/// Scan asks this class the same things whichever it is.
 @MainActor
 final class CameraModel: NSObject, ObservableObject {
     enum State: Equatable {
         case starting, running, denied, unavailable
+    }
+
+    /// Which camera is up: none, AVFoundation's or ARKit's.
+    private enum Rig {
+        case none, video, space
     }
 
     @Published private(set) var state: State = .starting
@@ -95,13 +113,42 @@ final class CameraModel: NSObject, ObservableObject {
     @Published private(set) var catBox: CGRect?
     /// A hold on the shutter is recording: frames become photos.
     @Published private(set) var recording = false
+    /// ARKit's camera is the one up, drawn by `SpacePreview`.
+    @Published private(set) var ar = false
+    /// ARKit's camera only: the cat's box in the preview's own points.
+    @Published private(set) var catRect: CGRect?
+    /// ARKit's camera only: the cat has a place in the room, so the card
+    /// is drawn there, in 3D. Without one the 2D card stays over the box.
+    @Published private(set) var anchored = false
+    /// Where the camera stood around the cat for the photo, or the
+    /// recorded frame, handed over last (Angle.swift): nil unless ARKit's
+    /// camera took it with the cat placed.
+    private(set) var stood: Stance?
 
     /// The longest a hold records, and how often it keeps a frame.
     static let longest: TimeInterval = 20
     static let every: Double = 1
+    /// How long ARKit's camera stays up behind "Which cat is it?", in
+    /// seconds, so the answer can be celebrated where the cat is
+    /// (`caught`). It looks at nothing meanwhile.
+    static let wait: Double = 30
 
     let session: AVCaptureSession
     private let rig: CameraRig
+    /// ARKit's camera, made the first time it is wanted.
+    private var space: SpaceCamera?
+    private var on: Rig = .none
+    /// Scan wants a camera (`start` … `stop`).
+    private var wanted = false
+    /// The plain scan: not a case, not a new post.
+    private var plain = true
+    private var lingering = false
+    private var patience: Task<Void, Never>?
+    /// The app is off the screen.
+    private var away = false
+    private var settling = false
+    private var looking: (@MainActor (LiveFrame) async -> Void)?
+    private var trail: Trail?
 
     override init() {
         let session = AVCaptureSession()
@@ -113,6 +160,12 @@ final class CameraModel: NSObject, ObservableObject {
                 self?.saw(box)
             }
         }
+        // ARKit's session is paused when the app leaves the screen and
+        // started again when it is back. Observers added this way leave
+        // with the object.
+        let centre = NotificationCenter.default
+        centre.addObserver(self, selector: #selector(resigned), name: UIApplication.willResignActiveNotification, object: nil)
+        centre.addObserver(self, selector: #selector(returned), name: UIApplication.didBecomeActiveNotification, object: nil)
     }
 
     /// Asks for the camera if nobody was asked yet, then starts it. The
@@ -141,9 +194,194 @@ final class CameraModel: NSObject, ObservableObject {
         }
     }
 
+    /// Scan closed, or its camera left the screen: whichever camera is up
+    /// stops. ARKit's session is paused here, unless "Which cat is it?"
+    /// asked to keep it a while (`linger`).
     func stop() {
-        rig.stop()
+        wanted = false
+        settle()
         catBox = nil
+    }
+
+    /// Scan says which camera its mode takes: the plain scan's back
+    /// camera is ARKit's where the phone can; a case's photos and a new
+    /// post's stay AVFoundation's. The trail is where ARKit's camera says
+    /// how tracking went.
+    func use(plain: Bool, trail: Trail) {
+        self.trail = trail
+        guard self.plain != plain else { return }
+        self.plain = plain
+        later()
+    }
+
+    /// Whether ARKit's camera is the one for what is asked now: the back
+    /// camera of the plain scan, on a phone with world tracking, unless
+    /// its session failed.
+    private var fits: Bool {
+        plain && !front && SpaceCamera.supported && space?.failed != true
+    }
+
+    /// Brings up the camera wanted now and takes down the other: the one
+    /// place either is started or stopped, so the two never hold the
+    /// phone's camera at once.
+    private func settle() {
+        let want: Rig = !wanted ? .none : fits ? .space : .video
+        if on == .video, want != .video {
+            rig.stop()
+            on = .none
+        }
+        if on == .space, want != .space {
+            if want == .none, lingering, !away, let space, space.running {
+                // "Which cat is it?" is up: the room stays tracked for a
+                // while, with nothing looked at.
+                space.rest()
+                unsee()
+                return
+            }
+            space?.stop()
+            on = .none
+            stood = nil
+            unsee()
+        }
+        if want != on, recording {
+            // Another camera under a hold: the hold is over.
+            stopRecording()
+        }
+        switch want {
+        case .none:
+            break
+        case .video:
+            guard on != .video else { return }
+            on = .video
+            if ar {
+                ar = false
+                state = .starting
+            }
+            rig.start(front: front) { [weak self] running, facing in
+                Task { @MainActor [weak self] in
+                    self?.started(running, front: facing)
+                }
+            }
+        case .space:
+            let space = spaced()
+            on = .space
+            if !ar {
+                ar = true
+            }
+            if away {
+                // Off the screen: the session waits for the app.
+                space.stop()
+                unsee()
+                return
+            }
+            space.start(trail: trail)
+            if state != .running {
+                state = .running
+            }
+            if let looking {
+                startLive(looking)
+            }
+        }
+    }
+
+    /// `settle`, a turn of the main thread later and once: what Scan
+    /// says as it appears (its mode, then "start", in whichever order)
+    /// is all in before a camera is chosen.
+    private func later() {
+        guard !settling else { return }
+        settling = true
+        Task { @MainActor [weak self] in
+            self?.settling = false
+            self?.settle()
+        }
+    }
+
+    private func spaced() -> SpaceCamera {
+        if let space {
+            return space
+        }
+        let made = SpaceCamera()
+        made.changed = { [weak self] in
+            self?.sighted()
+        }
+        made.gaveUp = { [weak self] in
+            // ARKit's session failed: AVFoundation's camera takes over.
+            self?.later()
+        }
+        space = made
+        return made
+    }
+
+    /// The app is leaving the screen: ARKit's session is paused.
+    @objc private func resigned() {
+        away = true
+        if on == .space {
+            settle()
+        }
+    }
+
+    /// And it is back: the session runs again, if Scan still wants it.
+    @objc private func returned() {
+        guard away else { return }
+        away = false
+        if on == .space {
+            settle()
+        }
+    }
+
+    /// "Which cat is it?" is coming up over a cat ARKit's camera was on:
+    /// the session is kept, looking at nothing, for `wait` seconds at
+    /// most, so the answer's moment can be played where the cat is. Called
+    /// before the camera is stopped.
+    func linger() {
+        guard on == .space, space?.running == true else { return }
+        lingering = true
+        patience?.cancel()
+        patience = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(CameraModel.wait))
+            guard !Task.isCancelled else { return }
+            self?.letGo()
+        }
+    }
+
+    /// The question is over, answered or not: a session that was only
+    /// kept for it is paused. A turn later, so "Retake", which wants the
+    /// camera again in the same breath, goes on in the world it had.
+    func letGo() {
+        patience?.cancel()
+        patience = nil
+        guard lingering else { return }
+        lingering = false
+        later()
+    }
+
+    /// ARKit's camera is still up behind the question.
+    var lingers: Bool {
+        lingering && on == .space && space?.running == true
+    }
+
+    /// The member said which cat: the card turns once where the cat was,
+    /// with a burst of sparks (ARCard.swift). Returns when it is over, at
+    /// once when ARKit's camera is not up.
+    func caught(_ face: CardFace, photos: Photos) async {
+        guard lingers, let space else { return }
+        await space.caught(face, photos: photos)
+    }
+
+    /// ARKit's picture goes into this view (`SpacePreview`).
+    func host(_ view: UIView) {
+        space?.host(view)
+    }
+
+    /// The preview's size, so the cat's box can be said in its points.
+    func fit(_ size: CGSize) {
+        space?.fit(size)
+    }
+
+    /// What the card in the room shows, or nil for none, and what a tap
+    /// on it does.
+    func show(_ face: CardFace?, photos: Photos, tap: @escaping () -> Void) {
+        space?.show(face, photos: photos, tap: tap)
     }
 
     /// Starts keeping a frame about every second, each handed to `kept`
@@ -151,6 +389,16 @@ final class CameraModel: NSObject, ObservableObject {
     func startRecording(_ kept: @escaping @MainActor (UIImage) -> Void) {
         guard state == .running, !recording else { return }
         recording = true
+        if on == .space, let space {
+            space.startBurst(every: CameraModel.every) { [weak self] frame, stance in
+                let image = UIImage(cgImage: frame)
+                Task { @MainActor [weak self] in
+                    self?.stood = stance
+                    kept(image)
+                }
+            }
+            return
+        }
         rig.startBurst(front: front, every: CameraModel.every) { frame in
             let image = UIImage(cgImage: frame)
             Task { @MainActor in
@@ -163,14 +411,22 @@ final class CameraModel: NSObject, ObservableObject {
         guard recording else { return }
         recording = false
         rig.stopBurst()
+        space?.stopBurst()
     }
 
     /// Live recognition and automatic photos: while a cat is in view, its
     /// square and the whole frame are handed to `saw`, at most twice a second
     /// (`CatWatcher.liveEvery`). The next one is not made until `saw` has
-    /// returned, so the model never looks at two at once.
+    /// returned, so the model never looks at two at once. ARKit's camera
+    /// hands its frames on the same way (`SpaceCamera.startLive`), and a
+    /// change of camera meanwhile goes on with the other's.
     func startLive(_ saw: @escaping @MainActor (LiveFrame) async -> Void) {
         guard state == .running else { return }
+        looking = saw
+        if on == .space, let space {
+            space.startLive(saw)
+            return
+        }
         let rig = self.rig
         rig.startLive(front: front) { frame in
             Task { @MainActor in
@@ -181,12 +437,26 @@ final class CameraModel: NSObject, ObservableObject {
     }
 
     func stopLive() {
+        looking = nil
         rig.stopLive()
+        space?.stopLive()
     }
 
-    /// The other camera, back or front.
+    /// The other camera, back or front. World tracking has no front
+    /// camera: from ARKit's the front one is AVFoundation's, and from
+    /// there the back one is ARKit's again on the plain scan.
     func flip() {
         catBox = nil
+        if on == .space {
+            front = true
+            settle()
+            return
+        }
+        if on == .video, front, plain, SpaceCamera.supported, space?.failed != true {
+            front = false
+            settle()
+            return
+        }
         rig.flip { [weak self] front in
             Task { @MainActor [weak self] in
                 self?.flipped(front)
@@ -194,9 +464,16 @@ final class CameraModel: NSObject, ObservableObject {
         }
     }
 
-    /// One photo, upright, or nil when the camera gave none.
+    /// One photo, upright, or nil when the camera gave none. ARKit's is
+    /// its full-resolution still, with where the camera stood (`stood`).
     func shoot() async -> UIImage? {
         let flash = flashOn
+        if on == .space, let space {
+            let still = await space.shoot(flash: flash)
+            stood = still?.stance
+            return still.map { UIImage(cgImage: $0.image) }
+        }
+        stood = nil
         let rig = self.rig
         let data: Data? = await withCheckedContinuation { (waiting: CheckedContinuation<Data?, Never>) in
             rig.shoot(flash: flash) { data in
@@ -210,19 +487,30 @@ final class CameraModel: NSObject, ObservableObject {
     }
 
     private func run() {
-        rig.start { [weak self] running in
-            Task { @MainActor [weak self] in
-                self?.started(running)
-            }
-        }
+        wanted = true
+        // Back at the camera: no question is waited on.
+        patience?.cancel()
+        patience = nil
+        lingering = false
+        later()
     }
 
     private func refused() {
         state = .denied
     }
 
-    private func started(_ running: Bool) {
+    private func started(_ running: Bool, front facing: Bool) {
+        // ARKit's camera took over while this one was starting.
+        guard on == .video else { return }
         state = running ? .running : .unavailable
+        if front != facing {
+            // A phone with no front camera: the back one it is.
+            front = facing
+            later()
+        }
+        if running, let looking {
+            startLive(looking)
+        }
     }
 
     private func flipped(_ front: Bool) {
@@ -232,8 +520,37 @@ final class CameraModel: NSObject, ObservableObject {
     }
 
     private func saw(_ box: CGRect?) {
+        // AVFoundation's watcher: a look that comes back after ARKit's
+        // camera took over is nobody's.
+        guard on != .space else { return }
         if catBox != box {
             catBox = box
+        }
+    }
+
+    /// ARKit's camera saw the cat, lost it, or found its place.
+    private func sighted() {
+        guard on == .space, let space else { return }
+        if catBox != space.box {
+            catBox = space.box
+        }
+        if catRect != space.rect {
+            catRect = space.rect
+        }
+        if anchored != space.anchored {
+            anchored = space.anchored
+        }
+    }
+
+    private func unsee() {
+        if catBox != nil {
+            catBox = nil
+        }
+        if catRect != nil {
+            catRect = nil
+        }
+        if anchored {
+            anchored = false
         }
     }
 }
@@ -260,15 +577,21 @@ final class CameraRig: NSObject, @unchecked Sendable {
         super.init()
     }
 
-    func start(_ done: @escaping @Sendable (Bool) -> Void) {
+    /// Answers with whether it runs, and whether the front camera is the
+    /// one in use. `front`: the camera to start on, for a member who
+    /// turned to the front camera on ARKit's, which has none.
+    func start(front: Bool, _ done: @escaping @Sendable (Bool, Bool) -> Void) {
         queue.async {
             if !self.configured {
                 self.configured = self.configure()
             }
+            if self.configured, (self.input?.device.position == .front) != front {
+                self.turn()
+            }
             if self.configured && !self.session.isRunning {
                 self.session.startRunning()
             }
-            done(self.configured && self.session.isRunning)
+            done(self.configured && self.session.isRunning, self.input?.device.position == .front)
         }
     }
 
@@ -336,30 +659,39 @@ final class CameraRig: NSObject, @unchecked Sendable {
     /// Answers with whether the front camera is the one in use now.
     func flip(_ done: @escaping @Sendable (Bool) -> Void) {
         queue.async {
-            guard self.configured, let old = self.input else {
+            guard self.configured else {
                 done(false)
                 return
             }
-            let wasFront = old.device.position == .front
-            guard
-                let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: wasFront ? .back : .front),
-                let new = try? AVCaptureDeviceInput(device: device)
-            else {
-                done(wasFront)
-                return
-            }
-            self.session.beginConfiguration()
-            self.session.removeInput(old)
-            if self.session.canAddInput(new) {
-                self.session.addInput(new)
-                self.input = new
-            } else if self.session.canAddInput(old) {
-                // The other camera was refused: the one there was stays.
-                self.session.addInput(old)
-            }
-            self.session.commitConfiguration()
-            done(self.input?.device.position == .front)
+            done(self.turn())
         }
+    }
+
+    /// The other camera in, on the session's queue. Answers with whether
+    /// the front camera is the one in use now.
+    @discardableResult
+    private func turn() -> Bool {
+        guard let old = input else {
+            return false
+        }
+        let wasFront = old.device.position == .front
+        guard
+            let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: wasFront ? .back : .front),
+            let new = try? AVCaptureDeviceInput(device: device)
+        else {
+            return wasFront
+        }
+        session.beginConfiguration()
+        session.removeInput(old)
+        if session.canAddInput(new) {
+            session.addInput(new)
+            input = new
+        } else if session.canAddInput(old) {
+            // The other camera was refused: the one there was stays.
+            session.addInput(old)
+        }
+        session.commitConfiguration()
+        return input?.device.position == .front
     }
 
     func shoot(flash: Bool, _ done: @escaping @Sendable (Data?) -> Void) {
@@ -478,6 +810,10 @@ struct LiveFrame: @unchecked Sendable {
     let box: CGRect
     /// The frame's own time, in seconds.
     let at: Double
+    /// Where the camera stood around the cat for this frame (Angle.swift):
+    /// only from ARKit's camera, and only while the cat has a place in
+    /// the room.
+    var stance: Stance? = nil
 }
 
 /// Looks for a cat in the camera's frames, on the phone, about six times a
@@ -520,15 +856,23 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
         // The frame's own time: the phone's uptime is an API that Apple
         // wants a reason for.
         let now = CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
-        guard now.isFinite else {
+        guard now.isFinite, let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
+        look(buffer, at: now)
+    }
+
+    /// One frame of the camera, as the sensor gives it (on its side), with
+    /// its own time in seconds. AVFoundation's frames come through
+    /// `captureOutput`; ARKit's are handed here by its own rig
+    /// (ARCamera.swift), on its own queue, so the rates and the rules are
+    /// the same whichever camera is on.
+    func look(_ buffer: CVPixelBuffer, at now: Double) {
         // A hold records: a frame about every second becomes a photo. The
         // server takes photos, not video; frames of one hold are one
         // encounter's photos, the video enrolment of CLAUDE.md.
         if let burst {
             if lastBurst < 0 || now - lastBurst >= burstEvery || now < lastBurst,
-               let buffer = CMSampleBufferGetImageBuffer(sampleBuffer),
                let picture = upright(buffer) {
                 lastBurst = now
                 burst(picture)
@@ -540,9 +884,6 @@ final class CatWatcher: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, 
             return
         }
         looked = now
-        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
-            return
-        }
         if let box = CatWatcher.cat(in: buffer) {
             found = now
             showing = true
