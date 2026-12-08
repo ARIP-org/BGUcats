@@ -2037,10 +2037,13 @@ def test_the_phone_tells_a_first_meeting_from_what_it_read_before_the_answer():
     assert "static let shared = CollectionMemory()" in memory
     # Read when Scan opens, and each time the collection is read.
     assert "guard let met = try? await backend.meCats() else { return false }" in memory
-    assert ".task {\n            // The member's collection, read before they say which cat, so\n            // the phone can tell a first meeting at once.\n            await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)\n        }" in scan
+    task = scan.split("// The member's collection, read before they say which cat, so")[1].split("\n        }\n")[0]
+    assert "guard home?.ready ?? true else { return }" in task
+    assert "await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)" in task
+    assert scan.count(".task(id: home?.ready ?? true) {") == 2
     model = sources()["CollectionView.swift"].split("final class CollectionModel: ObservableObject {")[1].split("\n}\n")[0]
-    assert model.index("let read = try await world.backend.meCats()") < model.index("CollectionMemory.shared.learn(read, member: member)")
-    assert "CollectionModel(world: world, member: session.me?.userId)" in sources()["CatsView.swift"]
+    assert model.index("let read = try await world.backend.meCats()") < model.index("CollectionMemory.shared.learn(read, member: session.me?.userId)")
+    assert "CollectionModel(world: world, session: session)" in sources()["CatsView.swift"]
     # A cat in neither is new; one in either is met again. The encounter's
     # own earlier answer ("not this cat", then the same cat) is not "before".
     assert "guard let read, !cats.isEmpty else { return .unknown }" in meeting
@@ -2061,7 +2064,10 @@ def test_the_phone_tells_a_first_meeting_from_what_it_read_before_the_answer():
     assert '@State private var meeting: Meeting = .unknown' in scan
     # The member's own, for this launch: another member signed in starts
     # afresh, and nothing is kept on the phone.
-    assert "guard who != member else { return }" in memory and "said = [:]" in memory
+    assert "guard let who, who != member else { return }" in memory and "said = [:]" in memory
+    # The home's camera stays up between scans: each starts with no meeting.
+    fresh = scan.split("private func fresh() {")[1].split("\n    }\n")[0]
+    assert "meeting = .unknown" in fresh and "unlock = nil" in fresh
     for kept in ("UserDefaults", "FileManager", ".write(", "Keychain"):
         assert kept not in swift_code(parts["unlock"]), kept
     # The day is Israel's, as the server writes an encounter's.
