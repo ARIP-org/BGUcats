@@ -342,9 +342,11 @@ struct ScanView: View {
             guard home?.ready ?? true else { return }
             await loadCats()
         }
-        .task {
+        .task(id: home?.ready ?? true) {
             // The member's collection, read before they say which cat, so
-            // the phone can tell a first meeting at once.
+            // the phone can tell a first meeting at once; on the home, as
+            // the cats are, once someone is signed in (it was read ahead).
+            guard home?.ready ?? true else { return }
             await CollectionMemory.shared.refresh(world.backend, member: session.me?.userId)
         }
     }
@@ -1723,6 +1725,8 @@ struct ScanView: View {
         guessing = false
         selected = nil
         detail = nil
+        meeting = .unknown
+        unlock = nil
         text = ""
         shareRegion = true
         excluded = []
