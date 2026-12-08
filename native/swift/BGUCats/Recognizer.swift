@@ -61,6 +61,8 @@ final class Recognizer: ObservableObject {
     private var failedAt: Date?
     private var learning: Task<Void, Never>?
     private var learnedAt: Date?
+    /// When an admin's phone last shared the vectors nobody had made.
+    private var taughtAt: Date?
     /// Each photo's vector, by its id, for this run only: never written
     /// to the phone.
     private var vectors: [String: Task<[Float]?, Never>] = [:]
@@ -264,15 +266,23 @@ final class Recognizer: ObservableObject {
 
     private func learn(admin: Bool) {
         guard let engine, learning == nil else { return }
-        if let learnedAt, Date().timeIntervalSince(learnedAt) < Recognizer.refresh {
-            return
-        }
+        let now = Date()
+        let readDue = learnedAt.map { now.timeIntervalSince($0) >= Recognizer.refresh } ?? true
+        // Teaching keeps its own time: the model starts behind the camera
+        // before the account is read, so a phone first learns as a member
+        // and must still teach once it is known to be an admin's, not five
+        // minutes later (the reviewer, #262).
+        let teachDue = admin && (taughtAt.map { now.timeIntervalSince($0) >= Recognizer.refresh } ?? true)
+        guard readDue || teachDue else { return }
         learning = Task {
-            await read(engine)
-            if admin {
-                await teach(engine)
+            if readDue {
+                await read(engine)
+                learnedAt = Date()
             }
-            learnedAt = Date()
+            if teachDue {
+                await teach(engine)
+                taughtAt = Date()
+            }
             learning = nil
         }
     }
