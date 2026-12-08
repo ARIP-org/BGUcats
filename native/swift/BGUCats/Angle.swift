@@ -32,10 +32,10 @@ struct Stance: Equatable, Sendable {
     let elevation: Double
     /// From the camera to the cat, in metres.
     let distance: Double
-    /// Which tracking world this is, counted from 1 as the camera starts:
-    /// each start of tracking has its own zero, so bearings of two worlds
-    /// are never compared.
-    let world: Int
+    /// Which tracking world this is: an id made at each start of
+    /// tracking, never made twice, on this launch or another. Each start
+    /// has its own zero, so bearings of two worlds are never compared.
+    let world: String
 
     /// Nearer or farther than this, in metres, the cat's place is not
     /// believed.
@@ -44,7 +44,7 @@ struct Stance: Equatable, Sendable {
 
     /// From where the camera is and where the cat is, both in the world's
     /// metres, with y up (ARKit's gravity alignment).
-    static func of(eye: SIMD3<Float>, cat: SIMD3<Float>, world: Int) -> Stance? {
+    static func of(eye: SIMD3<Float>, cat: SIMD3<Float>, world: String) -> Stance? {
         let away = eye - cat
         let far = Double(simd_length(away))
         guard far.isFinite, far >= nearest, far <= farthest else { return nil }
@@ -74,11 +74,17 @@ struct ShotAngle: Codable, Equatable, Sendable {
     let elevation: Double
     /// To the cat, in metres, to a tenth.
     let distance: Double
-    /// Which tracking world the azimuth is of, from 1. Tracking that
-    /// starts again (the app left the screen, the other camera and back)
-    /// has a new zero: the first photo after it is 0 again, and azimuths
-    /// compare only within one world.
-    let world: Int
+    /// Which tracking world the azimuth is of: an id made when tracking
+    /// started, unlike any other's, so a photo back from a draft of
+    /// another launch is never taken for one of this launch's world.
+    /// Tracking that starts again (the app left the screen, the other
+    /// camera and back) has a new zero: the first photo after it is 0
+    /// again, and azimuths compare only within one world.
+    let world: String
+
+    enum CodingKeys: String, CodingKey {
+        case azimuth, elevation, distance, world
+    }
 
     /// For the trail: ", azimuth 52°, 0.9 m", or nothing.
     static func words(_ angle: ShotAngle?) -> String {
@@ -87,11 +93,29 @@ struct ShotAngle: Codable, Equatable, Sendable {
     }
 }
 
+extension ShotAngle {
+    /// A draft kept by the first build with angles counted its worlds
+    /// from 1 at each launch. Such a number is read as a world of its
+    /// own, which no world made since can be.
+    init(from decoder: Decoder) throws {
+        let kept = try decoder.container(keyedBy: CodingKeys.self)
+        azimuth = try kept.decode(Double.self, forKey: .azimuth)
+        elevation = try kept.decode(Double.self, forKey: .elevation)
+        distance = try kept.decode(Double.self, forKey: .distance)
+        if let id = try? kept.decode(String.self, forKey: .world) {
+            world = id
+        } else {
+            let counted = try kept.decode(Int.self, forKey: .world)
+            world = "before-\(counted)"
+        }
+    }
+}
+
 /// One encounter's angles: remembers where its first photo of each
 /// tracking world was taken from, and says every photo's angle from
 /// there.
 struct Angles {
-    private var first: [Int: Double] = [:]
+    private var first: [String: Double] = [:]
 
     /// The angle of a photo taken from this stance; nil with no stance
     /// (no anchor, the other camera, a phone with no ARKit). The first
